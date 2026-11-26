@@ -1,0 +1,355 @@
+from collections import defaultdict
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..focus_split import focus_package_set, is_focus_app
+from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+
+router = APIRouter(prefix="/api", tags=["report"])
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MINUTES_PER_DAY = 24 * 60
+
+
+def _phone_minutes(stat: DailyStat) -> int:
+    return stat.raw_screen_minutes or (stat.screen_minutes + stat.focus_app_minutes)
+
+
+def _day_payload(day: date, stat: DailyStat | None) -> dict:
+    return {
+        "date": day.isoformat(),
+        "label": day.strftime("%b %d"),
+        "weekday": day.strftime("%a"),
+        "phone": _phone_minutes(stat) if stat else 0,
+        "screen": stat.screen_minutes if stat else 0,
+        "focus": stat.focus_minutes if stat else 0,
+        "reels": stat.reels if stat else 0,
+        "opens": stat.opens if stat else 0,
+    }
+
+
+def _app_summary(app: dict | None, key: str) -> dict | None:
+    if app is None:
+        return None
+    return {
+        "package": app["package"],
+        "app_name": app["app_name"],
+        "category": app["category"],
+        "value": app[key],
+    }
+
+
+@router.get("/report")
+def daily_report(
+    days: int = Query(30, ge=7, le=365),
+    db: Session = Depends(get_db),
+) -> dict:
+    """A plain-language report of what an average day looks like."""
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    profile = db.get(Profile, 1)
+    allowed = focus_package_set(profile)
+
+    stats = db.scalars(
+        select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
+    ).all()
+    usage = db.scalars(
+        select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
+    ).all()
+    sessions = db.scalars(
+        select(AppSession).where(AppSession.day >= start, AppSession.day <= today)
+    ).all()
+    hourly = db.scalars(
+        select(HourlyStat).where(HourlyStat.day >= start, HourlyStat.day <= today)
+    ).all()
+
+    by_day = {stat.day: stat for stat in stats}
+    phone_days = {stat.day for stat in stats if _phone_minutes(stat) > 0}
+    phone_days.update(row.day for row in usage if row.minutes > 0)
+    focus_days = {stat.day for stat in stats if stat.focus_minutes > 0}
+    tracked_days = len(phone_days | focus_days)
+    day_denom = max(1, len(phone_days))
+    focus_denom = max(1, len(focus_days))
+
+    total_phone = sum(_phone_minutes(stat) for stat in stats)
+    total_screen = sum(stat.screen_minutes for stat in stats)
+    total_focus = sum(stat.focus_minutes for stat in stats)
+    total_focus_app = sum(stat.focus_app_minutes for stat in stats)
+    total_reels = sum(row.reels for row in usage) or sum(stat.reels for stat in stats)
+    total_opens = sum(row.opens for row in usage) or sum(stat.opens for stat in stats)
+    total_touches = sum(row.touches for row in usage) or sum(
+        stat.touches for stat in stats
+    )
+    total_app_minutes = sum(row.minutes for row in usage)
+
+    avg_phone = round(total_phone / day_denom)
+    avg_screen = round(total_screen / day_denom)
+    avg_focus = round(total_focus / focus_denom)
+    avg_focus_app = round(total_focus_app / day_denom)
+    avg_reels = round(total_reels / day_denom)
+    avg_opens = round(total_opens / day_denom)
+    avg_touches = round(total_touches / day_denom)
+
+    app_buckets: dict[str, dict] = {}
+    for row in usage:
+        bucket = app_buckets.setdefault(
+            row.package,
+            {
+                "package": row.package,
+                "app_name": row.app_name,
+                "category": row.category,
+                "minutes": 0,
+                "opens": 0,
+                "touches": 0,
+                "reels": 0,
+                "days": set(),
+                "focus": is_focus_app(row.package, row.category, allowed),
+            },
+        )
+        bucket["minutes"] += row.minutes
+        bucket["opens"] += row.opens
+        bucket["touches"] += row.touches
+        bucket["reels"] += row.reels
+        bucket["days"].add(row.day)
+
+    sessions_by_package: dict[str, list[int]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_package[session.package].append(session.minutes)
+
+    apps = []
+    for bucket in app_buckets.values():
+        package_sessions = sessions_by_package.get(bucket["package"], [])
+        apps.append(
+            {
+                "package": bucket["package"],
+                "app_name": bucket["app_name"],
+                "category": bucket["category"],
+                "total_minutes": bucket["minutes"],
+                "avg_minutes": round(bucket["minutes"] / day_denom),
+                "share_pct": round(
+                    bucket["minutes"] / max(1, total_app_minutes) * 100
+                ),
+                "total_opens": bucket["opens"],
+                "avg_opens": round(bucket["opens"] / day_denom),
+                "total_reels": bucket["reels"],
+                "avg_reels": round(bucket["reels"] / day_denom),
+                "total_touches": bucket["touches"],
+                "active_days": len(bucket["days"]),
+                "avg_session_minutes": round(
+                    sum(package_sessions) / len(package_sessions)
+                )
+                if package_sessions
+                else 0,
+                "longest_session_minutes": max(package_sessions)
+                if package_sessions
+                else 0,
+                "focus": bucket["focus"],
+            }
+        )
+    apps.sort(key=lambda item: item["total_minutes"], reverse=True)
+
+    category_buckets: dict[str, dict] = {}
+    for app in apps:
+        category = app["category"] or "Other"
+        bucket = category_buckets.setdefault(
+            category,
+            {
+                "category": category,
+                "total_minutes": 0,
+                "total_opens": 0,
+                "total_reels": 0,
+                "apps": [],
+            },
+        )
+        bucket["total_minutes"] += app["total_minutes"]
+        bucket["total_opens"] += app["total_opens"]
+        bucket["total_reels"] += app["total_reels"]
+        bucket["apps"].append(
+            {
+                "package": app["package"],
+                "app_name": app["app_name"],
+                "avg_minutes": app["avg_minutes"],
+                "focus": app["focus"],
+            }
+        )
+    categories = []
+    for bucket in category_buckets.values():
+        categories.append(
+            {
+                "category": bucket["category"],
+                "total_minutes": bucket["total_minutes"],
+                "avg_minutes": round(bucket["total_minutes"] / day_denom),
+                "share_pct": round(
+                    bucket["total_minutes"] / max(1, total_app_minutes) * 100
+                ),
+                "total_opens": bucket["total_opens"],
+                "avg_opens": round(bucket["total_opens"] / day_denom),
+                "total_reels": bucket["total_reels"],
+                "avg_reels": round(bucket["total_reels"] / day_denom),
+                "apps": sorted(
+                    bucket["apps"],
+                    key=lambda item: item["avg_minutes"],
+                    reverse=True,
+                ),
+            }
+        )
+    categories.sort(key=lambda item: item["total_minutes"], reverse=True)
+
+    weekday_phone: dict[int, list[int]] = defaultdict(list)
+    weekday_screen: dict[int, list[int]] = defaultdict(list)
+    weekday_focus: dict[int, list[int]] = defaultdict(list)
+    for stat in stats:
+        phone = _phone_minutes(stat)
+        if phone > 0:
+            weekday_phone[stat.day.weekday()].append(phone)
+        if stat.screen_minutes > 0:
+            weekday_screen[stat.day.weekday()].append(stat.screen_minutes)
+        if stat.focus_minutes > 0:
+            weekday_focus[stat.day.weekday()].append(stat.focus_minutes)
+
+    weekdays = []
+    for index, label in enumerate(WEEKDAYS):
+        phones = weekday_phone[index]
+        screens = weekday_screen[index]
+        focuses = weekday_focus[index]
+        weekdays.append(
+            {
+                "day": label,
+                "avg_phone": round(sum(phones) / len(phones)) if phones else 0,
+                "avg_screen": round(sum(screens) / len(screens)) if screens else 0,
+                "avg_focus": round(sum(focuses) / len(focuses)) if focuses else 0,
+            }
+        )
+
+    with_phone = [row for row in weekdays if row["avg_phone"] > 0]
+    heaviest = max(with_phone, key=lambda row: row["avg_phone"]) if with_phone else None
+    lightest = min(with_phone, key=lambda row: row["avg_phone"]) if with_phone else None
+
+    hour_screen = [0] * 24
+    for bucket in hourly:
+        hour_screen[bucket.hour] += bucket.screen_minutes
+    hours = [
+        {
+            "hour": hour,
+            "avg_minutes": round(hour_screen[hour] / day_denom),
+            "total_minutes": hour_screen[hour],
+        }
+        for hour in range(24)
+    ]
+    peak_hour = (
+        max(range(24), key=lambda hour: hour_screen[hour])
+        if any(hour_screen)
+        else None
+    )
+    peak_minutes = (
+        round(hour_screen[peak_hour] / day_denom) if peak_hour is not None else 0
+    )
+
+    daily = [
+        _day_payload(
+            start + timedelta(days=offset),
+            by_day.get(start + timedelta(days=offset)),
+        )
+        for offset in range(days)
+    ]
+
+    session_minutes = [session.minutes for session in sessions]
+    max_reels = max(stats, key=lambda stat: stat.reels, default=None) if total_reels > 0 else None
+    max_phone = max(stats, key=lambda stat: _phone_minutes(stat), default=None) if total_phone > 0 else None
+
+    top_app = apps[0] if apps else None
+    top_reel_app = (
+        max(apps, key=lambda item: item["total_reels"])
+        if total_reels > 0 and apps
+        else None
+    )
+    top_open_app = (
+        max(apps, key=lambda item: item["total_opens"])
+        if total_opens > 0 and apps
+        else None
+    )
+    top_category = categories[0] if categories else None
+
+    summary = {
+        "avg_phone_minutes": avg_phone,
+        "total_phone_minutes": total_phone,
+        "phone_share_pct": min(
+            100, round(avg_phone / MINUTES_PER_DAY * 100)
+        ),
+        "avg_screen_minutes": avg_screen,
+        "total_screen_minutes": total_screen,
+        "avg_focus_minutes": avg_focus,
+        "total_focus_minutes": total_focus,
+        "avg_focus_app_minutes": avg_focus_app,
+        "total_focus_app_minutes": total_focus_app,
+        "avg_off_screen_minutes": max(0, MINUTES_PER_DAY - avg_phone),
+        "avg_reels": avg_reels,
+        "total_reels": total_reels,
+        "avg_opens": avg_opens,
+        "total_opens": total_opens,
+        "avg_touches": avg_touches,
+        "total_touches": total_touches,
+        "avg_session_minutes": round(sum(session_minutes) / len(session_minutes))
+        if session_minutes
+        else 0,
+        "longest_session_minutes": max(session_minutes) if session_minutes else 0,
+        "total_sessions": len(session_minutes),
+        "tracked_days": tracked_days,
+        "period_days": days,
+        "peak_hour": peak_hour,
+        "peak_hour_minutes": peak_minutes,
+        "heaviest_weekday": {
+            "day": heaviest["day"],
+            "avg_minutes": heaviest["avg_phone"],
+        }
+        if heaviest
+        else None,
+        "lightest_weekday": {
+            "day": lightest["day"],
+            "avg_minutes": lightest["avg_phone"],
+        }
+        if lightest
+        else None,
+        "top_app": _app_summary(top_app, "avg_minutes"),
+        "top_reel_app": _app_summary(top_reel_app, "avg_reels"),
+        "top_open_app": _app_summary(top_open_app, "avg_opens"),
+        "top_category": {
+            "category": top_category["category"],
+            "avg_minutes": top_category["avg_minutes"],
+            "share_pct": top_category["share_pct"],
+        }
+        if top_category
+        else None,
+        "max_reels_day": {
+            "date": max_reels.day.isoformat(),
+            "label": max_reels.day.strftime("%b %d"),
+            "reels": max_reels.reels,
+        }
+        if max_reels
+        else None,
+        "max_phone_day": {
+            "date": max_phone.day.isoformat(),
+            "label": max_phone.day.strftime("%b %d"),
+            "minutes": _phone_minutes(max_phone),
+        }
+        if max_phone
+        else None,
+    }
+
+    return {
+        "days": days,
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "has_data": tracked_days > 0,
+        "tracked_days": tracked_days,
+        "summary": summary,
+        "apps": apps,
+        "categories": categories,
+        "daily": daily,
+        "hours": hours,
+        "weekdays": weekdays,
+    }

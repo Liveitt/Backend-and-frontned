@@ -3,19 +3,32 @@ package com.liveit.app.service
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import com.liveit.app.data.Api
 import com.liveit.app.data.Prefs
 
 /**
- * Counts touch interactions, app switches and short-video scrolls.
- * It never reads screen content: canRetrieveWindowContent is false.
+ * Counts touch interactions, app switches and short-video scrolls, and enforces
+ * focus mode. It never reads screen content: canRetrieveWindowContent is false.
  */
 class TouchAccessibilityService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val focusPoller = object : Runnable {
+        override fun run() {
+            FocusGuard.refresh(this@TouchAccessibilityService)
+            handler.postDelayed(this, FOCUS_POLL_MS)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        handler.removeCallbacks(focusPoller)
+        handler.post(focusPoller)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -24,6 +37,24 @@ class TouchAccessibilityService : AccessibilityService() {
         val pkg = fromEvent?.takeIf { it.isNotBlank() }
             ?: Prefs.foregroundPackage(this)
         if (pkg.isBlank() || pkg == packageName) return
+
+        // Block first: a disallowed app must not become the recorded foreground.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            FocusGuard.maybeRefresh(this)
+            if (FocusGuard.blocks(this, pkg)) {
+                FocusGuard.block(this, pkg)
+                Prefs.setForegroundPackage(this, "")
+                return
+            }
+        }
+
+        // Never count taps inside camera, voice recorder, calls, contacts or settings.
+        if (Api.isPrivatePackage(pkg)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                Prefs.setForegroundPackage(this, "")
+            }
+            return
+        }
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -42,9 +73,26 @@ class TouchAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Re-check whatever is on screen right after a new lock or allowlist arrives. */
+    fun enforceNow() {
+        val pkg = Prefs.foregroundPackage(this)
+        if (pkg.isNotBlank() && FocusGuard.blocks(this, pkg)) {
+            FocusGuard.block(this, pkg)
+            Prefs.setForegroundPackage(this, "")
+        }
+    }
+
     override fun onInterrupt() = Unit
 
+    override fun onDestroy() {
+        handler.removeCallbacks(focusPoller)
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     companion object {
+        private const val FOCUS_POLL_MS = 15_000L
+
         /** Apps where vertical scrolling is effectively reel / short-video scrolling. */
         val REEL_PACKAGES = setOf(
             "com.instagram.android",

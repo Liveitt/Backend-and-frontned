@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Check,
   Coffee,
   Flame,
   Pause,
   Play,
   RotateCcw,
+  ShieldCheck,
   Target,
   Timer,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Ring } from "../components/Ring";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
-import type { ActivityResponse } from "../types";
+import type { ActivityResponse, FocusLockResponse } from "../types";
 import { formatMinutes } from "../utils";
 
 const TECHNIQUES = [
@@ -50,20 +51,6 @@ const TECHNIQUES = [
   },
 ];
 
-const RITUALS = [
-  "Phone in another room",
-  "One tab, one task",
-  "Water within reach",
-  "Notifications off",
-];
-
-const TIPS = [
-  "Write the next action before you start the timer.",
-  "When you want to switch, note it and stay two more minutes.",
-  "End each block by writing where the next one begins.",
-  "Protect the first hour; the rest of the day follows it.",
-];
-
 function clock(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
@@ -74,6 +61,7 @@ export function FocusPage() {
   const { data, error, reload } = useApi<ActivityResponse>(
     "/activity?range=week",
   );
+  const lock = useApi<FocusLockResponse>("/focus/lock");
   const toast = useToast();
 
   const [techniqueId, setTechniqueId] = useState("pomodoro");
@@ -81,10 +69,8 @@ export function FocusPage() {
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
   const [rounds, setRounds] = useState(0);
-  const [checked, setChecked] = useState<boolean[]>(
-    RITUALS.map(() => false),
-  );
   const completing = useRef(false);
+  const lockQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const technique =
     TECHNIQUES.find((item) => item.id === techniqueId) ?? TECHNIQUES[0];
@@ -104,6 +90,34 @@ export function FocusPage() {
     [reload, technique.name, toast],
   );
 
+  const setPhoneLock = useCallback(
+    (active: boolean, seconds = 0) => {
+      lockQueue.current = lockQueue.current
+        .catch(() => undefined)
+        .then(() =>
+          api<FocusLockResponse>("/focus/lock", {
+            method: "PUT",
+            body: JSON.stringify({
+              active,
+              minutes: Math.max(1, Math.ceil(seconds / 60)),
+              label: technique.name,
+            }),
+          }),
+        )
+        .then(() => lock.reload())
+        .catch(() => {
+          toast("Could not update the phone focus lock");
+        });
+    },
+    [lock.reload, technique.name, toast],
+  );
+
+  useEffect(() => {
+    if (!lock.data?.active) return;
+    const timer = window.setInterval(() => lock.reload(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [lock.data?.active, lock.reload]);
+
   useEffect(() => {
     if (!running) return;
 
@@ -113,6 +127,7 @@ export function FocusPage() {
       setRunning(false);
 
       if (phase === "focus") {
+        void setPhoneLock(false);
         void logFocus(technique.focus);
         setRounds((value) => value + 1);
         setPhase("break");
@@ -135,11 +150,12 @@ export function FocusPage() {
       1000,
     );
     return () => window.clearTimeout(timer);
-  }, [running, secondsLeft, phase, technique, logFocus, toast]);
+  }, [running, secondsLeft, phase, technique, logFocus, setPhoneLock, toast]);
 
   const chooseTechnique = (id: string) => {
     const next = TECHNIQUES.find((item) => item.id === id);
     if (!next) return;
+    if (running || lock.data?.active) void setPhoneLock(false);
     setTechniqueId(id);
     setPhase("focus");
     setSecondsLeft(next.focus * 60);
@@ -148,15 +164,22 @@ export function FocusPage() {
   };
 
   const toggle = () => {
-    if (secondsLeft <= 0) {
-      setSecondsLeft(
-        (phase === "focus" ? technique.focus : technique.break) * 60,
-      );
+    if (running) {
+      void setPhoneLock(false);
+      setRunning(false);
+      return;
     }
-    setRunning((value) => !value);
+    const remaining =
+      secondsLeft <= 0
+        ? (phase === "focus" ? technique.focus : technique.break) * 60
+        : secondsLeft;
+    if (secondsLeft <= 0) setSecondsLeft(remaining);
+    if (phase === "focus") void setPhoneLock(true, remaining);
+    setRunning(true);
   };
 
   const reset = () => {
+    if (running || lock.data?.active) void setPhoneLock(false);
     setRunning(false);
     setPhase("focus");
     setSecondsLeft(technique.focus * 60);
@@ -171,15 +194,10 @@ export function FocusPage() {
 
   const totalSeconds =
     (phase === "focus" ? technique.focus : technique.break) * 60;
-  const checkedCount = checked.filter(Boolean).length;
 
   return (
     <motion.main
       className="page"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
     >
       <PageHeader
         eyebrow="Deep work"
@@ -192,7 +210,7 @@ export function FocusPage() {
         }
       />
 
-      <div className="focus-grid">
+      <div className="home-stack">
         <motion.section
           className="card focus-timer-card"
           initial={{ opacity: 0, y: 14 }}
@@ -242,6 +260,38 @@ export function FocusPage() {
             </button>
           </div>
 
+          <div className={`focus-lock${lock.data?.active ? " on" : ""}`}>
+            <span className="focus-lock-icon">
+              <ShieldCheck size={15} />
+            </span>
+            <div className="focus-lock-copy">
+              <strong>
+                {lock.data?.active ? "Focus lock is on" : "Focus lock"}
+              </strong>
+              <span>
+                {lock.data?.active
+                  ? lock.data.allowed.length === 0
+                    ? "No apps allowed — only phone essentials can open right now."
+                    : "Apps you haven't allowed in Settings are blocked on your phone."
+                  : "Starting the timer blocks every app you haven't allowed in Settings."}
+              </span>
+            </div>
+            <Link to="/app/settings" className="focus-lock-link">
+              {lock.data && lock.data.allowed.length > 0
+                ? `${lock.data.allowed.length} allowed`
+                : "Choose apps"}
+            </Link>
+            {lock.data?.active && !running && (
+              <button
+                type="button"
+                className="focus-lock-stop"
+                onClick={() => setPhoneLock(false)}
+              >
+                Stop lock
+              </button>
+            )}
+          </div>
+
           <div className="focus-meta">
             <span>
               <Target size={13} /> {rounds} {rounds === 1 ? "round" : "rounds"}{" "}
@@ -250,67 +300,6 @@ export function FocusPage() {
             <span>{formatMinutes(data.today.focus_minutes)} focused today</span>
           </div>
         </motion.section>
-
-        <div className="side-stack">
-          <motion.section
-            className="card"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">Pre-focus ritual</h2>
-                <p className="card-sub">
-                  {checkedCount} of {RITUALS.length} cleared
-                </p>
-              </div>
-            </div>
-            <ul className="ritual-list">
-              {RITUALS.map((ritual, index) => (
-                <li key={ritual}>
-                  <button
-                    type="button"
-                    className={`ritual${checked[index] ? " done" : ""}`}
-                    aria-pressed={checked[index]}
-                    onClick={() =>
-                      setChecked((items) =>
-                        items.map((item, itemIndex) =>
-                          itemIndex === index ? !item : item,
-                        ),
-                      )
-                    }
-                  >
-                    <span className="ritual-check">
-                      {checked[index] && <Check size={11} strokeWidth={3} />}
-                    </span>
-                    {ritual}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </motion.section>
-
-          <motion.section
-            className="card"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">To protect focus</h2>
-                <p className="card-sub">Small rules, repeated</p>
-              </div>
-            </div>
-            <ul className="tip-list">
-              {TIPS.map((tip) => (
-                <li key={tip}>{tip}</li>
-              ))}
-            </ul>
-          </motion.section>
-        </div>
-      </div>
 
       <motion.section
         className="card techniques-card"
@@ -342,6 +331,7 @@ export function FocusPage() {
           ))}
         </div>
       </motion.section>
+      </div>
     </motion.main>
   );
 }

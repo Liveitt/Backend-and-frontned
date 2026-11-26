@@ -1,25 +1,24 @@
-export type Range = "year" | "week";
+export type Range = "four" | "year" | "month" | "week";
 
 export interface HeatCell {
   date: string;
   value: number;
   screen: number;
+  phone?: number;
+  focus_app?: number;
+  reels?: number;
+  opens?: number;
   level: number;
   future: boolean;
   hour?: number;
 }
 
-export interface HeatRow {
-  label: string;
-  cells: (HeatCell | null)[];
-}
-
 export interface Heatmap {
   mode: Range;
-  rows: HeatRow[];
-  col_labels: string[];
-  unit: string;
-  max: number;
+  label: string;
+  unit: "day" | "hour";
+  days: HeatCell[];
+  hours: HeatCell[];
   total_minutes: number;
   start: string;
   end: string;
@@ -38,7 +37,9 @@ export interface AppUsage {
 export interface TodaySummary {
   date: string;
   focus_minutes: number;
+  focus_app_minutes: number;
   screen_minutes: number;
+  phone_minutes: number;
   score: number;
   opens: number;
   touches: number;
@@ -49,8 +50,11 @@ export interface TodaySummary {
 export interface ActivityStats {
   focus_minutes: number;
   focus_hours: number;
+  focus_app_minutes: number;
   screen_minutes: number;
   screen_hours: number;
+  phone_minutes: number;
+  phone_hours: number;
   score: number;
   peak_day: { date: string; minutes: number } | null;
   current_streak: number;
@@ -133,35 +137,6 @@ export interface AnalyticsResponse {
   takeaways: string[];
 }
 
-export interface Post {
-  id: number;
-  author: string;
-  handle: string;
-  initials: string;
-  body: string;
-  tag: string;
-  likes: number;
-  cheered: boolean;
-  is_you: boolean;
-  created_at: string;
-}
-
-export interface Leader {
-  name: string;
-  handle: string;
-  initials: string;
-  focus_hours: number;
-  streak: number;
-  is_you: boolean;
-}
-
-export interface CommunityResponse {
-  posts: Post[];
-  leaderboard: Leader[];
-  tags: string[];
-  stats: { focus_hours: number; streak: number; posts: number };
-}
-
 export interface ProfileResponse {
   name: string;
   handle: string;
@@ -173,6 +148,173 @@ export interface ProfileResponse {
   track_reels: boolean;
   overlay_bubble: boolean;
   sync_interval_minutes: number;
+  focus_allowed_packages: string[];
+}
+
+export interface FocusLockResponse {
+  active: boolean;
+  ends_at: string | null;
+  ends_at_epoch_ms: number | null;
+  remaining_seconds: number;
+  label: string;
+  allowed: string[];
+}
+
+export interface CategoryRow {
+  category: string;
+  total_minutes: number;
+  avg_minutes: number;
+  share_pct: number;
+  total_opens: number;
+  avg_opens: number;
+  total_reels: number;
+  avg_reels: number;
+  apps: {
+    package: string;
+    app_name: string;
+    avg_minutes: number;
+    focus: boolean;
+  }[];
+}
+
+export interface ReportApp {
+  package: string;
+  app_name: string;
+  category: string;
+  total_minutes: number;
+  avg_minutes: number;
+  share_pct: number;
+  total_opens: number;
+  avg_opens: number;
+  total_reels: number;
+  avg_reels: number;
+  total_touches: number;
+  active_days: number;
+  avg_session_minutes: number;
+  longest_session_minutes: number;
+  focus: boolean;
+}
+
+export interface ReportResponse {
+  days: number;
+  start: string;
+  end: string;
+  has_data: boolean;
+  tracked_days: number;
+  summary: {
+    avg_phone_minutes: number;
+    total_phone_minutes: number;
+    phone_share_pct: number;
+    avg_screen_minutes: number;
+    total_screen_minutes: number;
+    avg_focus_minutes: number;
+    total_focus_minutes: number;
+    avg_focus_app_minutes: number;
+    total_focus_app_minutes: number;
+    avg_off_screen_minutes: number;
+    avg_reels: number;
+    total_reels: number;
+    avg_opens: number;
+    total_opens: number;
+    avg_touches: number;
+    total_touches: number;
+    avg_session_minutes: number;
+    longest_session_minutes: number;
+    total_sessions: number;
+    tracked_days: number;
+    period_days: number;
+    peak_hour: number | null;
+    peak_hour_minutes: number;
+    heaviest_weekday: { day: string; avg_minutes: number } | null;
+    lightest_weekday: { day: string; avg_minutes: number } | null;
+    top_app: {
+      package: string;
+      app_name: string;
+      category: string;
+      value: number;
+    } | null;
+    top_reel_app: {
+      package: string;
+      app_name: string;
+      category: string;
+      value: number;
+    } | null;
+    top_open_app: {
+      package: string;
+      app_name: string;
+      category: string;
+      value: number;
+    } | null;
+    top_category: {
+      category: string;
+      avg_minutes: number;
+      share_pct: number;
+    } | null;
+    max_reels_day: { date: string; label: string; reels: number } | null;
+    max_phone_day: { date: string; label: string; minutes: number } | null;
+  };
+  apps: ReportApp[];
+  categories: CategoryRow[];
+  daily: {
+    date: string;
+    label: string;
+    weekday: string;
+    phone: number;
+    screen: number;
+    focus: number;
+    reels: number;
+    opens: number;
+  }[];
+  hours: { hour: number; avg_minutes: number; total_minutes: number }[];
+  weekdays: {
+    day: string;
+    avg_phone: number;
+    avg_screen: number;
+    avg_focus: number;
+  }[];
+}
+
+export interface DayDetailApp {
+  package: string;
+  app_name: string;
+  category: string;
+  minutes: number;
+  opens: number;
+  touches: number;
+  reels: number;
+  share_pct: number;
+  focus: boolean;
+}
+
+export interface DayDetailSession {
+  package: string;
+  app_name: string;
+  start: string;
+  end: string;
+  minutes: number;
+  focus: boolean;
+}
+
+export interface DayDetailResponse {
+  date: string;
+  label: string;
+  weekday: string;
+  has_data: boolean;
+  summary: {
+    phone_minutes: number;
+    screen_minutes: number;
+    focus_minutes: number;
+    focus_app_minutes: number;
+    manual_focus_minutes: number;
+    reels: number;
+    opens: number;
+    touches: number;
+    score: number;
+  };
+  apps: DayDetailApp[];
+  categories: CategoryRow[];
+  hourly: { hour: number; screen: number; focus: number }[];
+  sessions: DayDetailSession[];
 }
 
 export interface AppTodayRow {
@@ -186,6 +328,7 @@ export interface AppTodayRow {
   avg_session_minutes: number;
   last_closed: string | null;
   session_count: number;
+  focus: boolean;
 }
 
 export interface AppRangeRow extends AppTodayRow {
@@ -241,10 +384,16 @@ export interface AppAnalysis {
     last_closed: string | null;
     first_opened: string | null;
     peak_hour: number;
+    apps: number;
   };
   daily: { date: string; label: string; minutes: number; opens: number }[];
   hourly: { hour: number; minutes: number; opens: number }[];
   weekdays: { day: string; minutes: number; opens: number }[];
   durations: { label: string; count: number }[];
-  sessions: { start: string; end: string; minutes: number }[];
+  sessions: {
+    start: string;
+    end: string;
+    minutes: number;
+    app_name?: string;
+  }[];
 }

@@ -1,0 +1,682 @@
+import { Link } from "react-router-dom";
+import { LegalLayout, LegalSection } from "../components/LegalLayout";
+import { LEGAL } from "../legal";
+
+function Mail({ address }: { address: string }) {
+  return <a href={`mailto:${address}`}>{address}</a>;
+}
+
+export function PrivacyPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Privacy"
+      title="Privacy Policy"
+      intro="What Liveit records, why it records it, and the control you keep over it."
+    >
+      <LegalSection title="1. Who this policy is for">
+        <p>
+          Liveit is a self-hosted time-and-focus application. The person or
+          organisation that runs this Liveit instance (&quot;we&quot;,
+          &quot;us&quot;) is responsible for the workspace and the data stored
+          in it. You can reach us at <Mail address={LEGAL.privacyEmail} />.
+        </p>
+        <p>
+          If you use a Liveit instance hosted by someone else, that operator is
+          responsible for the data. If you host Liveit yourself, you are the
+          operator. This policy describes the default software; an operator may
+          add their own notices.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. What Liveit does">
+        <p>
+          Liveit brings your phone&apos;s usage into one private dashboard. An
+          optional Android tracker reads app foreground time and activity
+          events with your permission and sends daily aggregates to the backend
+          you configure. The web app turns those aggregates into heatmaps,
+          reports and focus sessions.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="3. Data we collect">
+        <p>Depending on which features you use, Liveit may store:</p>
+        <ul className="legal-list">
+          <li>
+            <strong>Account data.</strong> When you sign in with Google: your
+            name, email address, profile picture and Google account identifier.
+            We also store a session record and an essential session cookie.
+          </li>
+          <li>
+            <strong>Usage data from the Android tracker.</strong> App package
+            and display name, category, foreground minutes, opens, touch
+            interaction counts, estimated reel scrolls, open/close sessions,
+            hourly aggregates, and daily totals. This is only sent after you
+            grant Usage access and Accessibility.
+          </li>
+          <li>
+            <strong>Focus and planning data.</strong> Focus sessions you start
+            in the web timer, your intention and goals, the focus-mode app
+            allowlist, tracking switches, and the focus lock state.
+          </li>
+          <li>
+            <strong>Browser preferences.</strong> A few local-storage values:
+            whether the sidebar is collapsed and whether you dismissed the
+            cookie notice.
+          </li>
+          <li>
+            <strong>Technical data.</strong> Your hosting provider may process
+            connection data such as IP address and request timestamps for
+            security and to deliver the service. Liveit also writes a local
+            security audit log for sign-in, sign-out, focus-lock and focus
+            allowlist changes, containing the event, user id/email, client IP
+            and request id. Tokens and request bodies are never logged.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="4. What Liveit does not collect">
+        <ul className="legal-list">
+          <li>Camera or microphone content.</li>
+          <li>Screen content, keystrokes or browsing URLs.</li>
+          <li>Contacts, messages, call logs or precise location.</li>
+          <li>Advertising identifiers, cross-site tracking or analytics profiles.</li>
+          <li>
+            Usage from private apps such as camera, voice recorder,
+            phone/dialer, contacts and system Settings.
+          </li>
+        </ul>
+        <p>
+          Browser time is recorded as time in the browser app, not as
+          individual website visits. Liveit does not see which pages you open.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="5. Why we use it">
+        <p>
+          We use this data to provide the service you asked for: syncing your
+          phone, drawing your reports, enforcing focus mode when you start a
+          timer, and keeping your account signed in. We do not sell your data
+          or use it for advertising.
+        </p>
+        <p>
+          Where the law requires a legal basis, we rely on performance of the
+          service, our legitimate interest in operating and securing it, and
+          your consent for Android permissions. You can withdraw Android
+          consent at any time by turning off Usage access or Accessibility in
+          Android Settings.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. Storage and sharing">
+        <p>
+          Data is stored in a SQLite database on the backend that you or your
+          operator run, usually in a Docker volume. It is not sent to a Liveit
+          cloud. Google processes your sign-in as an identity provider; Google
+          may process data outside your country under its own{" "}
+          <a
+            href="https://policies.google.com/privacy"
+            target="_blank"
+            rel="noreferrer"
+          >
+            privacy policy
+          </a>
+          .
+        </p>
+        <p>
+          We do not sell personal data or share it with ad networks. We may
+          disclose data if required by law, to protect rights or safety, or to
+          a hosting provider that processes it on our behalf.
+        </p>
+        <p>
+          The web app loads its typefaces from Google Fonts. That request
+          sends your IP address to Google; an operator can self-host the fonts to
+          avoid it. Liveit loads no analytics, advertising or session-recording
+          scripts.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="7. Retention">
+        <p>
+          Sign-in sessions last 30 days by default. Usage data stays until it is
+          deleted. You can remove the local database with{" "}
+          <code>docker compose down -v</code>, which deletes tracked usage and
+          the workspace profile. You can sign out from Settings to end the
+          browser session. Backups, if your operator keeps them, may outlive a
+          deletion for their backup cycle. Security audit logs stay on the
+          backend volume until it is removed or the operator prunes them.
+        </p>
+        <p>
+          To request access, correction or deletion, contact{" "}
+          <Mail address={LEGAL.privacyEmail} />. See also{" "}
+          <Link to="/data-deletion">Data Deletion</Link>.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="8. Security">
+        <p>
+          Liveit uses HttpOnly, SameSite session cookies and can mark them Secure
+          when served over HTTPS. Sessions are stored server-side. No system is
+          perfectly secure; keep the backend on a trusted network, use HTTPS in
+          production, and protect the machine that stores the database.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="9. Your rights">
+        <p>
+          Depending on where you live, you may have the right to access,
+          correct, delete, restrict or object to processing, receive a portable
+          copy of your data, and withdraw consent. Nothing in this policy limits
+          rights that cannot be waived by law.
+        </p>
+        <p>
+          Send requests to <Mail address={LEGAL.privacyEmail} />. You may also
+          complain to your local data-protection authority.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="10. Children">
+        <p>
+          Liveit is not directed to children under {LEGAL.minimumAge}. Do not use
+          the service if you are below that age. If you believe a child has
+          provided data, contact us and we will help remove it.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="11. International transfers">
+        <p>
+          Your Liveit backend is wherever the operator runs it. Google sign-in
+          and any hosting provider may process data in other countries. Where
+          required, the operator should put appropriate safeguards in place.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="12. Changes">
+        <p>
+          We may update this policy as the app changes. The date at the top of
+          this page shows the latest version. Material changes should be
+          communicated in the app or on this page.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="13. Contact">
+        <p>
+          Operator: {LEGAL.operator}. Privacy contact:{" "}
+          <Mail address={LEGAL.privacyEmail} />. General contact:{" "}
+          <Mail address={LEGAL.contactEmail} />.
+        </p>
+        <p>
+          See also our <Link to="/cookies">Cookie Policy</Link> and{" "}
+          <Link to="/terms">Terms of Service</Link>.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function TermsPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Terms"
+      title="Terms of Service"
+      intro="The rules for using this Liveit instance and its Android tracker."
+    >
+      <LegalSection title="1. Agreement">
+        <p>
+          By accessing or using Liveit, you agree to these Terms. If you do not
+          agree, do not use the service. If you use Liveit for an organisation,
+          you confirm you have authority to accept these Terms for it.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. The service">
+        <p>
+          Liveit is a self-hosted dashboard for phone time, app usage, focus
+          sessions and related reports. Features may change, and the software is
+          provided without a guarantee of uninterrupted availability. Liveit is
+          not a medical, mental-health, employment or parental-control service.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="3. Accounts">
+        <p>
+          The default sign-in method is Google OAuth. You are responsible for
+          activity under your account and for keeping access to your Google
+          account secure. This workspace is currently shared across everyone
+          who signs in to the same backend; do not use one instance for people
+          who should not see each other&apos;s usage.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="4. Acceptable use">
+        <p>You agree not to:</p>
+        <ul className="legal-list">
+          <li>use Liveit unlawfully or to harm, monitor or harass another person;</li>
+          <li>install the tracker on a device without the owner&apos;s informed permission;</li>
+          <li>attempt to break authentication, access another workspace, or disrupt the service;</li>
+          <li>reverse engineer or copy the software except where the law expressly permits it;</li>
+          <li>use the service to build a competing dataset from other people&apos;s data.</li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="5. Android permissions and focus mode">
+        <p>
+          The Android tracker needs Usage access and Accessibility to record app
+          time and enforce focus mode. You grant these permissions yourself and
+          can revoke them in Android Settings at any time.
+        </p>
+        <p>
+          Focus mode sends apps that are not on your allowlist back to the home
+          screen. Essentials such as the home screen, phone, keyboard and
+          Settings stay available. It is a focus aid, not an unbypassable
+          parental control, kiosk or safety system. Do not rely on it for
+          emergencies, driving, medical monitoring or protecting another
+          person. You can always disable it from Android Settings or the web
+          timer.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. Your data">
+        <p>
+          You keep ownership of the data you create. You give the operator
+          permission to store and process it to run the service, as described
+          in the <Link to="/privacy">Privacy Policy</Link>. You are responsible
+          for having the right to record usage on the device you connect.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="7. Intellectual property">
+        <p>
+          Liveit&apos;s name, design, code and content are owned by the operator
+          or its licensors. Google, Android and other third-party marks belong
+          to their owners. These Terms do not grant you ownership of the
+          software; they grant a limited, revocable right to use this instance.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="8. Third-party services">
+        <p>
+          Google sign-in is provided by Google under its own terms and privacy
+          policy. Your network and hosting providers may also process
+          connection data. Liveit is not responsible for third-party services
+          it does not control.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="9. Availability and changes">
+        <p>
+          The operator may modify, suspend or discontinue the service, including
+          features such as focus mode or reports. Where reasonably possible,
+          changes that materially affect you will be communicated in the app or
+          on this page.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="10. Disclaimers">
+        <p>
+          Usage figures are estimates derived from Android events and may be
+          incomplete or inaccurate. Reel counts and focus classification are
+          heuristics. The service is provided &quot;as is&quot; and &quot;as
+          available&quot; to the fullest extent permitted by law, without
+          warranties of accuracy, fitness for a particular purpose or
+          non-infringement.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="11. Limitation of liability">
+        <p>
+          To the fullest extent permitted by law, the operator is not liable for
+          indirect, incidental, special or consequential loss, lost data, lost
+          profits, or loss caused by reliance on the reports. Nothing in these
+          Terms excludes liability that cannot lawfully be excluded, including
+          your statutory consumer rights.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="12. Termination">
+        <p>
+          You may stop using Liveit at any time and sign out. The operator may
+          suspend access for misuse, security risk or legal reasons. Sections
+          that by their nature should survive termination, such as ownership
+          and liability limits, will survive.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="13. Governing law">
+        <p>
+          These Terms are governed by the laws of {LEGAL.jurisdiction}, without
+          regard to conflict-of-law rules. Courts there have jurisdiction,
+          except where mandatory consumer law gives you the right to a different
+          forum.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="14. Changes">
+        <p>
+          We may update these Terms as the service changes. The date at the top
+          shows the current version. Continued use after an update means you
+          accept the revised Terms.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="15. Contact">
+        <p>
+          Questions about these Terms: <Mail address={LEGAL.contactEmail} />.
+          Operator: {LEGAL.operator}.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function CookiePolicyPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Cookies"
+      title="Cookie Policy"
+      intro="Liveit uses only the cookies needed to sign you in and keep the session secure. No analytics, advertising or cross-site tracking."
+    >
+      <LegalSection title="1. What cookies are">
+        <p>
+          Cookies are small text files a site stores in your browser. Liveit
+          uses cookies for authentication and security. Some browser preferences
+          are stored in local storage instead of cookies.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. Cookies Liveit uses">
+        <div className="legal-table-wrap">
+          <table className="legal-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Purpose</th>
+                <th>Type</th>
+                <th>Lifetime</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <code>liveit_session</code>
+                </td>
+                <td>
+                  Keeps you signed in. Contains an opaque server-side session
+                  token, not your profile.
+                </td>
+                <td>Strictly necessary</td>
+                <td>30 days by default</td>
+              </tr>
+              <tr>
+                <td>
+                  <code>liveit_oauth_state</code>
+                </td>
+                <td>
+                  Protects the Google sign-in redirect against cross-site
+                  request forgery.
+                </td>
+                <td>Strictly necessary</td>
+                <td>10 minutes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Both cookies are HttpOnly and SameSite=Lax. They are marked Secure
+          when the deployment uses HTTPS. They are not used to build an
+          advertising profile.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="3. Local storage">
+        <p>Liveit also stores two preferences in your browser:</p>
+        <ul className="legal-list">
+          <li>
+            <code>liveit.sidebar.collapsed</code> remembers whether the left
+            navigation is minimized.
+          </li>
+          <li>
+            <code>liveit.cookies.ack</code> remembers that you dismissed the
+            cookie notice.
+          </li>
+        </ul>
+        <p>
+          These are functional preferences, not cookies, and are not sent to
+          the backend. Clearing site data removes them.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="4. No analytics or advertising">
+        <p>
+          Liveit does not use Google Analytics, advertising pixels, social
+          embeds, session recording or cross-site tracking cookies. It does not
+          sell data. Google may set its own cookies on Google&apos;s domains
+          while you complete sign-in; those are governed by Google&apos;s
+          policies.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="5. Your choices">
+        <p>
+          Because the cookies above are strictly necessary, many laws do not
+          require consent for them, but we still show an informational notice.
+          You can block or delete cookies in your browser. Blocking{" "}
+          <code>liveit_session</code> means you cannot stay signed in and the
+          dashboard will not work.
+        </p>
+        <p>
+          To sign out, use Settings → Sign out. To remove local preferences,
+          clear site data for this domain.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. Third parties">
+        <p>
+          Google sign-in is hosted by Google. Review the{" "}
+          <a
+            href="https://policies.google.com/technologies/cookies"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Google cookie policy
+          </a>{" "}
+          for cookies Google may set during authentication. Your hosting
+          provider may also process connection data.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="7. Changes and contact">
+        <p>
+          We may update this policy when the cookies or the app change. The date
+          at the top is the latest version. Questions:{" "}
+          <Mail address={LEGAL.privacyEmail} />.
+        </p>
+        <p>
+          See the <Link to="/privacy">Privacy Policy</Link> for the data Liveit
+          records.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function AccessibilityPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Accessibility"
+      title="Accessibility Statement"
+      intro="Liveit aims to be usable with a keyboard, a screen reader and reduced-motion settings."
+    >
+      <LegalSection title="1. Our target">
+        <p>
+          We design against WCAG 2.2 AA principles: readable contrast, visible
+          focus, keyboard operation, semantic controls, text alternatives and
+          respect for reduced-motion preferences. This statement is a goal, not
+          a certification.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. What we do">
+        <ul className="legal-list">
+          <li>Native buttons, links, inputs and lists instead of clickable divs.</li>
+          <li>Visible focus styles and labelled icon-only controls.</li>
+          <li>
+            <code>prefers-reduced-motion</code> support through MotionConfig
+            and CSS.
+          </li>
+          <li>Responsive layouts with safe-area and touch-target considerations.</li>
+          <li>Text summaries and labels beside charts and heatmap data.</li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="3. Known limitations">
+        <ul className="legal-list">
+          <li>
+            Some charts are primarily visual; numeric summaries are provided,
+            but not every chart has an equivalent hidden data table yet.
+          </li>
+          <li>
+            Google sign-in is a third-party flow and its accessibility is
+            controlled by Google.
+          </li>
+          <li>
+            The Android Accessibility service is used for usage tracking and
+            focus mode, not as an assistive-technology feature. Its focus
+            blocking can always be disabled in Android Settings.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="4. Feedback">
+        <p>
+          If something is hard to use, tell us what happened and which device or
+          assistive technology you use: <Mail address={LEGAL.contactEmail} />. We
+          will try to fix it and will be honest when a fix is not possible.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function ContactPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Contact"
+      title="Contact"
+      intro="Who runs this Liveit instance, and how to reach them."
+    >
+      <LegalSection title="Operator">
+        <p>
+          This instance is operated by {LEGAL.operator}. If you use a Liveit
+          instance hosted by someone else, contact that operator for data
+          requests or support.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="General support">
+        <p>
+          Questions about the dashboard, Android tracker or focus mode:{" "}
+          <Mail address={LEGAL.contactEmail} />.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Privacy and data requests">
+        <p>
+          Access, correction, export or deletion requests:{" "}
+          <Mail address={LEGAL.privacyEmail} />. Please include the email
+          address you use to sign in. We aim to respond within five business
+          days, though complex requests may take longer. See also{" "}
+          <Link to="/data-deletion">Data deletion</Link>.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Security reports">
+        <p>
+          If you believe you found a security issue, contact{" "}
+          <Mail address={LEGAL.securityEmail} /> with steps to reproduce it.
+          Please do not access other people&apos;s data or disrupt a live
+          instance while testing.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Policies">
+        <p>
+          Read the <Link to="/privacy">Privacy Policy</Link>,{" "}
+          <Link to="/terms">Terms of Service</Link>,{" "}
+          <Link to="/cookies">Cookie Policy</Link>,{" "}
+          <Link to="/data-deletion">Data Deletion</Link> and{" "}
+          <Link to="/accessibility">Accessibility Statement</Link>.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function DataDeletionPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Data"
+      title="Data Deletion"
+      intro="How to remove your account data, or the whole workspace, from this Liveit instance."
+    >
+      <LegalSection title="1. Request deletion">
+        <p>
+          Email <Mail address={LEGAL.privacyEmail} /> from the Google address
+          you use to sign in, with the subject &quot;Delete my Liveit
+          data&quot;. The operator will confirm what will be removed and when.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="2. What deletion covers">
+        <ul className="legal-list">
+          <li>Your Google account record (name, email, picture, Google ID).</li>
+          <li>Your sign-in sessions and session cookies.</li>
+          <li>
+            Usage, session, focus, intention, goal and settings records in this
+            workspace.
+          </li>
+          <li>Backups according to the operator&apos;s backup cycle.</li>
+        </ul>
+        <p>
+          Because this is a single shared workspace, deleting the workspace
+          removes the reports for everyone using this instance. Account-only
+          deletion removes your account and access; ask the operator to explain
+          how shared usage records are handled before requesting it.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="3. Delete a self-hosted instance">
+        <p>
+          If you run this instance yourself, stop the stack and remove the
+          database volume:
+        </p>
+        <p>
+          <code>docker compose down -v</code>
+        </p>
+        <p>
+          That permanently deletes the SQLite database and its volume. Then
+          revoke Liveit&apos;s access in your Google Account permissions, clear
+          cookies and site data for the app domain, and remove any backups you
+          keep. If the phone tracker is still installed, uninstall it or clear
+          its app data.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="4. What may remain">
+        <p>
+          Hosting and security logs may remain for the operator&apos;s log
+          retention period. Backups may remain until their cycle completes.
+          Data required for legal obligations may be retained where the law
+          requires it.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="5. Contact">
+        <p>
+          Privacy: <Mail address={LEGAL.privacyEmail} />. General:{" "}
+          <Mail address={LEGAL.contactEmail} />.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+

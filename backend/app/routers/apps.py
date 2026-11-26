@@ -6,7 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import AppSession, AppUsage
+from ..focus_split import focus_package_set, is_focus_app
+from ..models import AppSession, AppUsage, Profile
 
 router = APIRouter(prefix="/api", tags=["apps"])
 
@@ -70,6 +71,8 @@ def apps_overview(
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
+    profile = db.get(Profile, 1)
+    allowed = focus_package_set(profile)
 
     usage = db.scalars(
         select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
@@ -105,6 +108,7 @@ def apps_overview(
                 "avg_session_minutes": summary["avg_session_minutes"],
                 "last_closed": summary["last_closed"],
                 "session_count": summary["session_count"],
+                "focus": is_focus_app(row.package, row.category, allowed),
             }
         )
     today_rows.sort(key=lambda item: item["minutes"], reverse=True)
@@ -122,6 +126,7 @@ def apps_overview(
                 "touches": 0,
                 "reels": 0,
                 "days_used": 0,
+                "focus": is_focus_app(row.package, row.category, allowed),
             },
         )
         bucket["minutes"] += row.minutes
@@ -163,45 +168,46 @@ def apps_overview(
     }
 
 
-@router.get("/apps/{package}/analysis")
-def app_analysis(
-    package: str,
-    days: int = Query(30, ge=1, le=365),
-    db: Session = Depends(get_db),
+def _build_analysis(
+    db: Session,
+    days: int,
+    package: str | None = None,
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
 
-    usage = db.scalars(
-        select(AppUsage).where(
-            AppUsage.package == package,
-            AppUsage.day >= start,
-            AppUsage.day <= today,
-        )
-    ).all()
-    sessions = db.scalars(
-        select(AppSession).where(
-            AppSession.package == package,
-            AppSession.day >= start,
-            AppSession.day <= today,
-        )
-    ).all()
+    usage_stmt = select(AppUsage).where(
+        AppUsage.day >= start, AppUsage.day <= today
+    )
+    session_stmt = select(AppSession).where(
+        AppSession.day >= start, AppSession.day <= today
+    )
+    if package:
+        usage_stmt = usage_stmt.where(AppUsage.package == package)
+        session_stmt = session_stmt.where(AppSession.package == package)
 
-    if not usage and not sessions:
+    usage = db.scalars(usage_stmt).all()
+    sessions = db.scalars(session_stmt).all()
+
+    if package and not usage and not sessions:
         raise HTTPException(status_code=404, detail="No usage recorded for this app")
 
-    by_day = {row.day: row for row in usage}
+    daily_by_day: dict[date, dict] = {}
+    for row in usage:
+        bucket = daily_by_day.setdefault(row.day, {"minutes": 0, "opens": 0})
+        bucket["minutes"] += row.minutes
+        bucket["opens"] += row.opens
 
     daily = []
     for offset in range(days):
         day = start + timedelta(days=offset)
-        row = by_day.get(day)
+        row = daily_by_day.get(day)
         daily.append(
             {
                 "date": day.isoformat(),
                 "label": day.strftime("%b %d"),
-                "minutes": row.minutes if row else 0,
-                "opens": row.opens if row else 0,
+                "minutes": row["minutes"] if row else 0,
+                "opens": row["opens"] if row else 0,
             }
         )
 
@@ -264,26 +270,30 @@ def app_analysis(
 
     session_minutes = [session.minutes for session in sessions]
     total_minutes = sum(row.minutes for row in usage)
-    opens = sum(row.opens for row in usage)
     peak_hour = (
         max(range(24), key=lambda hour: hourly_minutes[hour]) if sessions else 0
     )
-    source = usage[0] if usage else sessions[0]
     last_closed = max((session.end for session in sessions), default=None)
     first_opened = min((session.start for session in sessions), default=None)
     recent = sorted(sessions, key=lambda session: session.start, reverse=True)[:12]
+    source = usage[0] if usage else (sessions[0] if sessions else None)
+    app_count = len({row.package for row in usage})
 
     return {
-        "package": package,
-        "app_name": source.app_name,
-        "category": usage[0].category if usage else "Other",
+        "package": package or "all",
+        "app_name": "All apps" if package is None else (
+            source.app_name if source else package
+        ),
+        "category": "Everything" if package is None else (
+            usage[0].category if usage else "Other"
+        ),
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
         "summary": {
             "total_minutes": total_minutes,
             "daily_avg_minutes": round(total_minutes / days),
-            "opens": opens,
+            "opens": sum(row.opens for row in usage),
             "touches": sum(row.touches for row in usage),
             "reels": sum(row.reels for row in usage),
             "avg_session_minutes": round(sum(session_minutes) / len(session_minutes))
@@ -294,6 +304,7 @@ def app_analysis(
             "last_closed": last_closed.isoformat() if last_closed else None,
             "first_opened": first_opened.isoformat() if first_opened else None,
             "peak_hour": peak_hour,
+            "apps": app_count if package is None else (1 if usage or sessions else 0),
         },
         "daily": daily,
         "hourly": hourly,
@@ -304,7 +315,26 @@ def app_analysis(
                 "start": session.start.isoformat(),
                 "end": session.end.isoformat(),
                 "minutes": session.minutes,
+                "app_name": session.app_name,
             }
             for session in recent
         ],
     }
+
+
+@router.get("/usage/analysis")
+def usage_analysis(
+    days: int = Query(30, ge=1, le=365),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Aggregate analysis across every app for the Activity overview."""
+    return _build_analysis(db, days)
+
+
+@router.get("/apps/{package}/analysis")
+def app_analysis(
+    package: str,
+    days: int = Query(30, ge=1, le=365),
+    db: Session = Depends(get_db),
+) -> dict:
+    return _build_analysis(db, days, package)

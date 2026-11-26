@@ -12,17 +12,26 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}/api${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
     },
   });
 
+  if (response.status === 401) {
+    window.dispatchEvent(new Event("liveit:unauthorized"));
+  }
+
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
       const body = await response.json();
       if (body?.detail) detail = String(body.detail);
+      else if (body?.error?.message) detail = String(body.error.message);
+      if (body?.error?.request_id) {
+        detail = `${detail} (request ${body.error.request_id})`;
+      }
     } catch {
       /* keep the status text */
     }

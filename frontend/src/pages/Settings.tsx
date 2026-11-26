@@ -1,12 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Save } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
+import { AppIcon } from "../components/AppIcon";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
-import type { ProfileResponse } from "../types";
+import type { AppsOverview, ProfileResponse } from "../types";
+
+interface Flags {
+  apps: boolean;
+  opens: boolean;
+  touches: boolean;
+  reels: boolean;
+}
 
 function ToggleRow({
   label,
@@ -39,61 +48,89 @@ function ToggleRow({
 
 export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
+  const apps = useApi<AppsOverview>("/apps?days=90");
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
 
-  const [name, setName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [focusGoal, setFocusGoal] = useState("150");
-  const [screenBudget, setScreenBudget] = useState("240");
-  const [trackApps, setTrackApps] = useState(true);
-  const [trackOpens, setTrackOpens] = useState(true);
-  const [trackTouches, setTrackTouches] = useState(true);
-  const [trackReels, setTrackReels] = useState(true);
-  const [overlay, setOverlay] = useState(false);
-  const [syncInterval, setSyncInterval] = useState("15");
-  const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [allowed, setAllowed] = useState<string[]>([]);
+  const allowQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const [flags, setFlags] = useState<Flags>({
+    apps: true,
+    opens: true,
+    touches: true,
+    reels: true,
+  });
 
   useEffect(() => {
     if (!data) return;
-    setName(data.name);
-    setHandle(data.handle);
-    setFocusGoal(String(data.daily_focus_goal));
-    setScreenBudget(String(data.screen_budget));
-    setTrackApps(data.track_apps);
-    setTrackOpens(data.track_opens);
-    setTrackTouches(data.track_touches);
-    setTrackReels(data.track_reels);
-    setOverlay(data.overlay_bubble);
-    setSyncInterval(String(data.sync_interval_minutes));
+    setFlags({
+      apps: data.track_apps,
+      opens: data.track_opens,
+      touches: data.track_touches,
+      reels: data.track_reels,
+    });
+    setAllowed(data.focus_allowed_packages ?? []);
   }, [data]);
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    try {
-      await api("/profile", {
-        method: "PATCH",
-        body: JSON.stringify({
-          name,
-          handle,
-          daily_focus_goal: Number(focusGoal),
-          screen_budget: Number(screenBudget),
-          track_apps: trackApps,
-          track_opens: trackOpens,
-          track_touches: trackTouches,
-          track_reels: trackReels,
-          overlay_bubble: overlay,
-          sync_interval_minutes: Number(syncInterval),
-        }),
-      });
-      toast("Settings saved");
+  const update = (patch: Partial<Flags>) => {
+    const next = { ...flags, ...patch };
+    setFlags(next);
+    void api("/profile", {
+      method: "PATCH",
+      body: JSON.stringify({
+        track_apps: next.apps,
+        track_opens: next.opens,
+        track_touches: next.touches,
+        track_reels: next.reels,
+      }),
+    }).catch(() => {
+      toast("Could not update tracking");
       reload();
-    } catch {
-      toast("Could not save settings");
-    } finally {
-      setSaving(false);
-    }
+    });
   };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    await logout();
+    navigate("/", { replace: true });
+  };
+
+  const toggleAllowed = (packageName: string) => {
+    const next = allowed.includes(packageName)
+      ? allowed.filter((item) => item !== packageName)
+      : [...allowed, packageName];
+    setAllowed(next);
+    allowQueue.current = allowQueue.current
+      .catch(() => undefined)
+      .then(() =>
+        api("/profile", {
+          method: "PATCH",
+          body: JSON.stringify({ focus_allowed_packages: next }),
+        }),
+      )
+      .catch(() => {
+        toast("Could not update focus apps");
+        reload();
+      });
+  };
+
+  const tracked = apps.data?.range ?? [];
+  const focusApps = [
+    ...tracked.map((app) => ({
+      package: app.package,
+      app_name: app.app_name,
+      category: app.category,
+    })),
+    ...allowed
+      .filter((pkg) => !tracked.some((app) => app.package === pkg))
+      .map((pkg) => ({
+        package: pkg,
+        app_name: pkg,
+        category: "Allowed earlier",
+      })),
+  ];
 
   if (error && !data) {
     return <ErrorState message={error} onRetry={reload} />;
@@ -105,18 +142,14 @@ export function SettingsPage() {
   return (
     <motion.main
       className="page"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
     >
       <PageHeader
         eyebrow="Preferences"
         title="Settings"
-        subtitle="What the tracker records, what it ignores, and the targets the dashboard measures against."
+        subtitle="What the tracker records, which apps survive focus mode, and the account it belongs to."
       />
 
-      <form className="settings-stack" onSubmit={save}>
+      <div className="settings-stack">
         <motion.section
           className="card settings-card"
           initial={{ opacity: 0, y: 12 }}
@@ -125,53 +158,34 @@ export function SettingsPage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Profile &amp; targets</h2>
-              <p className="card-sub">One person, one workspace</p>
+              <h2 className="card-title">Account</h2>
+              <p className="card-sub">Signed in with Google</p>
             </div>
           </div>
-          <div className="settings-grid">
-            <label className="field">
-              <span className="field-label">Name</span>
-              <input
-                className="input"
-                value={name}
-                maxLength={80}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Handle</span>
-              <input
-                className="input"
-                value={handle}
-                maxLength={80}
-                onChange={(event) => setHandle(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Daily focus goal (minutes)</span>
-              <input
-                className="input"
-                type="number"
-                min={30}
-                max={720}
-                value={focusGoal}
-                onChange={(event) => setFocusGoal(event.target.value)}
-              />
-              <span className="field-hint">A streak needs 90 minutes; aim higher.</span>
-            </label>
-            <label className="field">
-              <span className="field-label">Screen budget (minutes)</span>
-              <input
-                className="input"
-                type="number"
-                min={30}
-                max={1440}
-                value={screenBudget}
-                onChange={(event) => setScreenBudget(event.target.value)}
-              />
-              <span className="field-hint">When the phone should start leaving you alone.</span>
-            </label>
+          <div className="account-row">
+            <span className="account-avatar">
+              {user?.picture ? (
+                <img
+                  src={user.picture}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                (user?.name?.[0] ?? "?")
+              )}
+            </span>
+            <div className="account-copy">
+              <strong>{user?.name ?? "Your account"}</strong>
+              <span>{user?.email ?? ""}</span>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={handleSignOut}
+              disabled={signingOut}
+            >
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
           </div>
         </motion.section>
 
@@ -183,9 +197,70 @@ export function SettingsPage() {
         >
           <div className="card-head">
             <div>
+              <h2 className="card-title">Focus mode</h2>
+              <p className="card-sub">
+                Only checked apps can open while a focus timer runs. Everything
+                else is sent back to your home screen.
+              </p>
+            </div>
+            <span className="badge">{allowed.length} allowed</span>
+          </div>
+
+          {apps.loading && !apps.data ? (
+            <p className="empty-note">Loading your apps…</p>
+          ) : focusApps.length === 0 ? (
+            <p className="empty-note">
+              No apps tracked yet. Once your phone syncs, they appear here so you
+              can pick the ones that stay available.
+            </p>
+          ) : (
+            <div className="focus-app-list">
+              {focusApps.map((app) => {
+                const checked = allowed.includes(app.package);
+                return (
+                  <label
+                    key={app.package}
+                    className={`focus-app${checked ? " active" : ""}`}
+                  >
+                    <AppIcon pkg={app.package} size={28} />
+                    <span className="focus-app-copy">
+                      <strong>{app.app_name}</strong>
+                      <em>{checked ? "Allowed in focus" : app.category}</em>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAllowed(app.package)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="card-foot-note">
+            Checked apps are always counted as focus time — not other screen
+            time — whenever you use them. If none are checked, productivity apps
+            count as focus by default. Changes save instantly and reach the phone
+            within about 15 seconds. With nothing checked, focus mode blocks every
+            app except what the phone needs to stay usable: home, phone, keyboard,
+            notifications and Settings. That escape hatch is deliberate — you can
+            always turn the lock off from this page.
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
               <h2 className="card-title">Tracking</h2>
               <p className="card-sub">
-                The Android tracker reads these flags. Turn off anything you don&apos;t want recorded.
+                The Android tracker reads these flags. Turn off anything you
+                don&apos;t want recorded.
               </p>
             </div>
           </div>
@@ -193,61 +268,57 @@ export function SettingsPage() {
             <ToggleRow
               label="Record app time"
               detail="Foreground minutes for every app."
-              checked={trackApps}
-              onChange={setTrackApps}
+              checked={flags.apps}
+              onChange={(value) => update({ apps: value })}
             />
             <ToggleRow
               label="Count app opens"
               detail="How many times an app comes to the front."
-              checked={trackOpens}
-              onChange={setTrackOpens}
+              checked={flags.opens}
+              onChange={(value) => update({ opens: value })}
             />
             <ToggleRow
               label="Count touches"
               detail="Touch interactions inside the foreground app."
-              checked={trackTouches}
-              onChange={setTrackTouches}
+              checked={flags.touches}
+              onChange={(value) => update({ touches: value })}
             />
             <ToggleRow
               label="Count reels"
               detail="Short-video scrolls in Instagram, YouTube, TikTok and others."
-              checked={trackReels}
-              onChange={setTrackReels}
+              checked={flags.reels}
+              onChange={(value) => update({ reels: value })}
             />
-            <ToggleRow
-              label="Focus bubble"
-              detail="The optional floating pill over other apps."
-              checked={overlay}
-              onChange={setOverlay}
-            />
-            <label className="field tracking-interval">
-              <span className="field-label">Sync interval (minutes)</span>
-              <input
-                className="input"
-                type="number"
-                min={5}
-                max={120}
-                step={5}
-                value={syncInterval}
-                onChange={(event) => setSyncInterval(event.target.value)}
-              />
-              <span className="field-hint">
-                How often the phone uploads its daily aggregate.
-              </span>
-            </label>
+          </div>
+          <div className="card-foot-note">
+            Changes save instantly and apply on the next phone sync.
           </div>
         </motion.section>
 
-        <div className="settings-foot settings-foot-bar">
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            <Save size={14} />
-            {saving ? "Saving…" : "Save changes"}
-          </button>
-          <span className="field-hint">
-            Settings apply to the tracker on your next sync.
-          </span>
-        </div>
-      </form>
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Legal</h2>
+              <p className="card-sub">
+                Privacy, terms and cookie information for this installation.
+              </p>
+            </div>
+          </div>
+          <div className="legal-links">
+            <Link to="/privacy">Privacy policy</Link>
+            <Link to="/terms">Terms of service</Link>
+            <Link to="/cookies">Cookie policy</Link>
+            <Link to="/data-deletion">Data deletion</Link>
+            <Link to="/accessibility">Accessibility</Link>
+            <Link to="/contact">Contact</Link>
+          </div>
+        </motion.section>
+      </div>
     </motion.main>
   );
 }

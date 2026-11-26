@@ -13,6 +13,8 @@ class DailyStat(Base):
     day: Mapped[date] = mapped_column(Date, unique=True, index=True)
     focus_minutes: Mapped[int] = mapped_column(Integer, default=0)
     screen_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    focus_app_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    raw_screen_minutes: Mapped[int] = mapped_column(Integer, default=0)
     distractions: Mapped[int] = mapped_column(Integer, default=0)
     reels: Mapped[int] = mapped_column(Integer, default=0)
     touches: Mapped[int] = mapped_column(Integer, default=0)
@@ -89,6 +91,11 @@ class Profile(Base):
     track_reels: Mapped[bool] = mapped_column(Boolean, default=True)
     overlay_bubble: Mapped[bool] = mapped_column(Boolean, default=False)
     sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
+    focus_allowed_packages: Mapped[str] = mapped_column(Text, default="[]")
+    focus_lock_until: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, default=None
+    )
+    focus_lock_label: Mapped[str] = mapped_column(String(80), default="")
 
 
 class AppSession(Base):
@@ -105,28 +112,23 @@ class AppSession(Base):
     minutes: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Member(Base):
-    __tablename__ = "members"
+class User(Base):
+    __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(80))
-    handle: Mapped[str] = mapped_column(String(80))
-    initials: Mapped[str] = mapped_column(String(4))
-    focus_hours: Mapped[int] = mapped_column(Integer, default=0)
-    streak: Mapped[int] = mapped_column(Integer, default=0)
-    is_you: Mapped[bool] = mapped_column(Boolean, default=False)
+    google_sub: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    picture: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_login: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-class CommunityPost(Base):
-    __tablename__ = "community_posts"
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    author: Mapped[str] = mapped_column(String(80))
-    handle: Mapped[str] = mapped_column(String(80))
-    initials: Mapped[str] = mapped_column(String(4))
-    body: Mapped[str] = mapped_column(Text)
-    tag: Mapped[str] = mapped_column(String(40), default="Focus")
-    likes: Mapped[int] = mapped_column(Integer, default=0)
-    cheered: Mapped[bool] = mapped_column(Boolean, default=False)
-    is_you: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    token: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

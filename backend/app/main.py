@@ -1,71 +1,173 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect, text
 
-from .database import Base, SessionLocal, engine
-from .routers import activity, analytics, apps, community, goals, ingest, profile
-from .seed import seed_if_empty, seed_sessions_if_empty
+from .core import (
+    configure_logging,
+    configure_middleware,
+    get_logger,
+    health_payload,
+    readiness_payload,
+    register_exception_handlers,
+    settings,
+)
+from .database import Base, SessionLocal, engine, get_db
+from .focus_split import recompute_daily_stats
+from .routers import (
+    activity,
+    analytics,
+    apps,
+    auth,
+    day,
+    focus,
+    goals,
+    ingest,
+    profile,
+    report,
+)
+from .routers.auth import COOKIE, session_user
+
+configure_logging()
+logger = get_logger("main")
+
+PUBLIC_API_PREFIXES = ("/api/auth", "/api/health", "/api/ready", "/api/ingest")
+# The phone reads these without a browser session: it is the local tracker.
+PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
 
 
 def _ensure_profile_columns() -> None:
     """Tiny forward-only migration for the single-user SQLite database."""
     inspector = inspect(engine)
-    if "profile" not in inspector.get_table_names():
-        return
-    existing = {column["name"] for column in inspector.get_columns("profile")}
+    tables = set(inspector.get_table_names())
     additions = {
-        "track_apps": "BOOLEAN DEFAULT 1",
-        "track_opens": "BOOLEAN DEFAULT 1",
-        "track_touches": "BOOLEAN DEFAULT 1",
-        "track_reels": "BOOLEAN DEFAULT 1",
-        "overlay_bubble": "BOOLEAN DEFAULT 0",
-        "sync_interval_minutes": "INTEGER DEFAULT 15",
+        "profile": {
+            "track_apps": "BOOLEAN DEFAULT 1",
+            "track_opens": "BOOLEAN DEFAULT 1",
+            "track_touches": "BOOLEAN DEFAULT 1",
+            "track_reels": "BOOLEAN DEFAULT 1",
+            "overlay_bubble": "BOOLEAN DEFAULT 0",
+            "sync_interval_minutes": "INTEGER DEFAULT 15",
+            "focus_allowed_packages": "TEXT DEFAULT '[]'",
+            "focus_lock_until": "DATETIME",
+            "focus_lock_label": "TEXT DEFAULT ''",
+        },
+        "daily_stats": {
+            "focus_app_minutes": "INTEGER DEFAULT 0",
+            "raw_screen_minutes": "INTEGER DEFAULT 0",
+        },
     }
     with engine.begin() as connection:
-        for name, ddl in additions.items():
-            if name not in existing:
-                connection.execute(text(f"ALTER TABLE profile ADD COLUMN {name} {ddl}"))
+        for table, columns in additions.items():
+            if table not in tables:
+                continue
+            existing = {
+                column["name"] for column in inspector.get_columns(table)
+            }
+            for name, ddl in columns.items():
+                if name not in existing:
+                    connection.execute(
+                        text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                    )
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    logger.info(
+        "starting %s v%s (env=%s)",
+        settings.APP_NAME,
+        settings.APP_VERSION,
+        settings.ENV,
+    )
     Base.metadata.create_all(bind=engine)
     _ensure_profile_columns()
     with SessionLocal() as db:
-        seed_if_empty(db)
-        seed_sessions_if_empty(db)
+        recompute_daily_stats(db)
     yield
+    logger.info("%s stopped", settings.APP_NAME)
 
 
 app = FastAPI(
     title="Liveit API",
-    description="Single-user time, focus and screen-time backend.",
-    version="1.3.0",
+    description="Single-workspace time, focus and screen-time backend with Google sign-in.",
+    version=settings.APP_VERSION,
     lifespan=lifespan,
 )
 
+register_exception_handlers(app)
+
+
+@app.middleware("http")
+async def require_session(request: Request, call_next):
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    path = request.url.path
+    public = path.startswith(PUBLIC_API_PREFIXES) or (
+        request.method == "GET" and path in PUBLIC_DEVICE_READS
+    )
+    if path.startswith("/api") and not public:
+        token = request.cookies.get(COOKIE)
+        if token:
+            with SessionLocal() as db:
+                user = session_user(db, token)
+        else:
+            user = None
+        if user is None:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Not authenticated"},
+            )
+    return await call_next(request)
+
+
+configure_middleware(app)
+
+# Added last so CORS is the outermost middleware.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(settings.CORS_ORIGINS),
+    allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
+    allow_methods=list(settings.CORS_ALLOW_METHODS),
+    allow_headers=list(settings.CORS_ALLOW_HEADERS),
+    expose_headers=[
+        "X-Request-ID",
+        "X-Process-Time-Ms",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+    ],
 )
 
+app.include_router(auth.router)
+app.include_router(day.router)
 app.include_router(activity.router)
 app.include_router(analytics.router)
 app.include_router(apps.router)
+app.include_router(focus.router)
 app.include_router(goals.router)
-app.include_router(community.router)
 app.include_router(ingest.router)
 app.include_router(profile.router)
+app.include_router(report.router)
 
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "app": "liveit", "version": "1.3.0"}
+    return health_payload()
+
+
+@app.get("/api/ready")
+def ready(db=Depends(get_db)):
+    ok, payload = readiness_payload(db)
+    return JSONResponse(status_code=200 if ok else 503, content=payload)
+
+
+@app.get("/ready", include_in_schema=False)
+def ready_alias(db=Depends(get_db)):
+    ok, payload = readiness_payload(db)
+    return JSONResponse(status_code=200 if ok else 503, content=payload)
 
 
 @app.get("/")
@@ -74,4 +176,5 @@ def root() -> dict:
         "app": "Liveit API",
         "docs": "/docs",
         "health": "/api/health",
+        "ready": "/api/ready",
     }

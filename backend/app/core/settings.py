@@ -1,0 +1,119 @@
+"""Small, dependency-free settings layer for Liveit's runtime infrastructure."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.getenv(name, "").strip()
+    try:
+        value = int(raw) if raw else default
+    except ValueError:
+        return default
+    return max(minimum, value)
+
+
+def _env_list(name: str) -> tuple[str, ...]:
+    return tuple(
+        item.strip()
+        for item in os.getenv(name, "").split(",")
+        if item.strip()
+    )
+
+
+def _default_audit_path() -> str:
+    if Path("/data").is_dir():
+        return "/data/audit.jsonl"
+    return "data/audit.jsonl"
+
+
+def _cors_origins(frontend_url: str) -> tuple[str, ...]:
+    origins = {
+        frontend_url,
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    }
+    origins.update(_env_list("CORS_ORIGINS"))
+    return tuple(sorted(origins))
+
+
+@dataclass(frozen=True)
+class Settings:
+    APP_NAME: str
+    APP_VERSION: str
+    ENV: str
+    DEBUG: bool
+
+    LOG_LEVEL: str
+    LOG_JSON: bool
+    LOG_SLOW_MS: int
+
+    TRUSTED_HOSTS: tuple[str, ...]
+    TRUST_PROXY_HEADERS: bool
+
+    CORS_ORIGINS: tuple[str, ...]
+    CORS_ALLOW_HEADERS: tuple[str, ...]
+    CORS_ALLOW_METHODS: tuple[str, ...]
+    CORS_ALLOW_CREDENTIALS: bool
+
+    SECURITY_HEADERS: bool
+    HSTS_ENABLED: bool
+    GZIP_MIN_BYTES: int
+
+    RATE_LIMIT_ENABLED: bool
+    RATE_LIMIT_PER_MINUTE: int
+    RATE_LIMIT_WINDOW_SECONDS: int
+
+    AUDIT_LOG_ENABLED: bool
+    AUDIT_LOG_PATH: str
+
+    @property
+    def is_prod(self) -> bool:
+        return self.ENV in {"prod", "staging"}
+
+
+def _load() -> Settings:
+    env = os.getenv("APP_ENV", os.getenv("ENV", "dev")).strip().lower()
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    return Settings(
+        APP_NAME=os.getenv("APP_NAME", "Liveit"),
+        APP_VERSION=os.getenv("APP_VERSION", "1.9.0"),
+        ENV=env,
+        DEBUG=_env_bool("DEBUG", False),
+        LOG_LEVEL=os.getenv("LOG_LEVEL", "INFO").upper(),
+        LOG_JSON=_env_bool("LOG_JSON", env in {"prod", "staging"}),
+        LOG_SLOW_MS=_env_int("LOG_SLOW_MS", 800, 0),
+        TRUSTED_HOSTS=_env_list("TRUSTED_HOSTS"),
+        TRUST_PROXY_HEADERS=_env_bool("TRUST_PROXY_HEADERS", False),
+        CORS_ORIGINS=_cors_origins(frontend_url),
+        CORS_ALLOW_HEADERS=(
+            "Content-Type",
+            "Authorization",
+            "X-Request-ID",
+            "X-CSRF-Token",
+        ),
+        CORS_ALLOW_METHODS=("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
+        CORS_ALLOW_CREDENTIALS=True,
+        SECURITY_HEADERS=_env_bool("SECURITY_HEADERS", True),
+        HSTS_ENABLED=_env_bool("HSTS_ENABLED", False),
+        GZIP_MIN_BYTES=_env_int("GZIP_MIN_BYTES", 1000, 0),
+        RATE_LIMIT_ENABLED=_env_bool("RATE_LIMIT_ENABLED", True),
+        RATE_LIMIT_PER_MINUTE=_env_int("RATE_LIMIT_PER_MINUTE", 600, 1),
+        RATE_LIMIT_WINDOW_SECONDS=_env_int("RATE_LIMIT_WINDOW_SECONDS", 60, 1),
+        AUDIT_LOG_ENABLED=_env_bool("AUDIT_LOG_ENABLED", True),
+        AUDIT_LOG_PATH=os.getenv("AUDIT_LOG_PATH", "").strip()
+        or _default_audit_path(),
+    )
+
+
+settings = _load()

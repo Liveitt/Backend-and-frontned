@@ -4,10 +4,31 @@ services:
   backend:
     build: ./backend
     container_name: liveit-api
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-access-log
     environment:
       DATABASE_URL: sqlite:////data/liveit.db
       TZ: ${TZ:-UTC}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-http://localhost:5173/api/auth/google/callback}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_DAYS: ${SESSION_DAYS:-30}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      APP_ENV: ${APP_ENV:-dev}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_JSON: ${LOG_JSON:-false}
+      LOG_SLOW_MS: ${LOG_SLOW_MS:-800}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      SECURITY_HEADERS: ${SECURITY_HEADERS:-true}
+      HSTS_ENABLED: ${HSTS_ENABLED:-false}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      AUDIT_LOG_ENABLED: ${AUDIT_LOG_ENABLED:-true}
+      AUDIT_LOG_PATH: ${AUDIT_LOG_PATH:-/data/audit.jsonl}
     volumes:
       - ./backend/app:/app/app
       - liveit_data:/data

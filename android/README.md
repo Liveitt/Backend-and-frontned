@@ -1,17 +1,29 @@
 # Liveit for Android
 
-A single-user tracker that feeds the Liveit FastAPI backend.
+A single-user companion app for today's phone time, app usage, focus mode and tracker settings.
+
+## Screens
+
+- **Today** — screen time, opens, taps, reels, top apps and tracker status.
+- **Apps** — every app used today, grouped and filterable.
+- **Focus** — a 25/52/90-minute phone timer with an allowlist of apps.
+- **Settings** — backend URL and connection test, permissions, tracking, bubble and privacy.
+
+Today and Apps read the phone's own `UsageStatsManager`; they do not need a web sign-in.
 
 ## Build
 
-1. Open this `android/` folder in Android Studio (Ladybug or newer).
-2. Let Gradle sync. If the project has no wrapper, accept Android Studio's offer to generate one.
-3. Run on an API 26+ device or emulator.
+```bash
+./gradlew assembleDebug
+# app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or open this `android/` folder in Android Studio (Ladybug or newer), let Gradle sync, and run on an API 26+ device or emulator.
 
 The app uses:
 
 - `UsageStatsManager` for per-app foreground time and app opens.
-- An `AccessibilityService` for touch interactions, app switches and reel scrolls.
+- An `AccessibilityService` for touch interactions, app switches, reel scrolls and focus-mode blocking.
 - `SYSTEM_ALERT_WINDOW` for the optional floating Liveit bubble.
 - A foreground service + WorkManager for sync.
 - OkHttp and `org.json`; no Retrofit or DI framework needed for one screen.
@@ -35,7 +47,7 @@ without HTTPS.
 | Permission | Why | Where |
 | --- | --- | --- |
 | Usage access | Time in app + app opens | Settings → Special app access → Usage access |
-| Accessibility | Touch interactions, reel scrolls | Settings → Accessibility → Liveit |
+| Accessibility | Touch interactions, reel scrolls, focus-mode blocking | Settings → Accessibility → Liveit |
 | Display over apps | Floating focus bubble | Settings → Apps → Liveit → Display over other apps |
 | Notifications | Keeps the tracker service visible | Runtime prompt |
 
@@ -62,6 +74,52 @@ Every sync replaces the current day's app rows, so repeated syncs are idempotent
 - If usage access is missing or nothing has been tracked yet, the worker exits successfully instead
   of retrying in a tight loop.
 
+## Web tracking settings
+
+The web **Settings → Tracking** switches are stored on the backend profile. Before each sync the
+tracker reads `GET /api/profile` and:
+
+- skips the sync entirely when **Record app time** is off;
+- sends `opens`, `touches` or `reels` as zero when their switch is off.
+
+The Android bubble keeps its own device toggle in the app; it is not controlled by the web page.
+
+## Focus mode
+
+The **Focus** tab starts a phone-side timer and stores its own allowlist. The accessibility
+service reads that local lock first; a running phone timer takes precedence over the web lock.
+
+The web **Focus** timer writes its end time to the backend. Pause, reset or finishing the block
+clears it. When no phone timer is running, the accessibility service polls
+`GET /api/focus/lock` every 15 seconds (and after window changes) and caches the state locally.
+
+When a lock is active:
+
+- any app not in the active allowlist (the phone timer or **Settings → Focus mode**) is sent to the home screen;
+- the launcher, phone/dialer, keyboard, notifications, permission prompts and Settings stay
+  available so the phone cannot be locked out;
+- the cached lock survives a temporary network drop until its end time;
+- turning the accessibility service off in Android Settings always stops enforcement.
+
+Focus apps are also classified separately: the backend subtracts their foreground minutes from
+"other screen" and adds them to focus. If no focus apps are chosen, productive categories are used
+as the fallback. Changing the allowlist reclassifies recorded days.
+
+This is normal accessibility-based blocking, not a device-owner kiosk: it is a strong nudge, not an
+unbypassable lock. The phone timer asks for at least one allowed app; an empty web allowlist blocks
+every third-party app and leaves only essentials.
+
+## Privacy boundaries
+
+- The app requests **no camera or microphone permission** and reads no screen content.
+  The accessibility service is configured with `canRetrieveWindowContent="false"`; it only
+  receives event types.
+- Camera, voice recorder, phone/dialer, contacts, Settings, system UI and credential screens are
+  **excluded** from usage time, sessions, touches and reels in both the tracker and the backend
+  ingest guard.
+- Websites are recorded as **browser-app time** (for example Chrome), not per URL. Reading URLs
+  would require content access, which Liveit avoids.
+
 ## Troubleshooting
 
 - **"Can't reach backend"** — check the URL from the phone browser at
@@ -70,4 +128,4 @@ Every sync replaces the current day's app rows, so repeated syncs are idempotent
 - **No touches or reels** — enable the accessibility service; some OEMs reset it after updates.
 - **Sync stops overnight** — exempt Liveit from battery optimisation.
 - **Today looks wrong after connecting the phone** — expected: the Android aggregate replaces the
-  demo values for today only.
+  current day's rows with the phone's real UsageStats totals.

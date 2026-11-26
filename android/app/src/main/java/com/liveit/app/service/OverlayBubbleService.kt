@@ -50,7 +50,7 @@ class OverlayBubbleService : Service() {
             setPadding(dp(10), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
-                setColor(0xEB0C0C0E.toInt())
+                setColor(0xEB222222.toInt())
                 setStroke(dp(1), 0x5530D158)
             }
         }
@@ -65,7 +65,7 @@ class OverlayBubbleService : Service() {
 
         val label = TextView(this).apply {
             text = "liveit"
-            setTextColor(0xFFF5F5F7.toInt())
+            setTextColor(0xFFE8E8E8.toInt())
             textSize = 11f
             letterSpacing = 0.02f
             typeface = Typeface.DEFAULT_BOLD

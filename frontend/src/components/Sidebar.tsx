@@ -1,24 +1,47 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Activity, House, Settings2, Target, Users } from "lucide-react";
+import {
+  Activity,
+  CalendarDays,
+  House,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings2,
+  Target,
+} from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 const items = [
-  { to: "/", label: "Home", icon: House, end: true },
-  { to: "/activity", label: "Activity", icon: Activity, end: false },
-  { to: "/focus", label: "Focus", icon: Target, end: false },
-  { to: "/community", label: "Community", icon: Users, end: false },
-  { to: "/settings", label: "Settings", icon: Settings2, end: false },
+  { to: "/app", label: "Home", icon: House, end: true },
+  { to: "/app/day", label: "Your day", icon: CalendarDays, end: false },
+  { to: "/app/activity", label: "Activity", icon: Activity, end: false },
+  { to: "/app/focus", label: "Focus", icon: Target, end: false },
+  { to: "/app/settings", label: "Settings", icon: Settings2, end: false },
 ];
 
+const STORAGE_KEY = "liveit.sidebar.collapsed";
+
 export function Sidebar() {
-  const date = new Date().toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
   });
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
+    } catch {
+      /* storage can be unavailable in private mode */
+    }
+  }, [collapsed]);
+
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
       <div className="sidebar-brand">
         <span className="brand-mark">
           <span className="brand-pulse" />
@@ -34,6 +57,8 @@ export function Sidebar() {
             key={to}
             to={to}
             end={end}
+            aria-label={label}
+            title={label}
             className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}
           >
             {({ isActive }) => (
@@ -46,7 +71,7 @@ export function Sidebar() {
                   />
                 )}
                 <Icon size={17} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden="true" />
-                <span>{label}</span>
+                <span className="nav-label">{label}</span>
               </>
             )}
           </NavLink>
@@ -54,7 +79,20 @@ export function Sidebar() {
       </nav>
 
       <div className="sidebar-foot">
-        <span className="sidebar-date">{date}</span>
+        <button
+          type="button"
+          className="sidebar-collapse"
+          onClick={() => setCollapsed((value) => !value)}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+        >
+          {collapsed ? (
+            <PanelLeftOpen size={16} />
+          ) : (
+            <PanelLeftClose size={16} />
+          )}
+          <span>Collapse</span>
+        </button>
       </div>
     </aside>
   );
