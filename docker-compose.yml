@@ -1,0 +1,44 @@
+name: liveit
+
+services:
+  backend:
+    build: ./backend
+    container_name: liveit-api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: sqlite:////data/liveit.db
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./backend/app:/app/app
+      - liveit_data:/data
+    ports:
+      - "${API_PORT:-8010}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    container_name: liveit-web
+    environment:
+      VITE_API_PROXY: http://backend:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  liveit_data:

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Liveit</string>
+    <string name="accessibility_label">Liveit touch &amp; reel counter</string>
+    <string name="accessibility_description">Liveit counts touch interactions, app switches and short-video scrolls so your own dashboard can show where the day went. Nothing is shared with anyone else.</string>
+</resources>

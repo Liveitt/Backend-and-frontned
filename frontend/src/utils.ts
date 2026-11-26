@@ -1,0 +1,63 @@
+export function formatMinutes(minutes: number, compact = false): string {
+  const rounded = Math.max(0, Math.round(minutes));
+  if (rounded < 60) return `${rounded}m`;
+  const hours = Math.floor(rounded / 60);
+  const rest = rounded % 60;
+  if (compact) return `${hours}h`;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-US").format(Math.round(value));
+}
+
+export function parseDay(iso: string): Date {
+  return new Date(`${iso}T12:00:00`);
+}
+
+export function shortDate(iso: string): string {
+  return parseDay(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function longDate(iso: string): string {
+  return parseDay(iso).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+export function monthLabel(iso: string): string {
+  return parseDay(iso).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function timeAgo(iso: string): string {
+  const then = new Date(iso.endsWith("Z") ? iso : `${iso}Z`).getTime();
+  const seconds = Math.max(1, Math.floor((Date.now() - then) / 1000));
+  if (seconds < 60) return "now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return `${Math.floor(days / 7)}w ago`;
+}
+
+export function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+export function greeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 5) return "Still up";
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}

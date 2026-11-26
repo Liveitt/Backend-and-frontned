@@ -1,0 +1,156 @@
+from datetime import date
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import DailyStat, DayPlan, FocusSession, Goal
+from ..scoring import focus_score
+from ..seed import DEFAULT_INTENTION
+
+router = APIRouter(prefix="/api", tags=["today"])
+
+
+class GoalCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    category: str = Field(default="Work", max_length=40)
+    day: Optional[date] = None
+
+
+class GoalUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=240)
+    category: Optional[str] = Field(default=None, max_length=40)
+    done: Optional[bool] = None
+
+
+class IntentionUpdate(BaseModel):
+    text: str = Field(default="", max_length=280)
+    day: Optional[date] = None
+
+
+class SessionCreate(BaseModel):
+    minutes: int = Field(default=25, ge=1, le=240)
+    label: str = Field(default="Deep work", max_length=120)
+
+
+def _goals_for(db: Session, day: date) -> list[Goal]:
+    return db.scalars(
+        select(Goal).where(Goal.day == day).order_by(Goal.position, Goal.id)
+    ).all()
+
+
+def _plan_for(db: Session, day: date) -> DayPlan:
+    plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
+    if plan is None:
+        plan = DayPlan(day=day, intention=DEFAULT_INTENTION)
+        db.add(plan)
+        db.commit()
+        db.refresh(plan)
+    return plan
+
+
+def _goal_payload(goal: Goal) -> dict:
+    return {
+        "id": goal.id,
+        "title": goal.title,
+        "category": goal.category,
+        "done": goal.done,
+        "position": goal.position,
+    }
+
+
+def _bundle(db: Session, day: date) -> dict:
+    goals = _goals_for(db, day)
+    plan = _plan_for(db, day)
+    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
+    done = sum(1 for goal in goals if goal.done)
+    return {
+        "date": day.isoformat(),
+        "intention": plan.intention,
+        "goals": [_goal_payload(goal) for goal in goals],
+        "progress": {"done": done, "total": len(goals)},
+        "focus_minutes": stat.focus_minutes if stat else 0,
+        "screen_minutes": stat.screen_minutes if stat else 0,
+        "score": stat.score if stat else 0,
+        "reels": stat.reels if stat else 0,
+    }
+
+
+@router.get("/goals")
+def get_goals(day: Optional[date] = None, db: Session = Depends(get_db)) -> dict:
+    return _bundle(db, day or date.today())
+
+
+@router.post("/goals", status_code=201)
+def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
+    day = payload.day or date.today()
+    count = len(_goals_for(db, day))
+    goal = Goal(
+        day=day,
+        title=payload.title.strip(),
+        category=payload.category,
+        position=count,
+    )
+    db.add(goal)
+    db.commit()
+    db.refresh(goal)
+    return _goal_payload(goal)
+
+
+@router.patch("/goals/{goal_id}")
+def update_goal(goal_id: int, payload: GoalUpdate, db: Session = Depends(get_db)) -> dict:
+    goal = db.get(Goal, goal_id)
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    changes = payload.model_dump(exclude_unset=True)
+    for key, value in changes.items():
+        if value is not None:
+            setattr(goal, key, value)
+    db.commit()
+    db.refresh(goal)
+    return _goal_payload(goal)
+
+
+@router.delete("/goals/{goal_id}", status_code=204)
+def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
+    goal = db.get(Goal, goal_id)
+    if goal is None:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    db.delete(goal)
+    db.commit()
+
+
+@router.put("/intention")
+def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) -> dict:
+    day = payload.day or date.today()
+    plan = _plan_for(db, day)
+    plan.intention = payload.text.strip()
+    db.commit()
+    return {"date": day.isoformat(), "intention": plan.intention}
+
+
+@router.post("/focus-sessions", status_code=201)
+def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
+    today = date.today()
+    stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
+    if stat is None:
+        stat = DailyStat(day=today, focus_minutes=0, screen_minutes=0)
+        db.add(stat)
+
+    stat.focus_minutes += payload.minutes
+    stat.score = focus_score(stat.focus_minutes, stat.screen_minutes, stat.distractions)
+    session = FocusSession(label=payload.label, minutes=payload.minutes)
+    db.add(session)
+    db.commit()
+    db.refresh(stat)
+    db.refresh(session)
+    return {
+        "id": session.id,
+        "label": session.label,
+        "minutes": session.minutes,
+        "focus_minutes": stat.focus_minutes,
+        "score": stat.score,
+    }
