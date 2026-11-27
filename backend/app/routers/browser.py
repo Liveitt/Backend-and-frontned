@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..database import gather, get_db
 from ..models import BrowserSession, BrowserUsage
 
 router = APIRouter(prefix="/api", tags=["browser"])
@@ -222,6 +222,10 @@ def _empty_report(days: int, start: date, today: date) -> dict:
 def browser_report(
     days: int = Query(30, ge=1, le=365),
     domain: str | None = Query(default=None, max_length=180),
+    light: bool = Query(
+        default=False,
+        description="Skip the previous-period query for the home map.",
+    ),
     db: Session = Depends(get_db),
 ) -> dict:
     today = date.today()
@@ -231,18 +235,31 @@ def browser_report(
 
     only_domain = _clean_domain(domain) if domain else None
 
-    usage = db.scalars(
-        select(BrowserUsage).where(
-            BrowserUsage.day >= start,
-            BrowserUsage.day <= today,
+    usage_stmt = select(BrowserUsage).where(
+        BrowserUsage.day >= start,
+        BrowserUsage.day <= today,
+    )
+    sessions_stmt = select(BrowserSession).where(
+        BrowserSession.day >= start,
+        BrowserSession.day <= today,
+    )
+    previous_stmt = select(BrowserUsage).where(
+        BrowserUsage.day >= previous_start,
+        BrowserUsage.day <= previous_end,
+    )
+
+    if light:
+        usage, sessions = gather(
+            lambda session: session.scalars(usage_stmt).all(),
+            lambda session: session.scalars(sessions_stmt).all(),
         )
-    ).all()
-    sessions = db.scalars(
-        select(BrowserSession).where(
-            BrowserSession.day >= start,
-            BrowserSession.day <= today,
+        previous_usage = []
+    else:
+        usage, sessions, previous_usage = gather(
+            lambda session: session.scalars(usage_stmt).all(),
+            lambda session: session.scalars(sessions_stmt).all(),
+            lambda session: session.scalars(previous_stmt).all(),
         )
-    ).all()
 
     if only_domain:
         usage = [row for row in usage if row.domain == only_domain]
@@ -251,12 +268,6 @@ def browser_report(
     if not usage and not sessions:
         return _empty_report(days, start, today)
 
-    previous_usage = db.scalars(
-        select(BrowserUsage).where(
-            BrowserUsage.day >= previous_start,
-            BrowserUsage.day <= previous_end,
-        )
-    ).all()
     if only_domain:
         previous_usage = [
             row for row in previous_usage if row.domain == only_domain

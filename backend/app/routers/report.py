@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 
@@ -51,21 +51,27 @@ def daily_report(
     """A plain-language report of what an average day looks like."""
     today = date.today()
     start = today - timedelta(days=days - 1)
-    profile = db.get(Profile, 1)
-    allowed = focus_package_set(profile)
+    stats_stmt = select(DailyStat).where(
+        DailyStat.day >= start, DailyStat.day <= today
+    )
+    usage_stmt = select(AppUsage).where(
+        AppUsage.day >= start, AppUsage.day <= today
+    )
+    sessions_stmt = select(AppSession).where(
+        AppSession.day >= start, AppSession.day <= today
+    )
+    hourly_stmt = select(HourlyStat).where(
+        HourlyStat.day >= start, HourlyStat.day <= today
+    )
 
-    stats = db.scalars(
-        select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
-    ).all()
-    usage = db.scalars(
-        select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
-    ).all()
-    sessions = db.scalars(
-        select(AppSession).where(AppSession.day >= start, AppSession.day <= today)
-    ).all()
-    hourly = db.scalars(
-        select(HourlyStat).where(HourlyStat.day >= start, HourlyStat.day <= today)
-    ).all()
+    profile, stats, usage, sessions, hourly = gather(
+        lambda session: session.get(Profile, 1),
+        lambda session: session.scalars(stats_stmt).all(),
+        lambda session: session.scalars(usage_stmt).all(),
+        lambda session: session.scalars(sessions_stmt).all(),
+        lambda session: session.scalars(hourly_stmt).all(),
+    )
+    allowed = focus_package_set(profile)
 
     by_day = {stat.day: stat for stat in stats}
     phone_days = {stat.day for stat in stats if _phone_minutes(stat) > 0}

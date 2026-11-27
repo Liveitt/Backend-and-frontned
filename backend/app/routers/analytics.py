@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..database import gather, get_db
 from ..models import AppUsage, DailyStat, HourlyStat
 
 router = APIRouter(prefix="/api", tags=["analytics"])
@@ -18,9 +18,26 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
 
-    rows = db.scalars(
-        select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
-    ).all()
+    daily_stmt = select(DailyStat).where(
+        DailyStat.day >= start, DailyStat.day <= today
+    )
+    previous_stmt = select(DailyStat).where(
+        DailyStat.day >= previous_start, DailyStat.day <= previous_end
+    )
+    app_stmt = select(AppUsage).where(
+        AppUsage.day >= start, AppUsage.day <= today
+    )
+    hour_stmt = select(HourlyStat).where(
+        HourlyStat.day >= start, HourlyStat.day <= today
+    )
+
+    rows, previous, app_usage, hourly = gather(
+        lambda session: session.scalars(daily_stmt).all(),
+        lambda session: session.scalars(previous_stmt).all(),
+        lambda session: session.scalars(app_stmt).all(),
+        lambda session: session.scalars(hour_stmt).all(),
+    )
+
     by_day = {row.day: row for row in rows}
 
     series = []
@@ -38,12 +55,6 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
                 "reels": stat.reels if stat else 0,
             }
         )
-
-    previous = db.scalars(
-        select(DailyStat).where(
-            DailyStat.day >= previous_start, DailyStat.day <= previous_end
-        )
-    ).all()
 
     total_focus = sum(row.focus_minutes for row in rows)
     total_screen = sum(row.screen_minutes for row in rows)
@@ -64,9 +75,6 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
         else None
     )
 
-    app_usage = db.scalars(
-        select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
-    ).all()
     app_totals: dict[str, dict] = {}
     for app in app_usage:
         bucket = app_totals.setdefault(
@@ -103,9 +111,6 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
         for index in range(7)
     ]
 
-    hourly = db.scalars(
-        select(HourlyStat).where(HourlyStat.day >= start, HourlyStat.day <= today)
-    ).all()
     hour_focus: dict[int, list[int]] = defaultdict(list)
     for row in hourly:
         hour_focus[row.hour].append(row.focus_minutes)

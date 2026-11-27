@@ -1,7 +1,8 @@
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import inspect, text
@@ -124,6 +125,54 @@ async def require_session(request: Request, call_next):
                 content={"detail": "Not authenticated"},
             )
     return await call_next(request)
+
+
+# Read-only JSON responses are cached briefly per session. The database is
+# remote (Neon), so a single page makes several roundtrips; this makes tab
+# switches and reloads instant while writes clear the cache immediately.
+_READ_CACHE_TTL = 30.0
+_READ_CACHE_MAX = 128
+_read_cache: dict[str, tuple[float, bytes, str]] = {}
+
+
+@app.middleware("http")
+async def cache_api_reads(request: Request, call_next):
+    path = request.url.path
+    if request.method != "GET":
+        if path.startswith("/api/"):
+            _read_cache.clear()
+        return await call_next(request)
+
+    if (
+        not path.startswith("/api/")
+        or path.startswith("/api/auth")
+        or path.startswith("/api/ingest")
+        or path in {"/api/health", "/api/ready"}
+    ):
+        return await call_next(request)
+
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return await call_next(request)
+
+    key = f"{token}:{path}?{request.url.query}"
+    hit = _read_cache.get(key)
+    if hit and hit[0] > time.monotonic():
+        return Response(content=hit[1], media_type=hit[2])
+
+    response = await call_next(request)
+    if response.status_code == 200:
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        media_type = response.media_type or "application/json"
+        if len(_read_cache) >= _READ_CACHE_MAX:
+            _read_cache.clear()
+        _read_cache[key] = (
+            time.monotonic() + _READ_CACHE_TTL,
+            body,
+            media_type,
+        )
+        return Response(content=body, media_type=media_type, status_code=200)
+    return response
 
 
 configure_middleware(app)

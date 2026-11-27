@@ -124,14 +124,14 @@ export function HomePage() {
       : bRange === "month"
         ? bNow.toLocaleDateString("en-US", { month: "long" })
         : "Last 4 months";
-  const browser = useApi<BrowserReport>(`/browser?days=${bDays}`);
+  const browser = useApi<BrowserReport>(`/browser?days=${bDays}&light=1`);
 
-  const loading =
-    (activity.loading && !activity.data) || (analytics.loading && !analytics.data);
+  const phoneReady = !!activity.data && !!analytics.data;
+  const browserHasData = !!browser.data?.has_data;
   const error =
     (activity.error && !activity.data) || (analytics.error && !analytics.data);
 
-  if (error) {
+  if (error && !browserHasData) {
     return (
       <ErrorState
         message={activity.error || analytics.error || "Unknown error"}
@@ -142,7 +142,6 @@ export function HomePage() {
       />
     );
   }
-  const phoneReady = !!activity.data && !!analytics.data;
   const phoneHasData =
     !!activity.data &&
     !!analytics.data &&
@@ -150,16 +149,14 @@ export function HomePage() {
       activity.data.today.focus_minutes > 0 ||
       analytics.data.apps.length > 0);
 
-  if (
-    loading ||
-    !activity.data ||
-    !analytics.data ||
-    (!phoneHasData && browser.loading && !browser.data)
-  ) {
+  // The laptop view only needs /browser, so don't make it wait for the two
+  // phone endpoints (they can be several seconds behind on a remote database).
+  if (!phoneReady && !browserHasData) {
     return <PageSkeleton />;
   }
-
-  const { apps, summary } = analytics.data;
+  if (phoneReady && !phoneHasData && browser.loading && !browser.data) {
+    return <PageSkeleton />;
+  }
 
   if (!phoneHasData) {
     const bdata = browser.data;
@@ -225,7 +222,10 @@ export function HomePage() {
       return (
         <motion.main className="page">
           <PageHeader
-            eyebrow={longDate(activity.data.today.date)}
+            eyebrow={longDate(
+              activity.data?.today.date ??
+                new Date().toISOString().slice(0, 10),
+            )}
             title="Overview"
             subtitle="Your laptop browsing — minutes and check-ins per site, hostnames only."
           />
@@ -408,7 +408,9 @@ export function HomePage() {
     return (
       <motion.main className="page">
         <PageHeader
-          eyebrow={longDate(activity.data.today.date)}
+          eyebrow={longDate(
+            activity.data?.today.date ?? new Date().toISOString().slice(0, 10),
+          )}
           title="Overview"
           subtitle="Where the day actually goes — focus, other screen, and the apps in between."
           actions={
@@ -438,6 +440,12 @@ export function HomePage() {
       </motion.main>
     );
   }
+
+  if (!activity.data || !analytics.data) {
+    return <PageSkeleton />;
+  }
+
+  const { apps, summary } = analytics.data;
 
   const totalApps = apps.reduce((sum, app) => sum + app.minutes, 0);
   const maxApp = Math.max(1, ...apps.map((app) => app.minutes));

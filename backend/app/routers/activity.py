@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
+from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scoring import current_streak, level_for, longest_streak
@@ -346,23 +346,28 @@ def activity(
     allowed = focus_package_set(profile)
     if range_ == "week":
         start = today - timedelta(days=6)
-        heatmap = _week_heatmap(db, today, allowed)
+        heatmap_reader = lambda session: _week_heatmap(session, today, allowed)
     elif range_ == "month":
         start = date(today.year, today.month, 1)
-        heatmap = _month_heatmap(db, today)
+        heatmap_reader = lambda session: _month_heatmap(session, today)
     elif range_ == "four":
         start = date(*_month_shift(today.year, today.month, -3), 1)
-        heatmap = _four_month_heatmap(db, today)
+        heatmap_reader = lambda session: _four_month_heatmap(session, today)
     else:
         start = date(today.year, 1, 1)
-        heatmap = _year_heatmap(db, today)
+        heatmap_reader = lambda session: _year_heatmap(session, today)
 
-    apps = _app_rows(db, today, allowed)
+    today_summary, stats, heatmap, apps = gather(
+        lambda session: _today_summary(session, today),
+        lambda session: _range_stats(session, start, today, today),
+        heatmap_reader,
+        lambda session: _app_rows(session, today, allowed),
+    )
 
     return {
         "range": range_,
-        "today": _today_summary(db, today),
-        "stats": _range_stats(db, start, today, today),
+        "today": today_summary,
+        "stats": stats,
         "goal_minutes": profile.daily_focus_goal,
         "screen_budget": profile.screen_budget,
         "heatmap": heatmap,

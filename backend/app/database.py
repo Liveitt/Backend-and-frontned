@@ -1,8 +1,10 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/liveit.db")
 
@@ -36,3 +38,26 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+T = TypeVar("T")
+
+
+def gather(*readers: Callable[[Session], T]) -> list[T]:
+    """Run independent reads concurrently, each on its own pooled session.
+
+    The production database is remote, so a page that needs four queries would
+    otherwise pay four roundtrips in series. Keeping each read on its own
+    session is required because SQLAlchemy sessions are not thread-safe.
+    """
+
+    if not readers:
+        return []
+
+    def run(reader: Callable[[Session], T]) -> T:
+        with SessionLocal() as session:
+            return reader(session)
+
+    with ThreadPoolExecutor(max_workers=len(readers)) as pool:
+        futures = [pool.submit(run, reader) for reader in readers]
+        return [future.result() for future in futures]
