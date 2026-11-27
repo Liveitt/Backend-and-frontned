@@ -103,6 +103,9 @@ app = FastAPI(
 register_exception_handlers(app)
 
 
+_session_valid: dict[str, float] = {}
+
+
 @app.middleware("http")
 async def require_session(request: Request, call_next):
     if request.method == "OPTIONS":
@@ -115,8 +118,17 @@ async def require_session(request: Request, call_next):
     if path.startswith("/api") and not public:
         token = request.cookies.get(COOKIE)
         if token:
-            with SessionLocal() as db:
-                user = session_user(db, token)
+            now = time.monotonic()
+            expiry = _session_valid.get(token)
+            if expiry is not None and expiry > now:
+                user = True
+            else:
+                with SessionLocal() as db:
+                    user = session_user(db, token)
+                if user is None:
+                    _session_valid.pop(token, None)
+                else:
+                    _session_valid[token] = now + 60
         else:
             user = None
         if user is None:
@@ -141,11 +153,12 @@ async def cache_api_reads(request: Request, call_next):
     if request.method != "GET":
         if path.startswith("/api/"):
             _read_cache.clear()
+            _session_valid.clear()
         return await call_next(request)
 
     if (
         not path.startswith("/api/")
-        or path.startswith("/api/auth")
+        or (path.startswith("/api/auth/") and path != "/api/auth/me")
         or path.startswith("/api/ingest")
         or path in {"/api/health", "/api/ready"}
     ):
