@@ -21,18 +21,18 @@ import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, Range } from "../types";
-import { formatMinutes, formatNumber, longDate } from "../utils";
+import { formatMinutes, formatNumber, longDate, parseDay } from "../utils";
 
 const SLICE = [
-  "#fafafa",
-  "#d4d4d4",
-  "#a1a1a1",
-  "#737373",
-  "#5c5c5c",
-  "#2e2e2e",
-  "#141414",
-  "#0a0a0a",
-  "#000000",
+  "#e9e3d9",
+  "#ccc2b3",
+  "#9a9184",
+  "#7a7266",
+  "#555046",
+  "#3d3730",
+  "#28241f",
+  "#1a1815",
+  "#13110f",
 ];
 
 const RANGE_OPTIONS = [
@@ -166,17 +166,29 @@ export function HomePage() {
     if (bdata?.has_data) {
       const bDaily = bdata.daily;
       const bMax = Math.max(1, ...bDaily.map((d) => d.minutes));
-      const bCells: HeatCell[] = bDaily.map((d) => ({
-        date: d.date,
-        value: d.minutes,
-        screen: 0,
-        opens: d.opens,
-        level:
-          d.minutes <= 0
-            ? 0
-            : Math.min(6, 1 + Math.round((d.minutes / bMax) * 5)),
-        future: false,
-      }));
+      const byDate = new Map(bDaily.map((d) => [d.date, d]));
+      const bCells: HeatCell[] = [];
+      const lastDay = parseDay(bdata.end.slice(0, 10));
+      for (
+        let day = parseDay(bdata.start.slice(0, 10));
+        day <= lastDay;
+        day.setDate(day.getDate() + 1)
+      ) {
+        const iso = day.toLocaleDateString("en-CA");
+        const entry = byDate.get(iso);
+        const minutes = entry?.minutes ?? 0;
+        bCells.push({
+          date: iso,
+          value: minutes,
+          screen: 0,
+          opens: entry?.opens ?? 0,
+          level:
+            minutes <= 0
+              ? 0
+              : Math.min(6, 1 + Math.round((minutes / bMax) * 5)),
+          future: false,
+        });
+      }
       const bTotal = bDaily.reduce((sum, d) => sum + d.minutes, 0);
       const bHeat: HeatmapData = {
         mode: bRange,
@@ -185,7 +197,7 @@ export function HomePage() {
         days: bCells,
         hours: [],
         total_minutes: bTotal,
-        start: bDaily[0]?.date ?? bdata.start,
+        start: bdata.start,
         end: bdata.end,
       };
       const bTop = bdata.domains.slice(0, 8);
@@ -195,10 +207,18 @@ export function HomePage() {
         ...bTop.map((s) => ({
           name: s.label || s.domain,
           domain: s.domain,
+          category: s.category,
           minutes: s.minutes,
         })),
         ...(bRest.length
-          ? [{ name: "Other", domain: "other", minutes: bRestMinutes }]
+          ? [
+              {
+                name: "Other",
+                domain: "other",
+                category: `${bRest.length} more sites`,
+                minutes: bRestMinutes,
+              },
+            ]
           : []),
       ];
       const bTopSite = bdata.domains[0];
@@ -241,7 +261,7 @@ export function HomePage() {
                 <span className="heatmap-hint">
                   <span
                     className="legend-swatch"
-                    style={{ background: "#0a0a0a" }}
+                    style={{ background: "#0a2313" }}
                   />{" "}
                   quiet
                   <span
@@ -270,7 +290,12 @@ export function HomePage() {
               <div className="home-stat">
                 <Clock3 size={13} className="home-stat-icon" aria-hidden="true" />
                 <span>Top site</span>
-                <strong>{bTopSite?.label || bTopSite?.domain || "—"}</strong>
+                <strong
+                  className="home-stat-site"
+                  title={bTopSite?.label || bTopSite?.domain || undefined}
+                >
+                  {bTopSite?.label || bTopSite?.domain || "—"}
+                </strong>
                 <em>
                   {bTopSite
                     ? `${formatMinutes(bTopSite.minutes)} total`
@@ -325,7 +350,7 @@ export function HomePage() {
                       innerRadius={86}
                       outerRadius={118}
                       paddingAngle={2}
-                      stroke="#000000"
+                      stroke="#171512"
                       strokeWidth={2}
                       isAnimationActive={!reduceMotion}
                       animationDuration={700}
@@ -360,14 +385,16 @@ export function HomePage() {
                       />
                       <div className="donut-legend-main">
                         <span className="donut-name">{site.name}</span>
-                        <span className="donut-meta">
-                          {site.domain === "other"
-                            ? `${bRest.length} more sites`
-                            : "site"}
-                        </span>
+                        <span className="donut-meta">{site.category}</span>
                       </div>
                       <div className="donut-stats">
                         <strong>{formatMinutes(site.minutes)}</strong>
+                        <span className="donut-pct">
+                          {Math.round(
+                            (site.minutes / Math.max(1, bTotal)) * 100,
+                          )}
+                          %
+                        </span>
                       </div>
                     </li>
                   ))}

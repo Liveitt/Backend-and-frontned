@@ -7,6 +7,16 @@ export function formatMinutes(minutes: number, compact = false): string {
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
+export function formatMinutesWords(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  if (total < 60) return `${total} minute${total === 1 ? "" : "s"}`;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  const hourPart = `${hours} hour${hours === 1 ? "" : "s"}`;
+  if (rest === 0) return hourPart;
+  return `${hourPart} ${rest} minute${rest === 1 ? "" : "s"}`;
+}
+
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(Math.round(value));
 }

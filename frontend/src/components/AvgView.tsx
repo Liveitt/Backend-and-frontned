@@ -1,3 +1,5 @@
+import { formatMinutes } from "../utils";
+
 export interface AvgStat {
   value: string;
   label: string;
@@ -12,9 +14,9 @@ export interface AvgShareItem {
   detail?: string;
 }
 
-const RING_TRACK = "rgba(255,255,255,0.12)";
-const RING_FILL = "#fafafa";
-const RING_ACCENT = "#30d158";
+const RING_TRACK = "rgba(233,227,217,0.12)";
+const RING_FILL = "#e9e3d9";
+const RING_ACCENT = "#f5efe5";
 
 export function StatRing({
   value,
@@ -57,14 +59,14 @@ export function StatRing({
 }
 
 const MONO = [
-  "#fafafa",
-  "#d4d4d4",
-  "#a1a1a1",
-  "#737373",
-  "#525252",
-  "#2e2e2e",
-  "#1c1c1c",
-  "#0c0c0c",
+  "#e9e3d9",
+  "#ccc2b3",
+  "#9a9184",
+  "#7a7266",
+  "#555046",
+  "#3d3730",
+  "#28241f",
+  "#1a1815",
 ];
 
 export function ShareDonut({
@@ -119,9 +121,12 @@ export function ShareDonut({
               className="share-swatch"
               style={{ background: MONO[index % MONO.length] }}
             />
-            <span className="share-name">{item.name}</span>
-            <span className="share-detail">
-              {item.detail ?? `${Math.round(item.share)}%`}
+            <span className="share-name" title={item.name}>
+              {item.name}
+            </span>
+            <span className="share-figures">
+              <strong>{formatMinutes(item.value)}</strong>
+              <em>{item.detail ?? `${Math.round(item.share)}%`}</em>
             </span>
           </li>
         ))}
@@ -198,20 +203,27 @@ export function ClockDial({
           cy={center}
           r={radius}
           fill="none"
-          stroke="rgba(255,255,255,0.12)"
+          stroke="rgba(233,227,217,0.14)"
           strokeWidth={7}
         />
         {fromMin != null && toMin != null && (
           <path
             d={clockArc(center, center, radius, fromMin, toMin)}
             fill="none"
-            stroke="#fafafa"
+            stroke="#e9e3d9"
             strokeWidth={7}
             strokeLinecap="round"
           />
         )}
         {peakDot && (
-          <circle cx={peakDot.x} cy={peakDot.y} r={6} fill="#30d158" />
+          <circle
+            cx={peakDot.x}
+            cy={peakDot.y}
+            r={5}
+            fill="#f2ece1"
+            stroke="#171512"
+            strokeWidth={2}
+          />
         )}
         {[0, 6, 12, 18].map((hour) => {
           const at = labelAt(hour);
@@ -259,7 +271,9 @@ export function HourBars({
             <div className="hourbar-track">
               <div
                 className={`hourbar-fill${hour === peak && value > 0 ? " peak" : ""}`}
-                style={{ height: `${Math.max(2, (value / max) * 100)}%` }}
+                style={{
+                  transform: `scaleY(${Math.max(0.02, value / max)})`,
+                }}
                 title={`${String(hour).padStart(2, "0")}:00 · ${value}m`}
               />
             </div>

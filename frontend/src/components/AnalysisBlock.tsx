@@ -18,7 +18,7 @@ import { CountUp } from "./CountUp";
 import type { AppAnalysis } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
-const axisTick = { fill: "#a3a3a3", fontSize: 11 };
+const axisTick = { fill: "#938a7d", fontSize: 11 };
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {
@@ -647,7 +647,7 @@ export function AnalysisBlock({
               type="monotone"
               dataKey="minutes"
               name="Minutes"
-                stroke="#fafafa"
+                stroke="#e9e3d9"
                 strokeWidth={2}
                 fill="rgba(233, 227, 217, 0.05)"
                 dot={false}
@@ -659,7 +659,7 @@ export function AnalysisBlock({
               type="monotone"
               dataKey="opens"
               name="Check-ins"
-              stroke="#8a8a8a"
+              stroke="#938a7d"
               strokeWidth={1.4}
               strokeDasharray="4 4"
               dot={false}

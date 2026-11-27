@@ -86,7 +86,7 @@ export function ActivityPage() {
       />
 
       <div className="home-stack">
-        {phoneHasData ? (
+        {phoneHasData && (
           <>
           <div className="activity-top">
             <motion.section className="card popular-card">
@@ -330,8 +330,6 @@ export function ActivityPage() {
             )}
           </motion.section>
             </>
-          ) : (
-            phoneWaiting
           )}
         {browserReport.data?.has_data && (
           <motion.section className="card">
@@ -413,6 +411,7 @@ export function ActivityPage() {
             </div>
           </motion.section>
         )}
+        {!phoneHasData && phoneWaiting}
         </div>
     </motion.main>
   );

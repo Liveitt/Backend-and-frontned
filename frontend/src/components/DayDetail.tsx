@@ -26,7 +26,7 @@ import { useApi } from "../hooks";
 import type { DayDetailResponse } from "../types";
 import { formatMinutes, formatNumber, longDate, pad } from "../utils";
 
-const axisTick = { fill: "#a3a3a3", fontSize: 11 };
+const axisTick = { fill: "#938a7d", fontSize: 11 };
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {

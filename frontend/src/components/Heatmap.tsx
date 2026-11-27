@@ -117,7 +117,13 @@ export function Heatmap({
     });
 
     return (
-      <div className="year-blocks">
+      <div
+        className={`year-blocks${
+          months.length === 5 || months.length === 6
+            ? ` months-${months.length}`
+            : ""
+        }`}
+      >
         {months.map(({ key, index, label, cells }) => {
           const leading = cells.length ? mondayIndex(parseDay(cells[0].date)) : 0;
           const total = cells.reduce((sum, cell) => sum + cell.value, 0);

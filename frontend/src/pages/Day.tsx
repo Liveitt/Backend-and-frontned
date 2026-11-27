@@ -31,9 +31,9 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
 import type { BrowserReport, ReportResponse } from "../types";
-import { formatMinutes, formatNumber } from "../utils";
+import { formatMinutes, formatMinutesWords, formatNumber } from "../utils";
 
-const axisTick = { fill: "#a3a3a3", fontSize: 11 };
+const axisTick = { fill: "#938a7d", fontSize: 11 };
 
 function hourLabel(hour: number): string {
   return String(hour).padStart(2, "0");
@@ -260,7 +260,7 @@ export function DayPage() {
           <div className="avg-hero-block">
             <span className="avg-hero-eyebrow">Screen time · hostnames only</span>
             <h1 className="avg-title">
-              Your laptop took <em>{formatMinutes(bProjection.predicted)}</em> of 24 hours.
+              Your laptop took <em>{formatMinutesWords(bSummary?.active_daily_avg_minutes ?? 0)}</em> of 24 hours.
             </h1>
             <p className="avg-sub">
               Minutes and check-ins per site, averaged across your browsing days.
@@ -314,7 +314,7 @@ export function DayPage() {
                 first={bSummary?.avg_first_open ?? null}
                 last={bSummary?.avg_last_close ?? null}
                 peak={bSummary?.peak_hour ?? null}
-                note="Green dot marks your busiest hour. The arc covers your usual active window."
+                note="The dot marks your busiest hour. The arc covers your usual active window."
               />
             </section>
             <section className="card">
@@ -359,31 +359,51 @@ export function DayPage() {
             </div>
             {bTopSites.length > 0 && (
               <ul className="rich-rows">
-                {bTopSites.map((site) => {
+                {bTopSites.map((site, index) => {
                   const max = Math.max(1, ...bTopSites.map((s) => s.minutes));
+                  const empty = site.minutes <= 0;
                   return (
-                    <li key={site.domain}>
-                      <div className="rich-row-top">
-                        <span className="rich-name">
-                          {site.label || site.domain}
-                        </span>
-                        <span className="rich-value">
-                          {formatMinutes(site.minutes)}
-                        </span>
-                      </div>
-                      <div
-                        className="rich-bar"
-                        role="img"
-                        aria-label={`${site.label || site.domain} share`}
-                      >
-                        <i
-                          style={{
-                            width: `${Math.max(2, (site.minutes / max) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="rich-meta">
-                        {site.active_days}d · {site.share_pct}%
+                    <li
+                      key={site.domain}
+                      className={empty ? "rich-row is-empty" : "rich-row"}
+                    >
+                      <span className="rich-rank" aria-hidden="true">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div className="rich-body">
+                        <div className="rich-row-top">
+                          <span
+                            className="rich-name"
+                            title={site.label || site.domain}
+                          >
+                            {site.label || site.domain}
+                          </span>
+                          <span className="rich-meta">
+                            <span>
+                              {site.active_days} active day
+                              {site.active_days === 1 ? "" : "s"}
+                            </span>
+                            <span>{site.share_pct}%</span>
+                          </span>
+                          <span className="rich-value">
+                            {formatMinutes(site.minutes)}
+                          </span>
+                        </div>
+                        <div
+                          className="rich-bar"
+                          role="img"
+                          aria-label={`${site.label || site.domain} share`}
+                        >
+                          <i
+                            style={{
+                              transform: `scaleX(${
+                                empty
+                                  ? 0
+                                  : Math.max(0.02, site.minutes / max)
+                              })`,
+                            }}
+                          />
+                        </div>
                       </div>
                     </li>
                   );
@@ -425,7 +445,7 @@ export function DayPage() {
           <span className="eyebrow">Phone time · app split</span>
           <h1 className="avg-title">
             Your phone took{" "}
-            <em>{formatMinutes(summary.avg_phone_minutes)}</em> of 24 hours.
+            <em>{formatMinutesWords(summary.avg_phone_minutes)}</em> of 24 hours.
           </h1>
           <p className="avg-sub">
             Minutes and check-ins per app, averaged across your tracked days.
@@ -461,7 +481,7 @@ export function DayPage() {
             <div className="card-head">
               <div>
                 <h2 className="card-title">Share by app</h2>
-                <p className="card-sub">Where the minutes went</p>
+                <p className="card-sub">Where the {formatMinutes(phoneShareTotal / Math.max(1, summary.tracked_days))} went</p>
               </div>
             </div>
             <ShareDonut
@@ -483,7 +503,7 @@ export function DayPage() {
               first={summary.avg_first_open}
               last={summary.avg_last_close}
               peak={summary.peak_hour}
-              note="Green dot marks your busiest hour. The arc covers your usual active window."
+              note="The dot marks your busiest hour. The arc covers your usual active window."
             />
           </section>
           <section className="card">
@@ -606,7 +626,7 @@ export function DayPage() {
                     <span className="report-app-bar">
                       <span
                         style={{
-                          width: `${Math.min(100, Math.max(2, app.share_pct))}%`,
+                          transform: `scaleX(${Math.min(1, Math.max(0.02, app.share_pct / 100))})`,
                         }}
                       />
                     </span>
