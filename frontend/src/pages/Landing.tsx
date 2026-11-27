@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon,
   ArrowRight,
@@ -31,7 +32,7 @@ const FAQ = [
   },
   {
     q: "Where is my data stored?",
-    a: "In the FastAPI backend and SQLite volume this installation runs. There is no Liveit cloud database. Google is used only to sign in.",
+    a: "In your hosted FastAPI backend and its Postgres database. Google is used only to sign in — there are no ads, analytics or other cloud services.",
   },
   {
     q: "Do I need an Android phone?",
@@ -89,18 +90,18 @@ const TOUR: TourItem[] = [
   },
   {
     id: "your-day",
-    label: "Your day",
-    eyebrow: "The 24-hour report",
+    label: "Avg usage",
+    eyebrow: "The 24-hour average",
     title: "What an average day contains.",
     description:
-      "Phone time out of 24 hours, split into focus apps, other screen and off-screen time, with first open, last close and the hours you use most.",
+      "Phone time out of 24 hours, split into focus apps, other screen and off-screen time, with first open, last close, tomorrow's projection and a 24-hour wheel.",
     points: [
       "Average phone time and share of the day",
       "First open, last close, visits and apps per day",
       "A stacked 24-hour chart and plain-language insights",
     ],
     image: "/tour-your-day.png",
-    alt: "Liveit Your day screen with the average day summary and 24-hour chart.",
+    alt: "Liveit Avg usage screen with the average day summary, forecast and 24-hour wheel.",
   },
   {
     id: "activity",
@@ -138,7 +139,7 @@ const TOUR: TourItem[] = [
     eyebrow: "The laptop",
     title: "Tabs, by domain.",
     description:
-      "A Chrome/Edge extension counts the active tab by hostname and syncs it to the same backend. Each site gets its own timeline, daily totals and category.",
+      "A browser extension counts the active tab by hostname and syncs it to the same backend. Each site gets its own timeline, daily totals and category.",
     points: [
       "Active tab only, by domain",
       "No full URLs, paths or page content",
@@ -172,7 +173,7 @@ const TOUR: TourItem[] = [
     points: [
       "The dashboard works on any current phone browser",
       "The Android app records app time and reels",
-      "Both clients read the same local backend",
+      "Both clients read the same hosted backend",
     ],
     image: "/tour-android.png",
     alt: "The Liveit dashboard at phone width.",
@@ -286,6 +287,44 @@ function MiniRing() {
   );
 }
 
+function RevealGroup({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -32px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={`${className} reveal-group${visible ? " is-visible" : ""}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function LandingPage() {
   const { user, loading, logout } = useAuth();
   const [config, setConfig] = useState<{ google: boolean } | null>(null);
@@ -314,7 +353,7 @@ export function LandingPage() {
   const message =
     authError === "redirect_mismatch"
       ? `Google sign-in is not fully configured. Add ${
-          failedRedirect ?? "http://localhost:8180/api/auth/google/callback"
+          failedRedirect ?? "https://liveit.fastapicloud.dev/api/auth/google/callback"
         } to the OAuth client's Authorized redirect URIs in Google Cloud Console, then try again.`
       : authError
         ? ERRORS[authError]
@@ -362,9 +401,9 @@ export function LandingPage() {
         <p className="landing-sub">
           Liveit is a single-person workspace for the time your phone and browser
           take, and the focus you give back. An Android tracker records the
-          phone; a Chrome/Edge extension can record laptop tabs. A local backend
-          turns them into a heatmap, a 24-hour report and an open → close
-          timeline.
+          phone; a browser extension can record laptop tabs. A hosted backend
+          turns them into a heatmap, a daily average with tomorrow's forecast,
+          a 24-hour wheel and per-site visit timelines.
         </p>
 
         <div className="landing-cta" id="join">
@@ -419,7 +458,7 @@ export function LandingPage() {
         )}
       </section>
 
-      <div className="landing-showcase">
+      <RevealGroup className="landing-showcase">
         <div className="showcase-frame">
           <div className="showcase-bar">
             <span />
@@ -456,7 +495,7 @@ export function LandingPage() {
           <MiniTimeline />
           <div className="float-foot">one mark = one visit</div>
         </div>
-      </div>
+      </RevealGroup>
       <p className="landing-shot-caption">
         Dashboard preview from a sample workspace. Your own figures appear after
         the tracker syncs.
@@ -467,7 +506,7 @@ export function LandingPage() {
           <span className="landing-kicker">What's inside</span>
           <h2>Everything in one workspace.</h2>
           <p className="landing-lede">
-            One web dashboard, one Android tracker and one local backend. Here
+            One web dashboard, one Android tracker and one hosted backend. Here
             is every part of the product, and what each one is for.
           </p>
         </div>
@@ -489,8 +528,8 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><Clock3 size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Your day</strong><em>Report</em></div>
-                  <p>24-hour average, focus / other screen / off screen, first open, last close and a stacked chart.</p>
+                  <div className="feature-title"><strong>Avg usage</strong><em>Report</em></div>
+                  <p>24-hour average, focus / other screen / off screen, first open, last close, tomorrow's projection and a 24-hour wheel.</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -557,7 +596,7 @@ export function LandingPage() {
                 <span className="feature-icon"><Globe2 size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Browser tracker</strong><em>Extension</em></div>
-                  <p>A Chrome/Edge extension counts active tabs by domain and syncs separately from the phone.</p>
+                  <p>A browser extension counts active tabs by domain and syncs separately from the phone.</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -577,8 +616,8 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><Database size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Local backend</strong><em>Local</em></div>
-                  <p>FastAPI + SQLite on the machine you run. Google sign-in gates the dashboard.</p>
+                  <div className="feature-title"><strong>Hosted backend</strong><em>Cloud</em></div>
+                  <p>FastAPI on FastAPI Cloud with a Postgres database. Google sign-in gates the dashboard.</p>
                 </div>
               </div>
             </div>
@@ -665,7 +704,7 @@ export function LandingPage() {
           </p>
         </div>
 
-        <div className="landing-bento">
+        <RevealGroup className="landing-bento">
           <article className="bento-card bento-wide">
             <div className="bento-ui">
               <MiniHeat />
@@ -762,7 +801,7 @@ export function LandingPage() {
               </p>
             </div>
           </article>
-        </div>
+        </RevealGroup>
       </section>
 
       <section className="landing-section" id="how">
@@ -775,7 +814,7 @@ export function LandingPage() {
           </p>
         </div>
 
-        <div className="landing-flow">
+        <RevealGroup className="landing-flow">
           <div className="flow-node">
             <span className="flow-icon">
               <Smartphone size={18} />
@@ -792,8 +831,8 @@ export function LandingPage() {
               <Database size={18} />
             </span>
             <strong>Your backend</strong>
-            <p>FastAPI and SQLite, in the container you start.</p>
-            <em>One workspace · local storage</em>
+            <p>FastAPI on FastAPI Cloud and Postgres on Neon.</p>
+            <em>One workspace · always on</em>
           </div>
           <span className="flow-arrow">
             <ArrowRight size={16} />
@@ -806,13 +845,13 @@ export function LandingPage() {
             <p>Heatmap, day report, activity, app analysis and focus.</p>
             <em>Gated by Google sign-in</em>
           </div>
-        </div>
+        </RevealGroup>
 
         <div className="landing-flow-note">
           <ShieldCheck size={15} />
           <p>
-            No ads, analytics or cloud database. The Android sync and the
-            Chrome/Edge extension both post to the backend you run; phone app
+            No ads or analytics. The Android sync and the
+            browser extension both post to your hosted backend; phone app
             time and browser site time stay in separate records.
           </p>
         </div>

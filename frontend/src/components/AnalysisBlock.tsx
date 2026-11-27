@@ -15,11 +15,10 @@ import {
 } from "recharts";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import { CountUp } from "./CountUp";
-import { Segmented } from "./Segmented";
 import type { AppAnalysis } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
-const axisTick = { fill: "#938a7d", fontSize: 10.5 };
+const axisTick = { fill: "#a3a3a3", fontSize: 11 };
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {
@@ -369,7 +368,6 @@ export function AnalysisBlock({
     .reverse()
     .find((point) => point.last_close)?.last_close;
   const hasSessions = summary.session_count > 0;
-  const [metric, setMetric] = useState<"both" | "time" | "opens">("both");
 
   return (
     <div className="analysis">
@@ -611,25 +609,8 @@ export function AnalysisBlock({
 
       <AnalysisChart
         title="Usage over time"
-        subtitle={`${
-          metric === "opens" ? "Check-ins" : metric === "time" ? "Minutes" : "Minutes and check-ins"
-        } · last ${data.days} days`}
+        subtitle={`Minutes and check-ins · last ${data.days} days`}
         className="wide"
-        legend={
-          <Segmented
-            options={[
-              { value: "both", label: "Both" },
-              { value: "time", label: "Minutes" },
-              { value: "opens", label: "Check-ins" },
-            ]}
-            value={metric}
-            onChange={(value) =>
-              setMetric(value as "both" | "time" | "opens")
-            }
-            layoutId="analysis-metric"
-            label="Chart metric"
-          />
-        }
       >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
@@ -655,53 +636,41 @@ export function AnalysisBlock({
               tickLine={false}
               axisLine={false}
               width={36}
-              domain={metric === "opens" ? undefined : [0, timeDomainMax]}
-              ticks={metric === "opens" ? undefined : timeTicks}
-              tickFormatter={
-                metric === "opens" ? (value: number) => formatNumber(value) : tickTime
-              }
+              domain={[0, timeDomainMax]}
+              ticks={timeTicks}
+              tickFormatter={tickTime}
             />
-            {metric === "both" && (
-              <YAxis yAxisId="right" orientation="right" hide />
-            )}
+            <YAxis yAxisId="right" orientation="right" hide />
             <Tooltip content={<Tip dayChart />} />
-            {metric !== "opens" && (
-              <Area
-                yAxisId="left"
-                type="monotone"
-                dataKey="minutes"
-                name="Minutes"
-                stroke="#efe8dc"
+            <Area
+              yAxisId="left"
+              type="monotone"
+              dataKey="minutes"
+              name="Minutes"
+                stroke="#fafafa"
                 strokeWidth={2}
                 fill="rgba(233, 227, 217, 0.05)"
                 dot={false}
                 isAnimationActive={!reduceMotion}
                 animationDuration={600}
               />
-            )}
-            {metric !== "time" && (
-              <Line
-                yAxisId={metric === "both" ? "right" : "left"}
-                type="monotone"
-                dataKey="opens"
-                name="Check-ins"
-                stroke="#938a7d"
-                strokeWidth={1.4}
-                strokeDasharray="4 4"
-                dot={false}
-                isAnimationActive={!reduceMotion}
-                animationDuration={600}
-              />
-            )}
+            <Line
+              yAxisId="right"
+              type="monotone"
+              dataKey="opens"
+              name="Check-ins"
+              stroke="#8a8a8a"
+              strokeWidth={1.4}
+              strokeDasharray="4 4"
+              dot={false}
+              isAnimationActive={!reduceMotion}
+              animationDuration={600}
+            />
           </ComposedChart>
         </ResponsiveContainer>
       </AnalysisChart>
       <p className="analysis-chart-note analysis-note-wide">
-        {metric === "opens"
-          ? "Higher line = more check-ins that day. Flat days had none."
-          : metric === "time"
-            ? "Bigger area = more minutes that day. Flat days had none."
-            : "Area = minutes, dashed line = check-ins. Flat days had neither."}
+        Area = minutes, dashed line = check-ins. Flat days had neither.
       </p>
 
       <div className="analysis-grid">

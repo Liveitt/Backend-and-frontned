@@ -33,3 +33,6 @@ local.properties
 
 # logs
 *.log
+
+# FastAPI Cloud local link (machine-specific)
+.fastapicloud/

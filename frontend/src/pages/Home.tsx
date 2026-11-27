@@ -8,32 +8,31 @@ import {
   Sector,
   Tooltip,
 } from "recharts";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Film, LayoutDashboard, Target, Timer } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Film, Globe2, LayoutDashboard, MousePointerClick, Target, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { Heatmap } from "../components/Heatmap";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
-import { AnalysisBlock } from "../components/AnalysisBlock";
 import { DayDetail } from "../components/DayDetail";
 import { AverageDay } from "../components/AverageDay";
 import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import type { ActivityResponse, AnalyticsResponse, BrowserReport, Range } from "../types";
-import { formatMinutes, longDate } from "../utils";
+import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, Range } from "../types";
+import { formatMinutes, formatNumber, longDate } from "../utils";
 
 const SLICE = [
-  "#e9e3d9",
-  "#ccc2b3",
-  "#9a9184",
-  "#7a7266",
-  "#555046",
-  "#3d3730",
-  "#28241f",
-  "#1a1815",
-  "#13110f",
+  "#fafafa",
+  "#d4d4d4",
+  "#a1a1a1",
+  "#737373",
+  "#5c5c5c",
+  "#2e2e2e",
+  "#141414",
+  "#0a0a0a",
+  "#000000",
 ];
 
 const RANGE_OPTIONS = [
@@ -110,7 +109,22 @@ export function HomePage() {
 
   const activity = useApi<ActivityResponse>(`/activity?range=${range}`);
   const analytics = useApi<AnalyticsResponse>(`/analytics?days=${days}`);
-  const browser = useApi<BrowserReport>("/browser?days=30");
+  const [bRange, setBRange] = useState<"four" | "year" | "month">("four");
+  const bNow = new Date();
+  const fourStart = new Date(bNow.getFullYear(), bNow.getMonth() - 3, 1);
+  const fourDays = Math.max(
+    7,
+    Math.floor((bNow.getTime() - fourStart.getTime()) / 86_400_000) + 1,
+  );
+  const monthDays = Math.max(1, bNow.getDate());
+  const bDays = bRange === "year" ? 365 : bRange === "month" ? monthDays : fourDays;
+  const bLabel =
+    bRange === "year"
+      ? "Last 12 months"
+      : bRange === "month"
+        ? bNow.toLocaleDateString("en-US", { month: "long" })
+        : "Last 4 months";
+  const browser = useApi<BrowserReport>(`/browser?days=${bDays}`);
 
   const loading =
     (activity.loading && !activity.data) || (analytics.loading && !analytics.data);
@@ -148,7 +162,46 @@ export function HomePage() {
   const { apps, summary } = analytics.data;
 
   if (!phoneHasData) {
-    if (browser.data?.has_data) {
+    const bdata = browser.data;
+    if (bdata?.has_data) {
+      const bDaily = bdata.daily;
+      const bMax = Math.max(1, ...bDaily.map((d) => d.minutes));
+      const bCells: HeatCell[] = bDaily.map((d) => ({
+        date: d.date,
+        value: d.minutes,
+        screen: 0,
+        opens: d.opens,
+        level:
+          d.minutes <= 0
+            ? 0
+            : Math.min(6, 1 + Math.round((d.minutes / bMax) * 5)),
+        future: false,
+      }));
+      const bTotal = bDaily.reduce((sum, d) => sum + d.minutes, 0);
+      const bHeat: HeatmapData = {
+        mode: bRange,
+        label: bLabel,
+        unit: "day",
+        days: bCells,
+        hours: [],
+        total_minutes: bTotal,
+        start: bDaily[0]?.date ?? bdata.start,
+        end: bdata.end,
+      };
+      const bTop = bdata.domains.slice(0, 8);
+      const bRest = bdata.domains.slice(8);
+      const bRestMinutes = bRest.reduce((sum, s) => sum + s.minutes, 0);
+      const bDonut = [
+        ...bTop.map((s) => ({
+          name: s.label || s.domain,
+          domain: s.domain,
+          minutes: s.minutes,
+        })),
+        ...(bRest.length
+          ? [{ name: "Other", domain: "other", minutes: bRestMinutes }]
+          : []),
+      ];
+      const bTopSite = bdata.domains[0];
       return (
         <motion.main className="page">
           <PageHeader
@@ -158,7 +211,169 @@ export function HomePage() {
           />
 
           <div className="home-stack">
-            <AnalysisBlock data={browser.data} mode="sites" />
+            <motion.section
+              className="card"
+              custom={0}
+              variants={rise}
+              initial="hidden"
+              animate="show"
+            >
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Browse map</h2>
+                  <p className="card-sub">
+                    {bLabel} · one square = one day
+                  </p>
+                </div>
+                <Segmented
+                  options={[
+                    { value: "four", label: "4M" },
+                    { value: "year", label: "Year" },
+                    { value: "month", label: "Month" },
+                  ]}
+                  value={bRange}
+                  onChange={(value) =>
+                    setBRange(value as "four" | "year" | "month")
+                  }
+                  layoutId="browse-range"
+                  label="Browse map range"
+                />
+                <span className="heatmap-hint">
+                  <span
+                    className="legend-swatch"
+                    style={{ background: "#0a0a0a" }}
+                  />{" "}
+                  quiet
+                  <span
+                    className="legend-swatch"
+                    style={{ background: "#30d158" }}
+                  />{" "}
+                  deep
+                </span>
+              </div>
+              <Heatmap data={bHeat} noun="browsing" remainder="" />
+            </motion.section>
+
+            <motion.div
+              className="home-stats"
+              custom={1}
+              variants={rise}
+              initial="hidden"
+              animate="show"
+            >
+              <div className="home-stat">
+                <Globe2 size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Browser average</span>
+                <strong>{formatMinutes(bdata.summary.active_daily_avg_minutes)}</strong>
+                <em>per active day</em>
+              </div>
+              <div className="home-stat">
+                <Clock3 size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Top site</span>
+                <strong>{bTopSite?.label || bTopSite?.domain || "—"}</strong>
+                <em>
+                  {bTopSite
+                    ? `${formatMinutes(bTopSite.minutes)} total`
+                    : "no data"}
+                </em>
+              </div>
+              <div className="home-stat">
+                <MousePointerClick size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Check-ins</span>
+                <strong>{formatNumber(bdata.summary.opens)}</strong>
+                <em>in this period</em>
+              </div>
+              <div className="home-stat">
+                <CalendarDays size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Active days</span>
+                <strong>{bdata.summary.active_days}</strong>
+                <em>with browsing</em>
+              </div>
+            </motion.div>
+
+            <motion.section
+              className="card"
+              custom={2}
+              variants={rise}
+              initial="hidden"
+              animate="show"
+            >
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Where the time went</h2>
+                  <p className="card-sub">Top sites · last 4 months</p>
+                </div>
+                <Link to="/app/browser" className="btn">
+                  Full detail
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              <div
+                className="donut-layout"
+                role="img"
+                aria-label={`Site usage breakdown. Total browser time ${formatMinutes(bTotal)}.`}
+              >
+                <div className="donut">
+                  <PieChart width={300} height={300}>
+                    <Pie
+                      data={bDonut}
+                      dataKey="minutes"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={86}
+                      outerRadius={118}
+                      paddingAngle={2}
+                      stroke="#000000"
+                      strokeWidth={2}
+                      isAnimationActive={!reduceMotion}
+                      animationDuration={700}
+                    >
+                      {bDonut.map((site, index) => (
+                        <Cell
+                          key={site.domain}
+                          fill={SLICE[index % SLICE.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<PieTip />} />
+                  </PieChart>
+                  <div className="donut-center">
+                    <span className="donut-value">
+                      <CountUp
+                        value={bTotal / 60}
+                        decimals={1}
+                        suffix="h"
+                      />
+                    </span>
+                    <span className="donut-label">browser time</span>
+                  </div>
+                </div>
+
+                <ul className="donut-legend">
+                  {bDonut.map((site, index) => (
+                    <li key={site.domain}>
+                      <span
+                        className="donut-swatch"
+                        style={{ background: SLICE[index % SLICE.length] }}
+                      />
+                      <div className="donut-legend-main">
+                        <span className="donut-name">{site.name}</span>
+                        <span className="donut-meta">
+                          {site.domain === "other"
+                            ? `${bRest.length} more sites`
+                            : "site"}
+                        </span>
+                      </div>
+                      <div className="donut-stats">
+                        <strong>{formatMinutes(site.minutes)}</strong>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </motion.section>
           </div>
         </motion.main>
       );

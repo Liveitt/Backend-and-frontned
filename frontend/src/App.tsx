@@ -17,7 +17,7 @@ import { HomePage } from "./pages/Home";
 import { DayPage } from "./pages/Day";
 import { ActivityPage } from "./pages/Activity";
 import { AppDetailPage } from "./pages/AppDetail";
-import { BrowserPage } from "./pages/Browser";
+import { BrowserPage, BrowserSitePage } from "./pages/Browser";
 import { FocusPage } from "./pages/Focus";
 import { SettingsPage } from "./pages/Settings";
 import { SetupPage } from "./pages/Setup";
@@ -106,6 +106,7 @@ export default function App() {
                 <Route path="activity" element={<ActivityPage />} />
                 <Route path="activity/:package" element={<AppDetailPage />} />
                 <Route path="browser" element={<BrowserPage />} />
+                <Route path="browser/:domain" element={<BrowserSitePage />} />
                 <Route path="focus" element={<FocusPage />} />
                 <Route path="setup" element={<SetupPage />} />
                 <Route path="settings" element={<SettingsPage />} />

@@ -14,7 +14,7 @@ import { NavLink } from "react-router-dom";
 
 const items = [
   { to: "/app", label: "Home", icon: House, end: true },
-  { to: "/app/day", label: "Your day", icon: CalendarDays, end: false },
+  { to: "/app/day", label: "Avg usage", icon: CalendarDays, end: false },
   { to: "/app/activity", label: "Activity", icon: Activity, end: false },
   { to: "/app/browser", label: "Browser", icon: Globe2, end: false },
   { to: "/app/focus", label: "Focus", icon: Target, end: false },
@@ -48,7 +48,9 @@ export function Sidebar() {
         <span className="brand-mark">
           <span className="brand-pulse" />
         </span>
-        <span className="brand-word">Liveit</span>
+        <span className="brand-word">
+          liveit<span>.</span>
+        </span>
       </div>
 
       <nav className="sidebar-nav" aria-label="Primary">

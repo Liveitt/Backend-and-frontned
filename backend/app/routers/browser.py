@@ -221,12 +221,15 @@ def _empty_report(days: int, start: date, today: date) -> dict:
 @router.get("/browser")
 def browser_report(
     days: int = Query(30, ge=1, le=365),
+    domain: str | None = Query(default=None, max_length=180),
     db: Session = Depends(get_db),
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
+
+    only_domain = _clean_domain(domain) if domain else None
 
     usage = db.scalars(
         select(BrowserUsage).where(
@@ -241,6 +244,10 @@ def browser_report(
         )
     ).all()
 
+    if only_domain:
+        usage = [row for row in usage if row.domain == only_domain]
+        sessions = [row for row in sessions if row.domain == only_domain]
+
     if not usage and not sessions:
         return _empty_report(days, start, today)
 
@@ -250,6 +257,10 @@ def browser_report(
             BrowserUsage.day <= previous_end,
         )
     ).all()
+    if only_domain:
+        previous_usage = [
+            row for row in previous_usage if row.domain == only_domain
+        ]
 
     usage_by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "opens": 0})
     for row in usage:

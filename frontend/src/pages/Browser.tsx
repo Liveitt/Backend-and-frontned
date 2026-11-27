@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Download, Globe2, Puzzle } from "lucide-react";
+import { ArrowLeft, Download, Globe2, Puzzle } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
@@ -162,6 +163,84 @@ export function BrowserPage() {
           </div>
           <AnalysisBlock data={data} mode="sites" />
         </section>
+      )}
+    </motion.main>
+  );
+}
+
+export function BrowserSitePage() {
+  const params = useParams<{ domain?: string }>();
+  const [days, setDays] = useState("30");
+
+  let domain = params.domain ?? "";
+  try {
+    domain = decodeURIComponent(domain);
+  } catch {
+    /* keep the raw segment */
+  }
+
+  const report = useApi<BrowserReport>(
+    domain ? `/browser?days=${days}&domain=${encodeURIComponent(domain)}` : null,
+  );
+
+  const back = (
+    <Link to="/app/browser" className="back-link">
+      <ArrowLeft size={14} />
+      Browser
+    </Link>
+  );
+
+  if (report.error && !report.data) {
+    return (
+      <motion.main className="page">
+        {back}
+        <PageHeader
+          eyebrow="Site analysis"
+          title={domain || "Site"}
+          subtitle="No records for this site in this range."
+        />
+        <p className="empty-note">{report.error}</p>
+      </motion.main>
+    );
+  }
+
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+  const site = data.domains[0];
+
+  return (
+    <motion.main className="page">
+      {back}
+      <PageHeader
+        eyebrow={`Site · last ${data.days} days`}
+        title={site?.label || domain}
+        subtitle="Every open, close and minute on this site — hostnames only, never page content."
+        actions={
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={days}
+            onChange={setDays}
+            layoutId="browser-site-range"
+            label="Site analysis range"
+          />
+        }
+      />
+
+      {!data.has_data ? (
+        <p className="empty-note">
+          No records for this site in the last {data.days} days.
+        </p>
+      ) : (
+        <div className="home-stack">
+          <AnalysisBlock data={data} mode="sites" />
+        </div>
       )}
     </motion.main>
   );

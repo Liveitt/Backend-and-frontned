@@ -8,7 +8,7 @@ import {
   MousePointerClick,
   Target,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { AppIcon } from "../components/AppIcon";
@@ -21,6 +21,7 @@ import { useApi } from "../hooks";
 import type {
   AppAnalysis,
   AppsOverview,
+  BrowserReport,
   ReportResponse,
 } from "../types";
 import { formatMinutes, formatNumber, longDate } from "../utils";
@@ -29,10 +30,12 @@ export function ActivityPage() {
   const navigate = useNavigate();
   const [popularRange, setPopularRange] = useState<"week" | "month">("week");
   const [analysisDays, setAnalysisDays] = useState("30");
-
   const overview = useApi<AppsOverview>("/apps?days=90");
   const overall = useApi<AppAnalysis>(`/usage/analysis?days=${analysisDays}`);
   const categories = useApi<ReportResponse>(`/report?days=${analysisDays}`);
+  const browserReport = useApi<BrowserReport>(
+    `/browser?days=${analysisDays}`,
+  );
 
   if (overview.error && !overview.data) {
     return <ErrorState message={overview.error} onRetry={overview.reload} />;
@@ -51,34 +54,22 @@ export function ActivityPage() {
   const todayOpens = today.reduce((sum, app) => sum + app.opens, 0);
   const todayReels = today.reduce((sum, app) => sum + app.reels, 0);
   const todayLabel = longDate(new Date().toISOString().slice(0, 10));
-  const hasData =
+  const phoneHasData =
     overview.data.totals.minutes > 0 || overview.data.today.length > 0;
 
-  if (!hasData) {
-    return (
-      <motion.main className="page">
-        <PageHeader
-          eyebrow={todayLabel}
-          title="Activity"
-          subtitle="Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
-        />
-
-        <div className="home-stack">
-          <WaitingHero
-            icon={<ActivityIcon size={22} />}
-            eyebrow="WAITING FOR FIRST SYNC"
-            title="Your activity feed is ready"
-            body="Today's screen time, opens, touches and reels land here after the first tracker sync — then the overall analysis builds on top."
-            points={[
-              "Today's phone and focus time, top apps and usage table",
-              "Overall analysis with timelines and chart-backed notes",
-              "Per-app screens with hourly, weekday and session detail",
-            ]}
-          />
-        </div>
-      </motion.main>
-    );
-  }
+  const phoneWaiting = (
+    <WaitingHero
+      icon={<ActivityIcon size={22} />}
+      eyebrow="WAITING FOR FIRST SYNC"
+      title="Your activity feed is ready"
+      body="Today's screen time, opens, touches and reels land here after the first tracker sync — then the overall analysis builds on top."
+      points={[
+        "Today's phone and focus time, top apps and usage table",
+        "Overall analysis with timelines and chart-backed notes",
+        "Per-app screens with hourly, weekday and visit detail",
+      ]}
+    />
+  );
 
   const openApp = (pkg: string) => {
     navigate(`/app/activity/${encodeURIComponent(pkg)}`);
@@ -95,6 +86,8 @@ export function ActivityPage() {
       />
 
       <div className="home-stack">
+        {phoneHasData ? (
+          <>
           <div className="activity-top">
             <motion.section className="card popular-card">
               <div className="card-head">
@@ -336,6 +329,90 @@ export function ActivityPage() {
               <p className="empty-note">No category data in this range.</p>
             )}
           </motion.section>
+            </>
+          ) : (
+            phoneWaiting
+          )}
+        {browserReport.data?.has_data && (
+          <motion.section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Laptop browser</h2>
+                <p className="card-sub">
+                  Each site, opened and closed · last {analysisDays} days
+                </p>
+              </div>
+              <Link to="/app/browser" className="btn">
+                Full detail
+              </Link>
+            </div>
+            <div className="table-wrap">
+              <table className="usage-table">
+                <thead>
+                  <tr>
+                    <th>Site</th>
+                    <th>Time</th>
+                    <th>Check-ins</th>
+                    <th>Days</th>
+                    <th>Avg day</th>
+                    <th aria-label="Open" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {browserReport.data.domains.map((site) => {
+                    const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                    return (
+                      <tr
+                        key={site.domain}
+                        className="clickable"
+                        onClick={() => navigate(to)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="app-cell"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(to);
+                            }}
+                          >
+                            <span>
+                              <strong>{site.label}</strong>
+                              <em>{site.category}</em>
+                            </span>
+                          </button>
+                        </td>
+                        <td data-label="Time">
+                          {formatMinutes(site.minutes)}
+                        </td>
+                        <td data-label="Check-ins">
+                          {formatNumber(site.opens)}
+                        </td>
+                        <td data-label="Days">{site.active_days}</td>
+                        <td data-label="Avg day">
+                          {formatMinutes(site.avg_minutes)}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="row-arrow"
+                            aria-label={`Open ${site.label} analysis`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(to);
+                            }}
+                          >
+                            <ChevronRight size={15} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </motion.section>
+        )}
         </div>
     </motion.main>
   );

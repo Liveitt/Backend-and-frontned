@@ -38,23 +38,28 @@ function tooltipTitle(cell: HeatCell): string {
   return cell.hour !== undefined ? `${date} · ${pad(cell.hour)}:00` : date;
 }
 
-function cellLabel(cell: HeatCell): string {
-  const parts = [`${formatMinutes(cell.value)} focus`];
+function cellLabel(cell: HeatCell, noun: string, clickable: boolean): string {
+  const parts = [`${formatMinutes(cell.value)} ${noun}`];
   if (cell.phone !== undefined) {
     parts.push(`${formatMinutes(cell.phone)} on phone`);
   }
   if (cell.reels) {
     parts.push(`${formatNumber(cell.reels)} reels`);
   }
-  return `${tooltipTitle(cell)}: ${parts.join(", ")}. Open the full day.`;
+  const suffix = clickable ? ". Open the full day." : ".";
+  return `${tooltipTitle(cell)}: ${parts.join(", ")}${suffix}`;
 }
 
 export function Heatmap({
   data,
   onSelectDay,
+  noun = "focus",
+  remainder = "other screen",
 }: {
   data: HeatmapData;
   onSelectDay?: (date: string) => void;
+  noun?: string;
+  remainder?: string;
 }) {
   const [tip, setTip] = useState<Tip | null>(null);
   const todayIso = new Date().toLocaleDateString("en-CA");
@@ -148,7 +153,7 @@ export function Heatmap({
                     onClick={() => open(cell)}
                     onMouseEnter={(event) => showTip(event, cell)}
                     onMouseLeave={() => setTip(null)}
-                    aria-label={cellLabel(cell)}
+                    aria-label={cellLabel(cell, noun, !!onSelectDay)}
                     aria-disabled={cell.future}
                     tabIndex={cell.future ? -1 : 0}
                   />
@@ -193,7 +198,7 @@ export function Heatmap({
                 onClick={() => open(cell)}
                 onMouseEnter={(event) => showTip(event, cell)}
                 onMouseLeave={() => setTip(null)}
-                aria-label={cellLabel(cell)}
+                aria-label={cellLabel(cell, noun, !!onSelectDay)}
                 aria-disabled={cell.future}
                 tabIndex={cell.future ? -1 : 0}
               >
@@ -260,7 +265,7 @@ export function Heatmap({
                   onClick={() => open(cell)}
                   onMouseEnter={(event) => showTip(event, cell)}
                   onMouseLeave={() => setTip(null)}
-                  aria-label={cellLabel(cell)}
+                  aria-label={cellLabel(cell, noun, !!onSelectDay)}
                   aria-disabled={cell.future}
                   tabIndex={cell.future ? -1 : 0}
                 />
@@ -276,9 +281,9 @@ export function Heatmap({
     <div
       className="heatmap-v2"
       role="group"
-      aria-label={`Focus heatmap for ${data.label}. ${formatMinutes(
+      aria-label={`${noun[0].toUpperCase() + noun.slice(1)} heatmap for ${data.label}. ${formatMinutes(
         data.total_minutes,
-      )} of deep work logged. Darker green means more focus. Click a day for its full report.`}
+      )} logged. Darker green means more ${noun}.${onSelectDay ? " Click a day for its full report." : ""}`}
     >
       {data.mode === "year" && renderYear()}
       {data.mode === "four" && renderYear()}
@@ -289,17 +294,17 @@ export function Heatmap({
         <div className="hm-tooltip" style={{ left: tip.x, top: tip.y }}>
           <strong>{tooltipTitle(tip.cell)}</strong>
           <span>
-            <i className="dot-green" /> {formatMinutes(tip.cell.value)} focus
+            <i className="dot-green" /> {formatMinutes(tip.cell.value)} {noun}
           </span>
           {tip.cell.phone !== undefined && (
             <span>
               <i className="dot-grey" /> {formatMinutes(tip.cell.phone)} phone
             </span>
           )}
-          {tip.cell.hour === undefined && (
+          {tip.cell.hour === undefined && remainder && (
             <span>
-              <i className="dot-grey" /> {formatMinutes(tip.cell.screen)} other
-              screen
+              <i className="dot-grey" /> {formatMinutes(tip.cell.screen)}{" "}
+              {remainder}
             </span>
           )}
           {!!tip.cell.reels && (
@@ -312,13 +317,13 @@ export function Heatmap({
               <i className="dot-grey" /> {formatNumber(tip.cell.opens)} opens
             </span>
           )}
-          {!tip.cell.future && <em>Click for the full day</em>}
+          {!tip.cell.future && onSelectDay && <em>Click for the full day</em>}
         </div>
       )}
 
       <table className="sr-only">
         <caption>
-          Focus minutes for {data.label}, {data.start} to {data.end}
+          {noun} minutes for {data.label}, {data.start} to {data.end}
         </caption>
         <tbody>
           {active.map((cell) => (
