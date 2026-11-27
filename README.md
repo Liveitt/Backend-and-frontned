@@ -422,3 +422,4 @@ a public instance:
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is a workspace gate, not multi-tenant scoping yet.
+# Backend-and-frontned
