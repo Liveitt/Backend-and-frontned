@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import {
   Activity,
   CalendarDays,
+  Globe2,
   House,
   PanelLeftClose,
   PanelLeftOpen,
@@ -15,6 +16,7 @@ const items = [
   { to: "/app", label: "Home", icon: House, end: true },
   { to: "/app/day", label: "Your day", icon: CalendarDays, end: false },
   { to: "/app/activity", label: "Activity", icon: Activity, end: false },
+  { to: "/app/browser", label: "Browser", icon: Globe2, end: false },
   { to: "/app/focus", label: "Focus", icon: Target, end: false },
   { to: "/app/settings", label: "Settings", icon: Settings2, end: false },
 ];
@@ -46,9 +48,7 @@ export function Sidebar() {
         <span className="brand-mark">
           <span className="brand-pulse" />
         </span>
-        <span className="brand-word">
-          liveit<span>.</span>
-        </span>
+        <span className="brand-word">Liveit</span>
       </div>
 
       <nav className="sidebar-nav" aria-label="Primary">

@@ -1,0 +1,554 @@
+/*
+ * Liveit Browser Tracker
+ *
+ * Counts only the active browser tab, by hostname, and syncs a cumulative
+ * daily aggregate to the user's own Liveit backend. It never reads page
+ * content, full URLs, paths or form data.
+ */
+
+// `browser` in Firefox, `chrome` in Chrome/Edge — same promise API.
+const ext = typeof browser !== "undefined" ? browser : chrome;
+
+const SETTINGS_KEY = "liveit:settings";
+const CURRENT_KEY = "liveit:current";
+const DAY_PREFIX = "liveit:day:";
+const TICK_ALARM = "liveit:tick";
+const SYNC_ALARM = "liveit:sync";
+const DEFAULT_BACKEND = "https://liveit.fastapicloud.dev";
+const LOCAL_BACKEND = "http://localhost:8180";
+const SKIP_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
+
+const CATEGORIES = [
+  [
+    "Social",
+    [
+      "twitter.com",
+      "x.com",
+      "facebook.com",
+      "instagram.com",
+      "reddit.com",
+      "linkedin.com",
+      "tiktok.com",
+      "snapchat.com",
+      "discord.com",
+      "pinterest.com",
+      "tumblr.com",
+      "threads.net",
+    ],
+  ],
+  [
+    "Work",
+    [
+      "github.com",
+      "gitlab.com",
+      "bitbucket.org",
+      "notion.so",
+      "linear.app",
+      "atlassian.net",
+      "jira.com",
+      "slack.com",
+      "figma.com",
+      "vercel.com",
+      "netlify.app",
+      "stackoverflow.com",
+      "docs.google.com",
+      "drive.google.com",
+      "mail.google.com",
+      "calendar.google.com",
+      "outlook.com",
+      "teams.microsoft.com",
+      "aws.amazon.com",
+      "console.cloud.google.com",
+      "cloud.google.com",
+      "developer.mozilla.org",
+      "docs.python.org",
+      "npmjs.com",
+      "pypi.org",
+    ],
+  ],
+  [
+    "Entertainment",
+    [
+      "youtube.com",
+      "netflix.com",
+      "twitch.tv",
+      "spotify.com",
+      "hulu.com",
+      "disneyplus.com",
+      "primevideo.com",
+      "max.com",
+      "soundcloud.com",
+    ],
+  ],
+  [
+    "Learning",
+    [
+      "wikipedia.org",
+      "medium.com",
+      "substack.com",
+      "coursera.org",
+      "udemy.com",
+      "khanacademy.org",
+      "arxiv.org",
+    ],
+  ],
+];
+
+const LABELS = {
+  "github.com": "GitHub",
+  "gitlab.com": "GitLab",
+  "youtube.com": "YouTube",
+  "x.com": "X",
+  "twitter.com": "X",
+  "reddit.com": "Reddit",
+  "notion.so": "Notion",
+  "figma.com": "Figma",
+  "slack.com": "Slack",
+  "linear.app": "Linear",
+  "atlassian.net": "Atlassian",
+  "jira.com": "Jira",
+  "docs.google.com": "Google Docs",
+  "drive.google.com": "Google Drive",
+  "mail.google.com": "Gmail",
+  "calendar.google.com": "Google Calendar",
+  "stackoverflow.com": "Stack Overflow",
+  "developer.mozilla.org": "MDN",
+  "wikipedia.org": "Wikipedia",
+  "medium.com": "Medium",
+  "substack.com": "Substack",
+  "netflix.com": "Netflix",
+  "spotify.com": "Spotify",
+  "twitch.tv": "Twitch",
+  "amazon.com": "Amazon",
+  "aws.amazon.com": "AWS",
+  "vercel.com": "Vercel",
+  "linkedin.com": "LinkedIn",
+  "instagram.com": "Instagram",
+  "facebook.com": "Facebook",
+  "tiktok.com": "TikTok",
+  "discord.com": "Discord",
+  "chatgpt.com": "ChatGPT",
+  "claude.ai": "Claude",
+  "gemini.google.com": "Gemini",
+  "google.com": "Google",
+};
+
+function dayKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeBackend(value) {
+  const raw = String(value || DEFAULT_BACKEND).trim();
+  return raw.replace(/\/+$/, "") || DEFAULT_BACKEND;
+}
+
+function hostOf(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+    return host || null;
+  } catch {
+    return null;
+  }
+}
+
+function categoryFor(host) {
+  for (const [category, domains] of CATEGORIES) {
+    if (domains.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+      return category;
+    }
+  }
+  return "Browsing";
+}
+
+function labelFor(host) {
+  return LABELS[host] || host;
+}
+
+async function getSettings() {
+  const stored = await ext.storage.local.get(SETTINGS_KEY);
+  const value = stored[SETTINGS_KEY] || {};
+  return {
+    enabled: value.enabled !== false,
+    backendUrl: normalizeBackend(value.backendUrl || DEFAULT_BACKEND),
+  };
+}
+
+async function setSettings(partial) {
+  const current = await getSettings();
+  const next = { ...current, ...partial };
+  next.backendUrl = normalizeBackend(next.backendUrl);
+  await ext.storage.local.set({ [SETTINGS_KEY]: next });
+  return next;
+}
+
+async function readCurrent() {
+  const stored = await ext.storage.local.get(CURRENT_KEY);
+  return stored[CURRENT_KEY] || null;
+}
+
+async function writeCurrent(value) {
+  if (value) {
+    await ext.storage.local.set({ [CURRENT_KEY]: value });
+  } else {
+    await ext.storage.local.remove(CURRENT_KEY);
+  }
+}
+
+async function readDay(day) {
+  const key = `${DAY_PREFIX}${day}`;
+  const stored = await ext.storage.local.get(key);
+  return stored[key] || { day, sites: {}, sessions: [], lastSync: 0 };
+}
+
+async function writeDay(day, value) {
+  await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: value });
+}
+
+async function pruneDays() {
+  const all = await ext.storage.local.get(null);
+  const cutoff = dayKey(new Date(Date.now() - 90 * 86_400_000));
+  const remove = Object.keys(all).filter(
+    (key) => key.startsWith(DAY_PREFIX) && key.slice(DAY_PREFIX.length) < cutoff,
+  );
+  if (remove.length) await ext.storage.local.remove(remove);
+}
+
+async function updateBadge(day = dayKey()) {
+  const data = await readDay(day);
+  const current = await readCurrent();
+  let total = Object.values(data.sites).reduce((sum, site) => sum + site.minutes, 0);
+  if (current && dayKey(new Date(current.start)) === day) {
+    total += Math.max(
+      0,
+      Math.round((Math.min(Date.now(), current.lastSeen + 60_000) - current.start) / 60_000),
+    );
+  }
+  const text = total >= 60 ? `${Math.round(total / 60)}h` : total > 0 ? `${total}m` : "";
+  await ext.action.setBadgeText({ text });
+  await ext.action.setBadgeBackgroundColor({ color: "#30d158" });
+  try {
+    await ext.action.setBadgeTextColor({ color: "#04130a" });
+  } catch {
+    /* older Chromium builds */
+  }
+}
+
+async function browserFocused() {
+  try {
+    const win = await ext.windows.getLastFocused();
+    return Boolean(win?.focused);
+  } catch {
+    return true;
+  }
+}
+
+async function idleState() {
+  try {
+    return await ext.idle.queryState(60);
+  } catch {
+    return "active";
+  }
+}
+
+async function activeTab() {
+  const [tab] = await ext.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) return null;
+  const host = hostOf(tab.url || tab.pendingUrl || "");
+  if (!host || SKIP_HOSTS.has(host) || host.endsWith(".localhost")) return null;
+  return { host, label: labelFor(host), category: categoryFor(host) };
+}
+
+async function flush(endMs = Date.now()) {
+  const current = await readCurrent();
+  if (!current) return;
+  const start = current.start;
+  let end = endMs;
+  // The service worker can be suspended by Chrome. Only count up to the last
+  // minute it was actually alive, so an overnight sleep is not one long visit.
+  if (current.lastSeen && end - current.lastSeen > 120_000) {
+    end = current.lastSeen;
+  }
+  const minutes = Math.max(0, Math.round((end - start) / 60_000));
+  if (minutes > 0) {
+    const day = dayKey(new Date(start));
+    const data = await readDay(day);
+    const site = data.sites[current.domain] || {
+      domain: current.domain,
+      label: current.label,
+      category: current.category,
+      minutes: 0,
+      opens: 0,
+    };
+    site.label = current.label;
+    site.category = current.category;
+    site.minutes += minutes;
+    data.sites[current.domain] = site;
+    data.sessions.push({
+      domain: current.domain,
+      label: current.label,
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      minutes,
+    });
+    if (data.sessions.length > 800) data.sessions = data.sessions.slice(-800);
+    await writeDay(day, data);
+    await updateBadge(day);
+  }
+  await writeCurrent(null);
+}
+
+async function start(host, label, category, now = Date.now()) {
+  await flush(now);
+  const day = dayKey(new Date(now));
+  const data = await readDay(day);
+  const site = data.sites[host] || {
+    domain: host,
+    label,
+    category,
+    minutes: 0,
+    opens: 0,
+  };
+  site.label = label;
+  site.category = category;
+  site.opens += 1;
+  data.sites[host] = site;
+  await writeDay(day, data);
+  await writeCurrent({ domain: host, label, category, start: now, lastSeen: now });
+  await updateBadge(day);
+}
+
+let queue = Promise.resolve();
+
+function enqueue(task) {
+  const run = queue.then(task, task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+function scheduleTick() {
+  return enqueue(tick);
+}
+
+function scheduleSync(day) {
+  return enqueue(() => syncDay(day));
+}
+
+async function tick() {
+  const current = await readCurrent();
+  const today = dayKey();
+
+  if (current && dayKey(new Date(current.start)) !== today) {
+    await flush(Date.now());
+    await syncDay(dayKey(new Date(current.start)));
+    await writeCurrent(null);
+  } else if (current && Date.now() - current.lastSeen > 120_000) {
+    await flush(Date.now());
+  }
+
+  const settings = await getSettings();
+  if (!settings.enabled) {
+    await flush();
+    return;
+  }
+  if (!(await browserFocused()) || (await idleState()) !== "active") {
+    await flush();
+    return;
+  }
+
+  const active = await activeTab();
+  if (!active) {
+    await flush();
+    return;
+  }
+
+  const latest = await readCurrent();
+  if (latest && latest.domain === active.host) {
+    latest.lastSeen = Date.now();
+    await writeCurrent(latest);
+    await updateBadge();
+    return;
+  }
+
+  await start(active.host, active.label, active.category);
+}
+
+function browserName() {
+  if (navigator.userAgent.includes("Edg/")) return "Edge";
+  if (navigator.userAgent.includes("Firefox/")) return "Firefox";
+  return "Chrome";
+}
+
+async function syncDay(day = dayKey()) {
+  const settings = await getSettings();
+  if (!settings.enabled) return { ok: false, reason: "disabled" };
+
+  // Close the live session before sending so site minutes and the session
+  // timeline describe the same interval.
+  if (day === dayKey()) {
+    await flush(Date.now());
+  }
+
+  const data = await readDay(day);
+  // Sync sites with real minutes, but also sites that were only opened
+  // briefly: their visit counts still prove the tracker is alive.
+  const sites = Object.values(data.sites)
+    .filter((site) => site.minutes > 0 || (site.opens || 0) > 0)
+    .map((site) => ({
+      domain: site.domain,
+      label: site.label,
+      category: site.category,
+      minutes: site.minutes,
+      opens: site.opens,
+    }));
+
+  if (!sites.length) {
+    if (day === dayKey()) scheduleTick();
+    return { ok: false, reason: "empty" };
+  }
+
+  try {
+    const response = await fetch(`${settings.backendUrl}/api/ingest/browser`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        day,
+        browser: browserName(),
+        sites,
+        sessions: data.sessions.slice(-800),
+      }),
+      cache: "no-store",
+      credentials: "omit",
+    });
+    if (!response.ok) {
+      if (day === dayKey()) scheduleTick();
+      return { ok: false, reason: `backend ${response.status}` };
+    }
+    data.lastSync = Date.now();
+    await writeDay(day, data);
+    await updateBadge(day);
+    if (day === dayKey()) scheduleTick();
+    return {
+      ok: true,
+      day,
+      sites: sites.length,
+      minutes: sites.reduce((sum, site) => sum + site.minutes, 0),
+    };
+  } catch (error) {
+    if (day === dayKey()) scheduleTick();
+    return { ok: false, reason: String(error?.message || error) };
+  }
+}
+
+async function status() {
+  const settings = await getSettings();
+  const current = await readCurrent();
+  const day = dayKey();
+  const data = await readDay(day);
+  const sites = Object.values(data.sites).sort((a, b) => b.minutes - a.minutes);
+  let total = sites.reduce((sum, site) => sum + site.minutes, 0);
+  const totalOpens = sites.reduce((sum, site) => sum + (site.opens || 0), 0);
+  const todaySessions = (data.sessions || []).filter(
+    (session) => dayKey(new Date(session.start)) === day,
+  );
+  const firstOpen = todaySessions.length
+    ? todaySessions.reduce((min, session) => (session.start < min ? session.start : min), todaySessions[0].start)
+    : null;
+  const lastClose = todaySessions.length
+    ? todaySessions.reduce((max, session) => (session.end > max ? session.end : max), todaySessions[0].end)
+    : null;
+  if (current && dayKey(new Date(current.start)) === day) {
+    total += Math.max(
+      0,
+      Math.round((Math.min(Date.now(), current.lastSeen + 60_000) - current.start) / 60_000),
+    );
+  }
+  return {
+    enabled: settings.enabled,
+    backendUrl: settings.backendUrl,
+    current: current
+      ? {
+          domain: current.domain,
+          label: current.label,
+          category: current.category,
+          minutes: Math.max(
+            0,
+            Math.round(
+              (Math.min(Date.now(), current.lastSeen + 60_000) - current.start) /
+                60_000,
+            ),
+          ),
+        }
+      : null,
+    totalMinutes: total,
+    totalOpens,
+    firstOpen,
+    lastClose,
+    lastSync: data.lastSync,
+    sites: sites.slice(0, 8),
+  };
+}
+
+async function ensureAlarms() {
+  if (!(await ext.alarms.get(TICK_ALARM))) {
+    ext.alarms.create(TICK_ALARM, { periodInMinutes: 1 });
+  }
+  if (!(await ext.alarms.get(SYNC_ALARM))) {
+    ext.alarms.create(SYNC_ALARM, { periodInMinutes: 5, delayInMinutes: 1 });
+  }
+}
+
+ext.runtime.onInstalled.addListener(() => {
+  ensureAlarms();
+  pruneDays();
+  scheduleTick();
+});
+
+ext.runtime.onStartup.addListener(() => {
+  ensureAlarms();
+  pruneDays();
+  scheduleTick();
+});
+
+ext.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === TICK_ALARM) scheduleTick();
+  if (alarm.name === SYNC_ALARM) scheduleSync();
+});
+
+ext.tabs.onActivated.addListener(() => scheduleTick());
+ext.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+  if (changeInfo.status === "complete" || changeInfo.url) scheduleTick();
+});
+ext.tabs.onRemoved.addListener(() => scheduleTick());
+
+ext.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId === ext.windows.WINDOW_ID_NONE) {
+    enqueue(() => flush());
+  } else {
+    scheduleTick();
+  }
+});
+
+ext.idle.onStateChanged.addListener(() => scheduleTick());
+
+ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "liveit-sync") {
+    scheduleSync().then(sendResponse);
+    return true;
+  }
+  if (message?.type === "liveit-status") {
+    status().then(sendResponse);
+    return true;
+  }
+  if (message?.type === "liveit-settings") {
+    setSettings(message.settings || {}).then(sendResponse);
+    return true;
+  }
+  return false;
+});
+
+ensureAlarms();

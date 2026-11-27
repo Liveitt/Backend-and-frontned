@@ -1,15 +1,15 @@
 ---
 version: alpha
 name: Liveit
-description: Single-user time-and-focus dashboard. Neutral matte graphite, off-white serif titles, one green signal reserved for the focus heatmap. Quiet, living, not glossy.
+description: Single-user time-and-focus dashboard. Warm ink and bone, editorial serif titles, one green signal reserved for the focus heatmap. Quiet, living, not glossy.
 ---
 
 # Liveit — Design
 
 ## Overview
 
-Liveit makes one person's attention visible. The interface is neutral, matte
-graphite — off-white editorial serif titles, gray text, plain 1px borders, no
+Liveit makes one person's attention visible. The interface is warm, matte
+ink — bone editorial serif titles, warm gray text, plain 1px borders, no
 gloss. A fine grain and a breathing brand dot keep it feeling alive without
 decoration. A public landing
 asks for Google sign-in; the app itself lives behind it. Color is withheld for one
@@ -23,29 +23,28 @@ permissions and a dedicated analysis screen per app.
 
 ```yaml
 colors:
-  background: "#1b1b1b"
-  surface: "#222222"
-  surface-raised: "#2a2a2a"
-  text-primary: "#e8e8e8"
-  text-secondary: "#adadad"
-  text-tertiary: "#949494"
-  text-quaternary: "#777777"
-  border-subtle: "#333333"
-  border-strong: "#3d3d3d"
-  accent: "#ededed"
-  accent-bright: "#f4f4f4"
-  accent-deep: "#4a4a4a"
+  background: "#171512"
+  surface: "#1e1c18"
+  surface-raised: "#26231f"
+  text-primary: "#e9e3d9"
+  text-secondary: "#aaa294"
+  text-tertiary: "#8a8275"
+  text-quaternary: "#6f685d"
+  border-subtle: "#2a2621"
+  border-strong: "#322d27"
+  accent: "#efe8dc"
+  accent-bright: "#f5efe5"
+  accent-deep: "#4a433a"
 ```
 
 - `background` is the app canvas; `surface` is the raised card fill over it.
-- Text is a four-step neutral gray ramp; never use a color outside this ramp for text.
-- `accent` (near-white) marks the active nav item, primary action and data fills.
-- Green is a **separate, fixed ramp** used by the Home heatmap and a single small
-  rule on the public landing:
+- Text is a four-step warm gray ramp; never use a color outside this ramp for text.
+- `accent` (bone) marks the active nav item, primary action and data fills.
+- Green is a **separate, fixed ramp** used only by the Home heatmap:
   `#0a2313`, `#0e351a`, `#135024`, `#1a7333`, `#22a144`, `#30d158`. Do not use it
   for buttons, pills, rings, bars, status or navigation anywhere else.
-- Surfaces are opaque and flat. No decorative gradients, inset highlights, glows or
-  backdrop blur on cards, controls or chrome.
+- Surfaces are opaque and flat. Cards use a 1px border and a background step;
+  no gradients, shadows, glows or glass.
 
 ## Typography
 
@@ -115,11 +114,12 @@ rounded:
 
 - **Sidebar** — left rail; the active item is a spring-moved flat gray pill. The footer
   collapses the rail to a 76px icon rail and back; the choice is remembered in local storage.
-- **Landing** — a short public page in plain language. Serif opening with Google
-  sign-in, then compact prose for About, setup, focus mode, privacy, questions and
-  access. Text, hairline rules and whitespace only: no preview mockups, counters,
-  feature tiles or invented claims. One small green rule marks the About section;
-  the rest stays gray.
+- **Landing** — a public product page: editorial hero with Google sign-in, a real
+  dashboard showcase with floating heatmap and timeline details, an interactive
+  six-screen interface tour, a closer-look bento for the focus map, average day,
+  visit timeline, focus timer and Android tracker, an architecture flow, the
+  privacy and permissions model, an FAQ and a final call to action. The layout is
+  editorial and rule-led; the only soft cards are the interface details.
 - **Legal pages** — public privacy, terms, cookie, data-deletion, accessibility and
   contact pages outside the app shell, with the brand, a back link and the same
   legal footer. They use the editorial serif title and plain prose sections; no
@@ -129,7 +129,8 @@ rounded:
   in local storage; it is hidden on the cookie policy page itself.
 - **Account** — the Settings account card shows the Google avatar, name and email
   with a sign-out action.
-- **Card** — flat `#0a0a0b` panel, 1px `#1b1b1e` border, 18px radius.
+- **Card** — `#1e1c18` panel, 1px `#322d27` border, 18px radius, flat matte
+  surface with no shadow.
 - **Segmented** — single-select group (`role="group"`, `aria-pressed`); the active
   thumb is a `layoutId` spring animation.
 - **Heatmap** (Home) — defaults to the current month plus the previous three,
@@ -144,15 +145,27 @@ rounded:
 - **Activity table** — today's phone and focus-app totals, plus time, opens,
   clicks, reels, last closed and average session per app; focus apps are tagged.
   Selecting a row opens that app's own analysis screen. An "Overall usage"
-  section and a "By category" breakdown follow for the same range.
+  section with plain-language chart notes and a "By category" breakdown follow
+  for the same range.
+- **Average day** — a new Home section: on-screen time out of 24 hours, focus
+  apps / other screen / off screen split, average first open and last close,
+  peak hour, sessions and apps per day, a stacked 24-hour chart, top apps and
+  category averages, with 7D/30D/90D ranges and a link to the full report.
 - **Your day (report)** — an "out of 24 hours" hero split into focus apps,
-  other screen and off screen; a 24-hour activity chart; a short plain-language
+  other screen and off screen; average first open, last close, sessions and
+  apps per day; a stacked 24-hour activity chart; a short plain-language
   summary; average daily time per app (focus apps tagged); category totals;
   reels/opens habit cards; and day-by-day plus weekday charts. All figures are
   per tracked day, not per calendar day.
-- **App analysis** — daily time/opens composed chart, hourly opens, hourly time,
-  weekday bars, session-length bars and a recent open→close list. The same block
-  serves the per-app screen and the overall Activity section.
+- **App analysis** — a hero daily average with a previous-period trend and a
+  sparkline, a "how to read" glossary (time, opens, visits), a number grid,
+  a selected-day app-lane timeline with exact open→close times, an interactive
+  Time / Opens / Both chart with open/close in the tooltip, hourly opens, hourly
+  time, weekday bars, session-length bars, and a recent visit list. The same
+  block serves the per-app screen and the overall Activity section.
+- **Browser** — laptop browser time from the Chrome/Edge extension: a site hero,
+  a selected-day site-lane timeline, hourly/weekday/visit-length charts and recent
+  visits. It records hostnames only and stays separate from phone app usage.
 - **Setup / permissions** — an empty workspace shows a permission prompt instead
   of placeholder data. The setup page lists the phone-side permission steps, a
   "check for data" action, and what is deliberately left out.
@@ -167,7 +180,7 @@ rounded:
 - **Settings** — the Google account card with sign-out, tracking switches for
   app time, opens, touches and reels, and a multi-select allowlist of apps that
   survive focus mode.
-- **Living details** — graphite, a fine film grain, a breathing brand dot,
+- **Living details** — warm ink and bone, a fine film grain, a breathing brand dot,
   count-up numbers, charts that draw in, heatmap months that bloom, a pulsing
   “today” cell and a donut slice that lifts on hover.
 - **Ring / meter** — progress fills animate with `scaleX` / `strokeDashoffset`, never width.
@@ -184,8 +197,7 @@ rounded:
   for toggle state.
 - Honor `prefers-reduced-motion` (via `MotionConfig` and a CSS fallback).
 - Keep interaction feedback under ~200ms; page entrances may be slower but stay brief.
-- Keep the whole interface matte graphite and gray; green is reserved for the focus
-  heatmap and one small rule on the public landing.
+- Keep the whole interface matte warm ink and bone; green appears only in the heatmap.
 - Give each page one or two living details: a breathing dot, a chart that draws,
   a heatmap that blooms, a number that counts.
 - Use the editorial serif for page titles only; keep data and labels sans.
@@ -196,8 +208,8 @@ rounded:
 - Don't animate `width`, `height`, `top`, `left`, margin or padding (animate transform).
 - Don't animate `backdrop-filter`, large `filter` blurs, or full-surface filters.
 - Don't use green for anything except heatmap cells and their legend.
-- Don't use decorative gradients, inset highlights, glows or glass on surfaces. The only
-  exceptions are the neutral loading shimmer and the progress fill.
+- Don't use decorative gradients, shadows, inset highlights, glows or glass on
+  surfaces. The only exceptions are the neutral loading shimmer and the focus ring.
 - Don't add looping motion to large surfaces; keep pulses small and slow.
 - Don't use the serif for labels, buttons or numbers.
 - Don't introduce new colors beyond the tokens above.

@@ -1,0 +1,168 @@
+import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import { Download, Globe2, Puzzle } from "lucide-react";
+import { PageHeader } from "../components/PageHeader";
+import { Segmented } from "../components/Segmented";
+import { AnalysisBlock } from "../components/AnalysisBlock";
+import { PageSkeleton, ErrorState } from "../components/States";
+import { useApi } from "../hooks";
+import { clientPlatform } from "../utils";
+import type { BrowserReport } from "../types";
+
+function BrowserSetup() {
+  const platform = useMemo(clientPlatform, []);
+  return (
+    <>
+      <section className="setup-banner browser-setup-banner">
+        <span className="setup-banner-icon">
+          <Globe2 size={18} />
+        </span>
+        <div className="setup-banner-copy">
+          <strong>No browser records yet</strong>
+          <p>
+            {platform.isFirefox
+              ? "Install the Firefox build to fill this page. It records minutes and visits per site — hostnames only."
+              : "Install the browser extension to fill this page. It records minutes and visits per site — hostnames only."}
+          </p>
+        </div>
+        <div className="setup-actions">
+          {platform.isFirefox ? (
+            <>
+              <a
+                className="btn btn-primary"
+                href="/liveit-firefox.zip"
+                download
+              >
+                <Download size={14} /> Download for Firefox
+              </a>
+              <a
+                className="btn"
+                href="/liveit-browser-extension.zip"
+                download
+              >
+                <Download size={14} /> Chrome / Edge build
+              </a>
+            </>
+          ) : (
+            <>
+              <a
+                className="btn btn-primary"
+                href="/liveit-browser-extension.zip"
+                download
+              >
+                <Download size={14} /> Download extension
+              </a>
+              <a className="btn" href="/liveit-firefox.zip" download>
+                <Download size={14} /> Firefox build
+              </a>
+            </>
+          )}
+        </div>
+      </section>
+
+      <details className="browser-setup-details">
+        <summary>How to install the browser tracker</summary>
+        <ol className="browser-steps">
+          <li>
+            <span>01</span>
+            <div>
+              <strong>Download and load the extension</strong>
+              <p>
+                Download the zip and unzip it. In Chrome/Edge open{" "}
+                <code>chrome://extensions</code>, turn on Developer mode, choose{" "}
+                <em>Load unpacked</em> and select the unzipped folder. In Firefox open{" "}
+                <code>about:debugging#/runtime/this-firefox</code>, choose{" "}
+                <em>Load Temporary Add-on</em> and pick{" "}
+                <code>manifest.json</code> inside the folder (Firefox removes it on restart until it is store-signed).
+              </p>
+            </div>
+          </li>
+          <li>
+            <span>02</span>
+            <div>
+              <strong>It connects by itself</strong>
+              <p>
+                The extension is pre-pointed at hosted Liveit. Only open
+                the extension options if you run your own backend.
+              </p>
+            </div>
+          </li>
+          <li>
+            <span>03</span>
+            <div>
+              <strong>Use the browser normally</strong>
+              <p>
+                The extension stores today’s totals and syncs every five
+                minutes. Open a few sites, then come back here.
+              </p>
+            </div>
+          </li>
+        </ol>
+        <div className="browser-limit">
+          <Puzzle size={15} />
+          <p>
+            A browser extension can only see browser tabs. Native laptop apps
+            require a desktop agent with operating-system permissions; the
+            extension cannot see them.
+          </p>
+        </div>
+      </details>
+    </>
+  );
+}
+
+export function BrowserPage() {
+  const [days, setDays] = useState("30");
+  const report = useApi<BrowserReport>(`/browser?days=${days}`);
+
+  if (report.error && !report.data) {
+    return <ErrorState message={report.error} onRetry={report.reload} />;
+  }
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+
+  return (
+    <motion.main className="page">
+      <PageHeader
+        eyebrow={`Browser · last ${data.days} days`}
+        title="Browser"
+        subtitle="What the laptop’s browser tracked, by domain. Sites only — never full URLs, paths or page content."
+        actions={
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={days}
+            onChange={setDays}
+            layoutId="browser-range"
+            label="Browser analysis range"
+          />
+        }
+      />
+
+      {!data.has_data && <BrowserSetup />}
+
+      {data.has_data && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Browser analysis</h2>
+              <p className="card-sub">
+                Active-tab time, opens, visits and the sites behind them.
+              </p>
+            </div>
+            <span className="badge">
+              {data.summary.apps} {data.summary.apps === 1 ? "site" : "sites"}
+            </span>
+          </div>
+          <AnalysisBlock data={data} mode="sites" />
+        </section>
+      )}
+    </motion.main>
+  );
+}

@@ -230,12 +230,19 @@ def daily_report(
     lightest = min(with_phone, key=lambda row: row["avg_phone"]) if with_phone else None
 
     hour_screen = [0] * 24
+    hour_focus = [0] * 24
+    hour_other = [0] * 24
     for bucket in hourly:
         hour_screen[bucket.hour] += bucket.screen_minutes
+        focus_minutes = max(0, min(bucket.focus_minutes, bucket.screen_minutes))
+        hour_focus[bucket.hour] += focus_minutes
+        hour_other[bucket.hour] += max(0, bucket.screen_minutes - focus_minutes)
     hours = [
         {
             "hour": hour,
             "avg_minutes": round(hour_screen[hour] / day_denom),
+            "avg_focus": round(hour_focus[hour] / day_denom),
+            "avg_other": round(hour_other[hour] / day_denom),
             "total_minutes": hour_screen[hour],
         }
         for hour in range(24)
@@ -260,6 +267,48 @@ def daily_report(
     session_minutes = [session.minutes for session in sessions]
     max_reels = max(stats, key=lambda stat: stat.reels, default=None) if total_reels > 0 else None
     max_phone = max(stats, key=lambda stat: _phone_minutes(stat), default=None) if total_phone > 0 else None
+
+    sessions_by_day: dict[date, list[AppSession]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_day[session.day].append(session)
+
+    def clock(minutes: int) -> str:
+        minutes = max(0, min(1439, minutes))
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+    first_open_minutes = [
+        min(item.start.hour * 60 + item.start.minute for item in rows)
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    last_close_minutes = [
+        max(
+            1440
+            if item.end.date() > item.day
+            else item.end.hour * 60 + item.end.minute
+            for item in rows
+        )
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    avg_first_open_minute = (
+        round(sum(first_open_minutes) / len(first_open_minutes))
+        if first_open_minutes
+        else None
+    )
+    avg_last_close_minute = (
+        round(sum(last_close_minutes) / len(last_close_minutes))
+        if last_close_minutes
+        else None
+    )
+    avg_sessions = round(len(sessions) / day_denom)
+
+    packages_by_day: dict[date, set[str]] = defaultdict(set)
+    for row in usage:
+        packages_by_day[row.day].add(row.package)
+    avg_apps_per_day = round(
+        sum(len(packages) for packages in packages_by_day.values()) / day_denom
+    )
 
     top_app = apps[0] if apps else None
     top_reel_app = (
@@ -298,6 +347,18 @@ def daily_report(
         else 0,
         "longest_session_minutes": max(session_minutes) if session_minutes else 0,
         "total_sessions": len(session_minutes),
+        "avg_sessions": avg_sessions,
+        "sessions_per_day": avg_sessions,
+        "avg_apps_per_day": avg_apps_per_day,
+        "active_apps": len({row.package for row in usage}),
+        "avg_first_open": clock(avg_first_open_minute)
+        if avg_first_open_minute is not None
+        else None,
+        "avg_last_close": clock(avg_last_close_minute)
+        if avg_last_close_minute is not None
+        else None,
+        "avg_first_open_minute": avg_first_open_minute,
+        "avg_last_close_minute": avg_last_close_minute,
         "tracked_days": tracked_days,
         "period_days": days,
         "peak_hour": peak_hour,

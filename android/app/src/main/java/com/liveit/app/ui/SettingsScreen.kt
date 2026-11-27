@@ -149,7 +149,7 @@ internal fun SettingsScreen(
                 }
             }
             Text(
-                text = health ?: "Emulator: 10.0.2.2:8010. A phone needs your computer's LAN address.",
+                text = health ?: "Emulator: 10.0.2.2:8180. A phone needs your computer's LAN address.",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = if (health?.startsWith("Connected") == true) Green else Faint,
@@ -289,4 +289,4 @@ internal fun SettingsScreen(
     }
 }
 
-private val ColorStroke = androidx.compose.ui.graphics.Color(0xFF383838)
+private val ColorStroke = androidx.compose.ui.graphics.Color(0xFF37322C)

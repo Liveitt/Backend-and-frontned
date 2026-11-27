@@ -32,7 +32,7 @@ def google_enabled() -> bool:
 
 
 def frontend_url() -> str:
-    return os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    return os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
 
 
 def redirect_uri() -> str:
@@ -124,10 +124,57 @@ def me(request: Request, db: Session = Depends(get_db)) -> dict:
     return {"user": _user_payload(user) if user else None}
 
 
+def _redirect_uri_registered() -> bool:
+    """Google reports redirect mismatches on its own error page.
+
+    A quick preflight lets the app explain the fix locally instead of sending
+    the person to Google's generic "Access blocked" page. Network failures are
+    not treated as a mismatch; Google still gets the final say.
+    """
+    params = urllib.parse.urlencode(
+        {
+            "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+            "redirect_uri": redirect_uri(),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": "liveit-preflight",
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    request = urllib.request.Request(
+        f"{GOOGLE_AUTH}?{params}",
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            body = response.read(8192).decode("utf-8", "replace")
+            final_url = response.geturl()
+    except Exception:
+        return True
+    return (
+        "signin/oauth/error" not in final_url
+        and "redirect_uri_mismatch" not in body
+    )
+
+
 @router.get("/google/login")
 def google_login(request: Request) -> RedirectResponse:
     if not google_enabled():
         return _fail("not_configured", request)
+
+    if not _redirect_uri_registered():
+        audit(
+            "auth.login_failed",
+            reason="redirect_mismatch",
+            client=request.client.host if request.client else None,
+            method="google",
+        )
+        encoded = urllib.parse.quote(redirect_uri(), safe="")
+        return RedirectResponse(
+            f"{frontend_url()}/?auth=redirect_mismatch&redirect_uri={encoded}",
+            status_code=302,
+        )
 
     state = secrets.token_urlsafe(24)
     params = urllib.parse.urlencode(

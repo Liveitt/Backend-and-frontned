@@ -59,7 +59,7 @@ export function LegalLayout({
     const previous = document.title;
     document.title = `${title} · ${LEGAL.appName}`;
     return () => {
-      document.title = previous || "liveit — make time visible";
+      document.title = previous || "Liveit";
     };
   }, [title]);
 
@@ -70,9 +70,7 @@ export function LegalLayout({
           <span className="brand-mark">
             <span className="brand-pulse" />
           </span>
-          <span className="brand-word">
-            liveit<span>.</span>
-          </span>
+          <span className="brand-word">Liveit</span>
         </Link>
         <Link to={backTo} className="legal-back">
           <ArrowLeft size={14} />

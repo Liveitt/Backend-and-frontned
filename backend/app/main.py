@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,12 +22,14 @@ from .routers import (
     analytics,
     apps,
     auth,
+    browser,
     day,
     focus,
     goals,
     ingest,
     profile,
     report,
+    setup,
 )
 from .routers.auth import COOKIE, session_user
 
@@ -146,11 +149,13 @@ app.include_router(day.router)
 app.include_router(activity.router)
 app.include_router(analytics.router)
 app.include_router(apps.router)
+app.include_router(browser.router)
 app.include_router(focus.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
 app.include_router(profile.router)
 app.include_router(report.router)
+app.include_router(setup.router)
 
 
 @app.get("/api/health")
@@ -170,11 +175,48 @@ def ready_alias(db=Depends(get_db)):
     return JSONResponse(status_code=200 if ok else 503, content=payload)
 
 
-@app.get("/")
-def root() -> dict:
-    return {
-        "app": "Liveit API",
-        "docs": "/docs",
-        "health": "/api/health",
-        "ready": "/api/ready",
-    }
+def _find_frontend_dist() -> Path | None:
+    """Locate the built frontend (vite build output) if present.
+
+    Single-service mode: FastAPI serves the UI so no separate frontend
+    server is needed in production / FastAPI Cloud. The cloud build uses
+    backend/dist (copied from frontend/dist before deploying).
+    """
+    import os
+
+    candidates = []
+    env_dir = os.getenv("FRONTEND_DIST", "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir))
+    here = Path(__file__).resolve()
+    candidates.extend(
+        [
+            here.parent.parent / "dist",  # backend/dist (FastAPI Cloud)
+            here.parent.parent.parent / "frontend" / "dist",  # repo layout
+            Path.cwd() / "backend" / "dist",
+            Path.cwd() / "frontend" / "dist",
+        ]
+    )
+    for candidate in candidates:
+        try:
+            if candidate.is_dir() and (candidate / "index.html").is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+FRONTEND_DIST = _find_frontend_dist()
+
+if FRONTEND_DIST is not None:
+    app.frontend("/", directory=FRONTEND_DIST)
+else:
+
+    @app.get("/", include_in_schema=False)
+    def root() -> dict:
+        return {
+            "app": "Liveit API",
+            "docs": "/docs",
+            "health": "/api/health",
+            "ready": "/api/ready",
+        }

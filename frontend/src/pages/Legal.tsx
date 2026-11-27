@@ -54,6 +54,13 @@ export function PrivacyPage() {
             grant Usage access and Accessibility.
           </li>
           <li>
+            <strong>Browser extension data.</strong> If you install the optional
+            Chrome/Edge extension: the active tab&apos;s hostname, minutes, visit
+            count and visit start/end times. It stores hostnames only, for
+            example <code>github.com</code>, never full URLs, paths, queries or
+            page content.
+          </li>
+          <li>
             <strong>Focus and planning data.</strong> Focus sessions you start
             in the web timer, your intention and goals, the focus-mode app
             allowlist, tracking switches, and the focus lock state.
@@ -77,7 +84,7 @@ export function PrivacyPage() {
       <LegalSection title="4. What Liveit does not collect">
         <ul className="legal-list">
           <li>Camera or microphone content.</li>
-          <li>Screen content, keystrokes or browsing URLs.</li>
+          <li>Screen content, keystrokes, full browsing URLs or page content.</li>
           <li>Contacts, messages, call logs or precise location.</li>
           <li>Advertising identifiers, cross-site tracking or analytics profiles.</li>
           <li>
@@ -86,8 +93,9 @@ export function PrivacyPage() {
           </li>
         </ul>
         <p>
-          Browser time is recorded as time in the browser app, not as
-          individual website visits. Liveit does not see which pages you open.
+          Without the extension, phone browser time is recorded as time in the
+          browser app. With the extension, only the active tab&apos;s hostname is
+          recorded. Liveit does not see which pages, paths or queries you open.
         </p>
       </LegalSection>
 
@@ -109,9 +117,10 @@ export function PrivacyPage() {
 
       <LegalSection title="6. Storage and sharing">
         <p>
-          Data is stored in a SQLite database on the backend that you or your
-          operator run, usually in a Docker volume. It is not sent to a Liveit
-          cloud. Google processes your sign-in as an identity provider; Google
+          Data is stored in a PostgreSQL database (for example Neon) or a
+          SQLite database if configured, on the backend that you or your
+          operator run. It is not sent to a Liveit cloud. Google processes your
+          sign-in as an identity provider; Google
           may process data outside your country under its own{" "}
           <a
             href="https://policies.google.com/privacy"
@@ -138,12 +147,13 @@ export function PrivacyPage() {
       <LegalSection title="7. Retention">
         <p>
           Sign-in sessions last 30 days by default. Usage data stays until it is
-          deleted. You can remove the local database with{" "}
-          <code>docker compose down -v</code>, which deletes tracked usage and
-          the workspace profile. You can sign out from Settings to end the
-          browser session. Backups, if your operator keeps them, may outlive a
-          deletion for their backup cycle. Security audit logs stay on the
-          backend volume until it is removed or the operator prunes them.
+          deleted. On a self-hosted instance you can delete the workspace rows
+          in the configured PostgreSQL database, or remove the SQLite volume
+          with <code>docker compose down -v</code> when SQLite is used. You can
+          sign out from Settings to end the browser session. Backups, if your
+          operator keeps them, may outlive a deletion for their backup cycle.
+          Security audit logs stay on the backend volume until it is removed or
+          the operator prunes them.
         </p>
         <p>
           To request access, correction or deletion, contact{" "}
@@ -646,18 +656,22 @@ export function DataDeletionPage() {
 
       <LegalSection title="3. Delete a self-hosted instance">
         <p>
-          If you run this instance yourself, stop the stack and remove the
-          database volume:
+          If you use SQLite, stop the stack and remove the database volume:
         </p>
         <p>
           <code>docker compose down -v</code>
         </p>
         <p>
-          That permanently deletes the SQLite database and its volume. Then
-          revoke Liveit&apos;s access in your Google Account permissions, clear
-          cookies and site data for the app domain, and remove any backups you
-          keep. If the phone tracker is still installed, uninstall it or clear
-          its app data.
+          If you use PostgreSQL (for example Neon), delete the workspace rows
+          or the database in the provider&apos;s console. Then remove the local
+          audit volume with <code>docker compose down -v</code> if you no longer
+          need it.
+        </p>
+        <p>
+          After either path, revoke Liveit&apos;s access in your Google Account
+          permissions, clear cookies and site data for the app domain, and
+          remove any backups you keep. If the phone tracker is still installed,
+          uninstall it or clear its app data.
         </p>
       </LegalSection>
 

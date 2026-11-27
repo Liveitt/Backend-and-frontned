@@ -34,16 +34,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.liveit.app.data.Api
 
-internal val Background = Color(0xFF1B1B1B)
-internal val SurfaceColor = Color(0xFF222222)
-internal val RaisedColor = Color(0xFF2A2A2A)
-internal val Ink = Color(0xFFE8E8E8)
-internal val Muted = Color(0xFFADADAD)
-internal val Faint = Color(0xFF777777)
+internal val Background = Color(0xFF171512)
+internal val SurfaceColor = Color(0xFF1E1C18)
+internal val RaisedColor = Color(0xFF26231F)
+internal val Ink = Color(0xFFE9E3D9)
+internal val Muted = Color(0xFFAAA294)
+internal val Faint = Color(0xFF6F685D)
 internal val Green = Color(0xFF30D158)
 internal val GreenInk = Color(0xFF04130A)
-internal val Stroke = Color(0x14FFFFFF)
-internal val Hairline = Color(0xFF2D2D2D)
+internal val Stroke = Color(0x14E9E3D9)
+internal val Hairline = Color(0xFF2A2621)
 
 @Composable
 internal fun BrandRow(tracking: Boolean) {
@@ -103,7 +103,7 @@ internal fun StatusPill(text: String, active: Boolean) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (active) Color(0x1430D158) else Color(0x0FFFFFFF))
+            .background(if (active) Color(0x1430D158) else Color(0x0FE9E3D9))
             .border(
                 1.dp,
                 if (active) Color(0x3330D158) else Stroke,
@@ -158,7 +158,7 @@ internal fun PermissionRow(
             Modifier
                 .size(7.dp)
                 .clip(CircleShape)
-                .background(if (granted) Green else Color(0xFF454545)),
+                .background(if (granted) Green else Color(0xFF4A433A)),
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -179,7 +179,7 @@ internal fun PermissionRow(
 }
 
 @Composable
-internal fun Bar(fraction: Float, color: Color = Color(0xFFCFCFCF)) {
+internal fun Bar(fraction: Float, color: Color = Color(0xFFD2C8B8)) {
     Box(
         Modifier
             .fillMaxWidth()

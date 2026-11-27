@@ -1,7 +1,8 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import {
   Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -12,11 +13,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { TrendingDown, TrendingUp } from "lucide-react";
 import { CountUp } from "./CountUp";
+import { Segmented } from "./Segmented";
 import type { AppAnalysis } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
-const axisTick = { fill: "#8a8a8a", fontSize: 10.5 };
+const axisTick = { fill: "#938a7d", fontSize: 10.5 };
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {
@@ -25,8 +28,13 @@ function clock(iso: string): string {
   });
 }
 
-function dateTime(iso: string | null): string {
-  if (!iso) return "—";
+function clockFromMinute(minute: number): string {
+  const safe = Math.max(0, Math.min(1440, minute));
+  const hour = Math.floor(safe / 60) % 24;
+  return `${String(hour).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+function dayTime(iso: string): string {
   return new Date(iso).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
@@ -39,10 +47,11 @@ function hourLabel(hour: number): string {
   return String(hour).padStart(2, "0");
 }
 
-function Tip({ active, payload, label }: any) {
+function Tip({ active, payload, label, dayChart = false }: any) {
   if (!active || !payload?.length) return null;
   const title =
     typeof label === "number" ? `${hourLabel(label)}:00` : String(label);
+  const point = payload[0]?.payload;
   return (
     <div className="chart-tip">
       <strong>{title}</strong>
@@ -53,11 +62,16 @@ function Tip({ active, payload, label }: any) {
           item.dataKey === "reels";
         return (
           <span key={item.dataKey}>
-            <i style={{ background: item.color ?? item.stroke ?? "#8a8a8a" }} />
+            <i style={{ background: item.color ?? item.stroke ?? "#938a7d" }} />
             {item.name}: {count ? formatNumber(item.value) : formatMinutes(item.value)}
           </span>
         );
       })}
+      {dayChart && point?.first_open && point?.last_close && (
+        <span className="chart-tip-foot">
+          Opened {clock(point.first_open)} · closed {clock(point.last_close)}
+        </span>
+      )}
     </div>
   );
 }
@@ -67,100 +81,565 @@ function AnalysisChart({
   subtitle,
   children,
   className = "",
+  legend,
+  note,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
   className?: string;
+  legend?: ReactNode;
+  note?: ReactNode;
 }) {
   return (
     <div className={`analysis-chart ${className}`}>
       <div className="analysis-chart-head">
-        <h3>{title}</h3>
-        <p>{subtitle}</p>
+        <div>
+          <h3>{title}</h3>
+          <p>{subtitle}</p>
+        </div>
+        {legend && <div className="analysis-legend">{legend}</div>}
       </div>
       <div className="analysis-chart-body">{children}</div>
+      {note && <div className="analysis-chart-note">{note}</div>}
     </div>
   );
 }
 
-export function AnalysisBlock({ data }: { data: AppAnalysis }) {
+function SessionTimeline({
+  data,
+  siteMode,
+}: {
+  data: AppAnalysis;
+  siteMode: boolean;
+}) {
+  const isOverall = data.package === "all";
+  const firstWithSessions = data.timeline.find((day) => day.sessions.length > 0);
+  const [selectedDate, setSelectedDate] = useState(
+    firstWithSessions?.date ?? data.timeline[0]?.date ?? "",
+  );
+  const [selected, setSelected] = useState<{
+    app_name: string;
+    package: string;
+    start: string;
+    end: string;
+    minutes: number;
+  } | null>(null);
+
+  const day =
+    data.timeline.find((item) => item.date === selectedDate) ?? data.timeline[0];
+
+  const lanes = useMemo(() => {
+    if (!day) return [];
+    const grouped = new Map<
+      string,
+      {
+        package: string;
+        app_name: string;
+        minutes: number;
+        sessions: AppAnalysis["timeline"][number]["sessions"];
+      }
+    >();
+    for (const session of day.sessions) {
+      const existing = grouped.get(session.package);
+      if (existing) {
+        existing.minutes += session.minutes;
+        existing.sessions.push(session);
+      } else {
+        grouped.set(session.package, {
+          package: session.package,
+          app_name: session.app_name,
+          minutes: session.minutes,
+          sessions: [session],
+        });
+      }
+    }
+    return [...grouped.values()].sort((left, right) => right.minutes - left.minutes);
+  }, [day]);
+
+  const visibleLanes = lanes.slice(0, 6);
+  const extraLanes = Math.max(0, lanes.length - visibleLanes.length);
+
+  return (
+    <div className="session-timeline">
+      <div className="analysis-chart-head">
+        <div>
+          <h3>
+            {siteMode
+              ? "Site timelines"
+              : isOverall
+                ? "App timelines"
+                : "Open and close times"}
+          </h3>
+          <p>
+            {siteMode
+              ? "When each site was on screen, day by day. Each bar is one visit."
+              : "When the app was open each day. Each bar is one visit."}
+          </p>
+        </div>
+        <div className="analysis-legend">
+          <span>
+            <i className={`timeline-swatch${isOverall ? " overall" : ""}`} /> One
+            visit
+          </span>
+        </div>
+      </div>
+
+      <div className="timeline-days" role="tablist" aria-label="Choose a day">
+        {data.timeline.map((item) => {
+          const active = item.date === selectedDate;
+          return (
+            <button
+              key={item.date}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`timeline-day${active ? " active" : ""}`}
+              onClick={() => {
+                setSelectedDate(item.date);
+                setSelected(null);
+              }}
+            >
+              <strong>{item.weekday}</strong>
+              <span>{item.label}</span>
+              <em>{item.total_minutes ? formatMinutes(item.total_minutes) : "—"}</em>
+            </button>
+          );
+        })}
+      </div>
+
+      {!day || day.sessions.length === 0 ? (
+        <div className="timeline-empty-state">
+          <p>No visits recorded on {day?.label ?? "this day"}.</p>
+          <span>
+            {siteMode
+              ? "Visits appear here once you spend a minute or more on a site."
+              : "Visits appear here once an open and its close are both recorded."}
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="timeline-day-summary">
+            <strong>
+              {day.weekday}, {day.label}
+            </strong>
+            <span>{formatMinutes(day.total_minutes)}</span>
+            <span>
+              {day.sessions.length} {day.sessions.length === 1 ? "visit" : "visits"}
+            </span>
+            {extraLanes > 0 && (
+              <span>
+                +{extraLanes} {extraLanes === 1 ? "app" : "apps"}
+              </span>
+            )}
+          </div>
+
+          <div className="timeline-head">
+            <span className="timeline-lane-spacer" />
+            <div className="timeline-axis" aria-hidden="true">
+              <span>00:00</span>
+              <span>06:00</span>
+              <span>12:00</span>
+              <span>18:00</span>
+              <span>24:00</span>
+            </div>
+          </div>
+
+          <div className="timeline-lanes">
+            {visibleLanes.map((lane) => (
+              <div className="timeline-lane" key={lane.package}>
+                <div className="timeline-lane-label">
+                  <strong>{lane.app_name}</strong>
+                  <span>{formatMinutes(lane.minutes)}</span>
+                </div>
+                <div className="timeline-track">
+                  <span className="timeline-grid" style={{ left: "25%" }} />
+                  <span className="timeline-grid" style={{ left: "50%" }} />
+                  <span className="timeline-grid" style={{ left: "75%" }} />
+                  {lane.sessions.map((session, index) => {
+                    const left = Math.max(
+                      0,
+                      Math.min(99.6, (session.start_minute / 1440) * 100),
+                    );
+                    const width = Math.max(
+                      0.35,
+                      ((session.end_minute - session.start_minute) / 1440) * 100,
+                    );
+                    const start = clockFromMinute(session.start_minute);
+                    const end = clockFromMinute(session.end_minute);
+                    const active =
+                      selected &&
+                      selected.package === session.package &&
+                      selected.start === start &&
+                      selected.end === end;
+                    return (
+                      <button
+                        key={`${session.start}-${index}`}
+                        type="button"
+                        className={`timeline-mark${isOverall ? " overall" : ""}${
+                          active ? " selected" : ""
+                        }`}
+                        style={{
+                          left: `${left}%`,
+                          width: `${Math.min(100 - left, width)}%`,
+                        }}
+                        title={`${session.app_name} · ${start}–${end} · ${formatMinutes(session.minutes)}`}
+                        aria-label={`${session.app_name}, opened ${start}, closed ${end}, ${formatMinutes(session.minutes)}`}
+                        onClick={() =>
+                          setSelected({
+                            app_name: session.app_name,
+                            package: session.package,
+                            start,
+                            end,
+                            minutes: session.minutes,
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="timeline-readout" aria-live="polite">
+            {selected ? (
+              <>
+                <strong>{selected.app_name}</strong>
+                <span>
+                  {selected.start} → {selected.end}
+                </span>
+                <span>{formatMinutes(selected.minutes)}</span>
+                <button type="button" onClick={() => setSelected(null)}>
+                  Clear
+                </button>
+              </>
+            ) : (
+              <span>Tap a bar for its exact times.</span>
+            )}
+          </div>
+        </>
+      )}
+
+      <p className="timeline-note">
+        A visit is one continuous stay — opened, then closed. Tap a bar for
+        its exact times. Showing the last {data.timeline_days} days; blank
+        days simply had no visits.
+      </p>
+    </div>
+  );
+}
+
+export function AnalysisBlock({
+  data,
+  mode = "apps",
+}: {
+  data: AppAnalysis;
+  mode?: "apps" | "sites";
+}) {
   const summary = data.summary;
   const reduceMotion = useReducedMotion();
   const isOverall = data.package === "all";
+  const siteMode = mode === "sites";
   const maxDaily = Math.max(0, ...data.daily.map((point) => point.minutes));
-  const tickTime = (value: number) =>
-    maxDaily <= 60 ? `${Math.round(value)}m` : `${Math.round(value / 60)}h`;
+  const tickTime = (value: number) => {
+    if (maxDaily <= 60) return `${Math.round(value)}m`;
+    const hours = value / 60;
+    return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
+  };
+  const maxHours = Math.max(1, Math.ceil(maxDaily / 60));
+  const hourStep = maxHours <= 3 ? 1 : 2;
+  const timeDomainMax = maxDaily <= 60 ? 60 : Math.ceil(maxHours / hourStep) * hourStep * 60;
+  const timeTicks =
+    maxDaily <= 60
+      ? [0, 30, 60]
+      : Array.from(
+          { length: Math.floor(timeDomainMax / 60 / hourStep) + 1 },
+          (_, index) => index * hourStep * 60,
+        );
+  const peak = data.hourly[summary.peak_hour] ?? data.hourly[0];
+  const busiestWeekday = [...data.weekdays].sort(
+    (left, right) => right.minutes - left.minutes,
+  )[0];
+  const commonDuration = [...data.durations].sort(
+    (left, right) => right.count - left.count,
+  )[0];
+  const firstOpen = data.daily.find((point) => point.first_open)?.first_open;
+  const lastClose = [...data.daily]
+    .reverse()
+    .find((point) => point.last_close)?.last_close;
+  const hasSessions = summary.session_count > 0;
+  const [metric, setMetric] = useState<"both" | "time" | "opens">("both");
 
   return (
     <div className="analysis">
+      <div className="analysis-hero">
+        <div className="analysis-hero-copy">
+          <span className="analysis-eyebrow">
+            {siteMode
+              ? "All sites together"
+              : isOverall
+                ? "All apps together"
+                : data.category}
+          </span>
+          <div className="analysis-hero-number">
+            <CountUp
+              value={summary.active_daily_avg_minutes}
+              format={formatMinutes}
+            />
+            <span>per active day</span>
+          </div>
+          <p className="analysis-hero-sub">
+            {formatMinutes(summary.daily_avg_minutes)} a day across the full{" "}
+            {data.days}-day range
+            {siteMode
+              ? ` · ${summary.apps} ${summary.apps === 1 ? "site" : "sites"}`
+              : !isOverall
+                ? ` · ${summary.share_of_screen_pct}% of screen time`
+                : ""}
+          </p>
+          <div className="analysis-chips">
+            {summary.change_pct === null ? (
+              summary.total_minutes > 0 ? (
+                <span className="analysis-chip muted">First recorded period</span>
+              ) : null
+            ) : summary.change_pct === 0 ? (
+              <span className="analysis-chip">
+                Same as the previous {data.days} days
+              </span>
+            ) : (
+              <span className="analysis-chip">
+                {summary.change_pct > 0 ? (
+                  <TrendingUp size={12} />
+                ) : (
+                  <TrendingDown size={12} />
+                )}
+                {Math.abs(summary.change_pct)}%{" "}
+                {summary.change_pct > 0 ? "more" : "less"} than the previous{" "}
+                {data.days} days
+              </span>
+            )}
+            {summary.best_day && (
+              <span className="analysis-chip muted">
+                Heaviest day {summary.best_day.label} ·{" "}
+                {formatMinutes(summary.best_day.minutes)}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="analysis-hero-spark" aria-hidden="true">
+          <div className="analysis-hero-spark-head">
+            <span>Daily time</span>
+            <em>{data.days} days</em>
+          </div>
+          <div className="analysis-hero-spark-body">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={data.daily}
+                margin={{ top: 2, right: 0, left: 0, bottom: 0 }}
+              >
+                <Area
+                  type="monotone"
+                  dataKey="minutes"
+                  stroke="#ddd3c5"
+                  strokeWidth={1.5}
+                  fill="rgba(233, 227, 217, 0.045)"
+                  dot={false}
+                  isAnimationActive={!reduceMotion}
+                  animationDuration={600}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="analysis-hero-spark-foot">
+            <span>{data.daily[0]?.label}</span>
+            <span>{data.daily[data.daily.length - 1]?.label}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="analysis-howto">
+        <span className="analysis-howto-title">What the words mean</span>
+        <div className="analysis-howto-grid">
+          <div>
+            <strong>Minutes</strong>
+            <span>
+              {siteMode
+                ? "Time with the tab open."
+                : "Time with the app open."}
+            </span>
+          </div>
+          <div>
+            <strong>Check-ins</strong>
+            <span>
+              {siteMode
+                ? "Every time you came back to the tab."
+                : "Every time you opened the app."}
+            </span>
+          </div>
+          <div>
+            <strong>Visits</strong>
+            <span>
+              Check-ins that lasted about a minute or more — the ones we can
+              time.
+            </span>
+          </div>
+        </div>
+        {firstOpen && lastClose ? (
+          <p>
+            In this range the first visit opened at{" "}
+            <strong>{dayTime(firstOpen)}</strong> and the last one closed at{" "}
+            <strong>{dayTime(lastClose)}</strong>.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="analysis-section-label">All numbers</div>
       <div className="analysis-stats">
         <div>
           <span>Total time</span>
           <strong>
             <CountUp value={summary.total_minutes / 60} suffix="h" />
           </strong>
+          <em>in {data.days} days</em>
         </div>
         <div>
-          <span>Opens</span>
+          <span>Daily average</span>
+          <strong>
+            <CountUp value={summary.daily_avg_minutes} suffix="m" />
+          </strong>
+          <em>{formatMinutes(summary.active_daily_avg_minutes)} on active days</em>
+        </div>
+        <div>
+          <span>Check-ins</span>
           <strong>
             <CountUp value={summary.opens} />
           </strong>
+          <em>
+            {formatNumber(
+              Math.round(summary.opens / Math.max(1, summary.active_days)),
+            )}{" "}
+            a day
+          </em>
         </div>
         <div>
-          <span>Clicks</span>
-          <strong>
-            <CountUp value={summary.touches} />
-          </strong>
-        </div>
-        <div>
-          <span>Avg session</span>
+          <span>Typical visit</span>
           <strong>
             <CountUp value={summary.avg_session_minutes} suffix="m" />
           </strong>
+          <em>a normal stay</em>
         </div>
         <div>
-          <span>Longest</span>
+          <span>Longest visit</span>
           <strong>
             <CountUp value={summary.longest_session_minutes} suffix="m" />
           </strong>
+          <em>one stay</em>
+        </div>
+        <div>
+          <span>First opened</span>
+          <strong className="sm">{summary.avg_first_open ?? "—"}</strong>
+          <em>average day</em>
         </div>
         <div>
           <span>Last closed</span>
-          <strong className="sm">{dateTime(summary.last_closed)}</strong>
+          <strong className="sm">{summary.avg_last_close ?? "—"}</strong>
+          <em>average day</em>
         </div>
         <div>
           <span>Peak hour</span>
-          <strong>{hourLabel(summary.peak_hour)}:00</strong>
+          <strong>{hasSessions ? `${hourLabel(summary.peak_hour)}:00` : "—"}</strong>
+          <em>{hasSessions ? `${formatNumber(peak?.opens ?? 0)} check-ins` : "no visits"}</em>
         </div>
         <div>
-          <span>Reels</span>
+          <span>Visits</span>
           <strong>
-            <CountUp value={summary.reels} />
+            <CountUp value={summary.session_count} />
           </strong>
+          <em>{formatNumber(summary.sessions_per_day)} a day</em>
         </div>
+        <div>
+          <span>Active days</span>
+          <strong>
+            {summary.active_days}
+            <em className="inline"> / {data.days}</em>
+          </strong>
+          <em>with any use</em>
+        </div>
+        {siteMode ? (
+          <>
+            <div>
+              <span>Sites</span>
+              <strong>{summary.apps}</strong>
+              <em>in this range</em>
+            </div>
+            <div>
+              <span>Heaviest day</span>
+              <strong className="sm">{summary.best_day?.label ?? "—"}</strong>
+              <em>
+                {summary.best_day
+                  ? formatMinutes(summary.best_day.minutes)
+                  : "no visits"}
+              </em>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <span>Reels</span>
+              <strong>
+                <CountUp value={summary.reels} />
+              </strong>
+              <em>short-video scrolls</em>
+            </div>
+            <div>
+              <span>Taps</span>
+              <strong>
+                <CountUp value={summary.touches} />
+              </strong>
+              <em>touch interactions</em>
+            </div>
+          </>
+        )}
       </div>
+
+      <SessionTimeline
+        key={`${data.days}-${data.start}`}
+        data={data}
+        siteMode={siteMode}
+      />
 
       <AnalysisChart
         title="Usage over time"
-        subtitle={`Time and opens · last ${data.days} days`}
+        subtitle={`${
+          metric === "opens" ? "Check-ins" : metric === "time" ? "Minutes" : "Minutes and check-ins"
+        } · last ${data.days} days`}
         className="wide"
+        legend={
+          <Segmented
+            options={[
+              { value: "both", label: "Both" },
+              { value: "time", label: "Minutes" },
+              { value: "opens", label: "Check-ins" },
+            ]}
+            value={metric}
+            onChange={(value) =>
+              setMetric(value as "both" | "time" | "opens")
+            }
+            layoutId="analysis-metric"
+            label="Chart metric"
+          />
+        }
       >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data.daily}
             margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
           >
-            <defs>
-              <linearGradient id="appDailyFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ededed" stopOpacity={0.22} />
-                <stop offset="100%" stopColor="#ededed" stopOpacity={0} />
-              </linearGradient>
-            </defs>
             <CartesianGrid
               strokeDasharray="2 7"
               vertical={false}
-              stroke="rgba(255,245,232,0.055)"
+              stroke="rgba(255,255,255,0.055)"
             />
             <XAxis
               dataKey="label"
@@ -176,40 +655,69 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               tickLine={false}
               axisLine={false}
               width={36}
-              tickFormatter={tickTime}
+              domain={metric === "opens" ? undefined : [0, timeDomainMax]}
+              ticks={metric === "opens" ? undefined : timeTicks}
+              tickFormatter={
+                metric === "opens" ? (value: number) => formatNumber(value) : tickTime
+              }
             />
-            <YAxis yAxisId="right" orientation="right" hide />
-            <Tooltip content={<Tip />} />
-            <Area
-              yAxisId="left"
-              type="monotone"
-              dataKey="minutes"
-              name="Time"
-              stroke="#ededed"
-              strokeWidth={2}
-              fill="url(#appDailyFill)"
-              dot={false}
-              isAnimationActive={!reduceMotion}
-              animationDuration={600}
-            />
-            <Line
-              yAxisId="right"
-              type="monotone"
-              dataKey="opens"
-              name="Opens"
-              stroke="#8a8a8a"
-              strokeWidth={1.4}
-              strokeDasharray="4 4"
-              dot={false}
-              isAnimationActive={!reduceMotion}
-              animationDuration={600}
-            />
+            {metric === "both" && (
+              <YAxis yAxisId="right" orientation="right" hide />
+            )}
+            <Tooltip content={<Tip dayChart />} />
+            {metric !== "opens" && (
+              <Area
+                yAxisId="left"
+                type="monotone"
+                dataKey="minutes"
+                name="Minutes"
+                stroke="#efe8dc"
+                strokeWidth={2}
+                fill="rgba(233, 227, 217, 0.05)"
+                dot={false}
+                isAnimationActive={!reduceMotion}
+                animationDuration={600}
+              />
+            )}
+            {metric !== "time" && (
+              <Line
+                yAxisId={metric === "both" ? "right" : "left"}
+                type="monotone"
+                dataKey="opens"
+                name="Check-ins"
+                stroke="#938a7d"
+                strokeWidth={1.4}
+                strokeDasharray="4 4"
+                dot={false}
+                isAnimationActive={!reduceMotion}
+                animationDuration={600}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
       </AnalysisChart>
+      <p className="analysis-chart-note analysis-note-wide">
+        {metric === "opens"
+          ? "Higher line = more check-ins that day. Flat days had none."
+          : metric === "time"
+            ? "Bigger area = more minutes that day. Flat days had none."
+            : "Area = minutes, dashed line = check-ins. Flat days had neither."}
+      </p>
 
       <div className="analysis-grid">
-        <AnalysisChart title="When it opens" subtitle="Opens by hour of day">
+        <AnalysisChart
+          title="Busiest hours"
+          subtitle="When you come back most"
+          note={
+            hasSessions ? (
+              <>
+                Most check-ins happen around{" "}
+                <strong>{hourLabel(summary.peak_hour)}:00</strong> —{" "}
+                {formatNumber(peak?.opens ?? 0)} in this range.
+              </>
+            ) : null
+          }
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data.hourly}
@@ -219,7 +727,7 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               <CartesianGrid
                 strokeDasharray="2 7"
                 vertical={false}
-                stroke="rgba(255,245,232,0.05)"
+                stroke="rgba(255,255,255,0.05)"
               />
               <XAxis
                 dataKey="hour"
@@ -231,11 +739,11 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
                 dy={6}
               />
               <YAxis hide />
-              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,245,232,0.04)" }} />
+              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
               <Bar
                 dataKey="opens"
-                name="Opens"
-                fill="#8a8a8a"
+                name="Check-ins"
+                fill="#938a7d"
                 radius={[3, 3, 1, 1]}
                 isAnimationActive={!reduceMotion}
                 animationDuration={600}
@@ -244,7 +752,19 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
           </ResponsiveContainer>
         </AnalysisChart>
 
-        <AnalysisChart title="When it is used" subtitle="Minutes by hour of day">
+        <AnalysisChart
+          title="Time of day"
+          subtitle="Where the minutes go"
+          note={
+            hasSessions ? (
+              <>
+                Your heaviest hour is{" "}
+                <strong>{hourLabel(summary.peak_hour)}:00</strong> —{" "}
+                {formatMinutes(peak?.minutes ?? 0)} across the range.
+              </>
+            ) : null
+          }
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data.hourly}
@@ -254,7 +774,7 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               <CartesianGrid
                 strokeDasharray="2 7"
                 vertical={false}
-                stroke="rgba(255,245,232,0.05)"
+                stroke="rgba(255,255,255,0.05)"
               />
               <XAxis
                 dataKey="hour"
@@ -266,11 +786,11 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
                 dy={6}
               />
               <YAxis hide />
-              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,245,232,0.04)" }} />
+              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
               <Bar
                 dataKey="minutes"
-                name="Time"
-                fill="#ededed"
+                name="Minutes"
+                fill="#efe8dc"
                 radius={[3, 3, 1, 1]}
                 isAnimationActive={!reduceMotion}
                 animationDuration={600}
@@ -281,7 +801,18 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
       </div>
 
       <div className="analysis-grid">
-        <AnalysisChart title="By weekday" subtitle="Total time on each day">
+        <AnalysisChart
+          title="By weekday"
+          subtitle="Which days take the most"
+          note={
+            busiestWeekday && busiestWeekday.minutes > 0 ? (
+              <>
+                <strong>{busiestWeekday.day}</strong> is the busiest day with{" "}
+                {formatMinutes(busiestWeekday.minutes)}.
+              </>
+            ) : null
+          }
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data.weekdays}
@@ -291,7 +822,7 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               <CartesianGrid
                 strokeDasharray="2 7"
                 vertical={false}
-                stroke="rgba(255,245,232,0.05)"
+                stroke="rgba(255,255,255,0.05)"
               />
               <XAxis
                 dataKey="day"
@@ -301,11 +832,11 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
                 dy={6}
               />
               <YAxis hide />
-              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,245,232,0.04)" }} />
+              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
               <Bar
                 dataKey="minutes"
-                name="Time"
-                fill="#b0b0b0"
+                name="Minutes"
+                fill="#b7ad9e"
                 radius={[4, 4, 1, 1]}
                 isAnimationActive={!reduceMotion}
                 animationDuration={600}
@@ -314,7 +845,18 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
           </ResponsiveContainer>
         </AnalysisChart>
 
-        <AnalysisChart title="Session length" subtitle="How long each visit lasts">
+        <AnalysisChart
+          title="Visit lengths"
+          subtitle="Quick check or long stay?"
+          note={
+            commonDuration && commonDuration.count > 0 ? (
+              <>
+                Most visits last <strong>{commonDuration.label}</strong> —{" "}
+                {formatNumber(commonDuration.count)} visits.
+              </>
+            ) : null
+          }
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data.durations}
@@ -324,7 +866,7 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               <CartesianGrid
                 strokeDasharray="2 7"
                 vertical={false}
-                stroke="rgba(255,245,232,0.05)"
+                stroke="rgba(255,255,255,0.05)"
               />
               <XAxis
                 dataKey="label"
@@ -334,11 +876,11 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
                 dy={6}
               />
               <YAxis hide />
-              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,245,232,0.04)" }} />
+              <Tooltip content={<Tip />} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
               <Bar
                 dataKey="count"
-                name="Sessions"
-                fill="#6f6f6f"
+                name="Visits"
+                fill="#7a7266"
                 radius={[4, 4, 1, 1]}
                 isAnimationActive={!reduceMotion}
                 animationDuration={600}
@@ -350,8 +892,13 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
 
       <div className="sessions-block">
         <div className="analysis-chart-head">
-          <h3>Recent sessions</h3>
-          <p>Opened → closed, most recent first</p>
+          <div>
+            <h3>Recent visits</h3>
+            <p>
+              Newest first ·{" "}
+              {siteMode ? "any site · " : isOverall ? "any app · " : ""}last 12
+            </p>
+          </div>
         </div>
         <ul className="session-list">
           {data.sessions.map((session, index) => (
@@ -359,6 +906,12 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
               {isOverall && (
                 <span className="session-app">{session.app_name ?? "App"}</span>
               )}
+              <span className="session-date">
+                {new Date(session.start).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
               <span className="session-time">
                 {clock(session.start)} → {clock(session.end)}
               </span>
@@ -368,6 +921,9 @@ export function AnalysisBlock({ data }: { data: AppAnalysis }) {
             </li>
           ))}
         </ul>
+        {data.sessions.length === 0 && (
+          <p className="empty-note">Nothing here yet — visits show up after you use it.</p>
+        )}
       </div>
     </div>
   );

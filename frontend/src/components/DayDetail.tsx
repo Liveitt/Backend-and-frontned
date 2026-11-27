@@ -26,7 +26,7 @@ import { useApi } from "../hooks";
 import type { DayDetailResponse } from "../types";
 import { formatMinutes, formatNumber, longDate, pad } from "../utils";
 
-const axisTick = { fill: "#8a8a8a", fontSize: 10 };
+const axisTick = { fill: "#938a7d", fontSize: 10 };
 
 function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {
@@ -42,7 +42,7 @@ function DayTip({ active, payload, label }: any) {
       <strong>{`${pad(Number(label))}:00`}</strong>
       {payload.map((item: any) => (
         <span key={item.dataKey}>
-          <i style={{ background: item.fill ?? item.color ?? "#8a8a8a" }} />
+          <i style={{ background: item.fill ?? item.color ?? "#938a7d" }} />
           {item.name}: {formatMinutes(item.value)}
         </span>
       ))}
@@ -239,7 +239,7 @@ export function DayDetail({
                     <Bar
                       dataKey="screen"
                       name="Phone"
-                      fill="#b0b0b0"
+                      fill="#b7ad9e"
                       radius={[3, 3, 1, 1]}
                     />
                   </BarChart>

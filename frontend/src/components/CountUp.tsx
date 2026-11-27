@@ -6,13 +6,20 @@ interface Props {
   decimals?: number;
   suffix?: string;
   duration?: number;
+  format?: (value: number) => string;
 }
 
 /**
  * Animates a number with a short ease-out. It always lands on the real value,
  * even if the tab is backgrounded or animations are paused.
  */
-export function CountUp({ value, decimals = 0, suffix = "", duration = 1 }: Props) {
+export function CountUp({
+  value,
+  decimals = 0,
+  suffix = "",
+  duration = 1,
+  format,
+}: Props) {
   const reduce = useReducedMotion();
   const [display, setDisplay] = useState(0);
   const previous = useRef(0);
@@ -59,11 +66,12 @@ export function CountUp({ value, decimals = 0, suffix = "", duration = 1 }: Prop
 
   return (
     <span>
-      {display.toLocaleString("en-US", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      })}
-      {suffix}
+      {format
+        ? format(display)
+        : display.toLocaleString("en-US", {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals,
+          }) + suffix}
     </span>
   );
 }

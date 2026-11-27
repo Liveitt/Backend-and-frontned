@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.liveit.app.MainActivity
+import com.liveit.app.R
 import com.liveit.app.data.Prefs
 import com.liveit.app.worker.SyncWorker
 import kotlin.math.abs
@@ -44,13 +45,13 @@ class OverlayBubbleService : Service() {
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
 
-        val container = LinearLayout(this).apply {
+        val container = BubbleLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
-                setColor(0xEB222222.toInt())
+                setColor(0xEB1E1C18.toInt())
                 setStroke(dp(1), 0x5530D158)
             }
         }
@@ -64,13 +65,15 @@ class OverlayBubbleService : Service() {
         container.addView(dot, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(7) })
 
         val label = TextView(this).apply {
-            text = "liveit"
-            setTextColor(0xFFE8E8E8.toInt())
+            setText(R.string.bubble_label)
+            setTextColor(0xFFE9E3D9.toInt())
             textSize = 11f
             letterSpacing = 0.02f
             typeface = Typeface.DEFAULT_BOLD
         }
         container.addView(label)
+
+        container.setOnClickListener { openApp() }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -113,7 +116,7 @@ class OverlayBubbleService : Service() {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) openApp()
+                    if (!moved) view.performClick()
                     true
                 }
 
@@ -147,5 +150,12 @@ class BootReceiver : BroadcastReceiver() {
         if (Prefs.trackerEnabled(context)) {
             runCatching { UsageTrackerService.start(context) }
         }
+    }
+}
+
+private class BubbleLayout(context: Context) : LinearLayout(context) {
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 }

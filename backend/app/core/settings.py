@@ -40,8 +40,10 @@ def _default_audit_path() -> str:
 def _cors_origins(frontend_url: str) -> tuple[str, ...]:
     origins = {
         frontend_url,
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "http://localhost:7180",
+        "http://127.0.0.1:7180",
+        "http://localhost:8180",
+        "http://127.0.0.1:8180",
     }
     origins.update(_env_list("CORS_ORIGINS"))
     return tuple(sorted(origins))
@@ -84,7 +86,7 @@ class Settings:
 
 def _load() -> Settings:
     env = os.getenv("APP_ENV", os.getenv("ENV", "dev")).strip().lower()
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
     return Settings(
         APP_NAME=os.getenv("APP_NAME", "Liveit"),
         APP_VERSION=os.getenv("APP_VERSION", "1.9.0"),

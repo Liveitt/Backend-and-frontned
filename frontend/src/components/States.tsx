@@ -42,9 +42,8 @@ export function ErrorState({
         </span>
         <h2>Can&apos;t reach the backend</h2>
         <p>
-          {message}. Start the stack with{" "}
-          <code>docker compose up --build</code> from the project root, then try
-          again.
+          {message}. Check that the backend is running and reachable, then
+          try again.
         </p>
         <button type="button" className="btn btn-primary" onClick={onRetry}>
           <RotateCw size={14} /> Retry

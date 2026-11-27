@@ -16,7 +16,8 @@ __pycache__/
 .pytest_cache/
 
 # data and secrets
-data/
+/data/
+backend/data/
 *.db
 .env
 local.properties

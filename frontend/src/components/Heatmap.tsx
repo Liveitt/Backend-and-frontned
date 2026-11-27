@@ -187,7 +187,7 @@ export function Heatmap({
                 }`}
                 style={{
                   background: cell.future ? undefined : swatch(cell.level),
-                  color: dark ? "#04130a" : "#e8e8e8",
+                  color: dark ? "#04130a" : "#e9e3d9",
                   animationDelay: `${index * 4}ms`,
                 }}
                 onClick={() => open(cell)}

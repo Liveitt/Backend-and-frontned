@@ -221,6 +221,14 @@ export interface ReportResponse {
     avg_session_minutes: number;
     longest_session_minutes: number;
     total_sessions: number;
+    avg_sessions: number;
+    sessions_per_day: number;
+    avg_apps_per_day: number;
+    active_apps: number;
+    avg_first_open: string | null;
+    avg_last_close: string | null;
+    avg_first_open_minute: number | null;
+    avg_last_close_minute: number | null;
     tracked_days: number;
     period_days: number;
     peak_hour: number | null;
@@ -265,7 +273,13 @@ export interface ReportResponse {
     reels: number;
     opens: number;
   }[];
-  hours: { hour: number; avg_minutes: number; total_minutes: number }[];
+  hours: {
+    hour: number;
+    avg_minutes: number;
+    avg_focus: number;
+    avg_other: number;
+    total_minutes: number;
+  }[];
   weekdays: {
     day: string;
     avg_phone: number;
@@ -375,6 +389,12 @@ export interface AppAnalysis {
   summary: {
     total_minutes: number;
     daily_avg_minutes: number;
+    active_daily_avg_minutes: number;
+    share_of_screen_pct: number;
+    previous_total_minutes: number;
+    previous_daily_avg_minutes: number;
+    change_pct: number | null;
+    best_day: { date: string; label: string; minutes: number } | null;
     opens: number;
     touches: number;
     reels: number;
@@ -383,10 +403,25 @@ export interface AppAnalysis {
     session_count: number;
     last_closed: string | null;
     first_opened: string | null;
+    active_days: number;
+    sessions_per_day: number;
+    avg_first_open: string | null;
+    avg_last_close: string | null;
+    avg_first_open_minute: number | null;
+    avg_last_close_minute: number | null;
     peak_hour: number;
     apps: number;
   };
-  daily: { date: string; label: string; minutes: number; opens: number }[];
+  daily: {
+    date: string;
+    label: string;
+    minutes: number;
+    opens: number;
+    first_open: string | null;
+    last_close: string | null;
+    first_open_minute: number | null;
+    last_close_minute: number | null;
+  }[];
   hourly: { hour: number; minutes: number; opens: number }[];
   weekdays: { day: string; minutes: number; opens: number }[];
   durations: { label: string; count: number }[];
@@ -396,4 +431,59 @@ export interface AppAnalysis {
     minutes: number;
     app_name?: string;
   }[];
+  timeline: {
+    date: string;
+    label: string;
+    weekday: string;
+    total_minutes: number;
+    sessions: {
+      start: string;
+      end: string;
+      minutes: number;
+      app_name: string;
+      package: string;
+      start_minute: number;
+      end_minute: number;
+    }[];
+  }[];
+  timeline_days: number;
+}
+
+export interface BrowserDomain {
+  domain: string;
+  label: string;
+  category: string;
+  minutes: number;
+  avg_minutes: number;
+  opens: number;
+  avg_opens: number;
+  active_days: number;
+  share_pct: number;
+}
+
+export interface BrowserCategory {
+  category: string;
+  total_minutes: number;
+  avg_minutes: number;
+  share_pct: number;
+  total_opens: number;
+  avg_opens: number;
+  domains: BrowserDomain[];
+}
+
+export interface BrowserReport extends AppAnalysis {
+  has_data: boolean;
+  domains: BrowserDomain[];
+  categories: BrowserCategory[];
+}
+
+export interface TrackingSourceStatus {
+  connected: boolean;
+  days: number;
+  last_day: string | null;
+}
+
+export interface SetupStatus {
+  phone: TrackingSourceStatus;
+  browser: TrackingSourceStatus;
 }

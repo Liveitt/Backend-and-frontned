@@ -1,0 +1,142 @@
+package com.liveit.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.time.LocalDate
+
+/**
+ * Everything the tracker counts lives in local SharedPreferences.
+ * Keys are namespaced per day so the counters reset at midnight naturally.
+ */
+object Prefs {
+    private const val FILE = "liveit_prefs"
+    const val DEFAULT_BACKEND = "http://10.0.2.2:8180"
+
+    private fun store(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun backendUrl(context: Context): String =
+        store(context).getString("backend_url", DEFAULT_BACKEND) ?: DEFAULT_BACKEND
+
+    fun setBackendUrl(context: Context, url: String) {
+        store(context).edit().putString("backend_url", url.trim().trimEnd('/')).apply()
+    }
+
+    fun trackerEnabled(context: Context): Boolean =
+        store(context).getBoolean("tracker_enabled", false)
+
+    fun setTrackerEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean("tracker_enabled", enabled).apply()
+    }
+
+    fun overlayEnabled(context: Context): Boolean =
+        store(context).getBoolean("overlay_enabled", false)
+
+    fun setOverlayEnabled(context: Context, enabled: Boolean) {
+        store(context).edit().putBoolean("overlay_enabled", enabled).apply()
+    }
+
+    fun foregroundPackage(context: Context): String =
+        store(context).getString("foreground_package", "") ?: ""
+
+    fun setForegroundPackage(context: Context, packageName: String) {
+        store(context).edit().putString("foreground_package", packageName).apply()
+    }
+
+    fun lastSync(context: Context): Long = store(context).getLong("last_sync", 0L)
+
+    fun setLastSync(context: Context, epochMillis: Long) {
+        store(context).edit().putLong("last_sync", epochMillis).apply()
+    }
+
+    fun focusLockUntil(context: Context): Long =
+        store(context).getLong("focus_lock_until", 0L)
+
+    fun focusLockActive(context: Context): Boolean =
+        focusLockUntil(context) > System.currentTimeMillis()
+
+    fun focusAllowed(context: Context): Set<String> =
+        store(context).getStringSet("focus_allowed", emptySet())?.toSet() ?: emptySet()
+
+    fun setFocusLock(
+        context: Context,
+        active: Boolean,
+        untilMillis: Long,
+        allowed: Set<String>,
+    ) {
+        store(context).edit()
+            .putLong("focus_lock_until", if (active) untilMillis else 0L)
+            .putStringSet("focus_allowed", allowed)
+            .apply()
+    }
+
+    fun localFocusUntil(context: Context): Long =
+        store(context).getLong("local_focus_until", 0L)
+
+    fun localFocusStarted(context: Context): Long =
+        store(context).getLong("local_focus_started", 0L)
+
+    fun localFocusActive(context: Context): Boolean =
+        localFocusUntil(context) > System.currentTimeMillis()
+
+    fun localFocusAllowed(context: Context): Set<String> =
+        store(context).getStringSet("local_focus_allowed", emptySet())?.toSet() ?: emptySet()
+
+    fun setLocalFocusAllowed(context: Context, allowed: Set<String>) {
+        store(context).edit().putStringSet("local_focus_allowed", allowed).apply()
+    }
+
+    fun startLocalFocus(context: Context, untilMillis: Long, allowed: Set<String>) {
+        store(context).edit()
+            .putLong("local_focus_started", System.currentTimeMillis())
+            .putLong("local_focus_until", untilMillis)
+            .putStringSet("local_focus_allowed", allowed)
+            .apply()
+    }
+
+    fun clearLocalFocus(context: Context) {
+        store(context).edit()
+            .putLong("local_focus_started", 0L)
+            .putLong("local_focus_until", 0L)
+            .apply()
+    }
+
+    fun dayKey(): String = LocalDate.now().toString()
+
+    private fun counterKey(name: String, packageName: String, day: String = dayKey()) =
+        "${name}_${day}_$packageName"
+
+    fun bump(context: Context, name: String, packageName: String, amount: Int = 1) {
+        val prefs = store(context)
+        val key = counterKey(name, packageName)
+        synchronized(this) {
+            prefs.edit().putInt(key, prefs.getInt(key, 0) + amount).apply()
+        }
+    }
+
+    fun count(context: Context, name: String, packageName: String): Int =
+        store(context).getInt(counterKey(name, packageName), 0)
+
+    fun total(context: Context, name: String): Int {
+        val prefix = "${name}_${dayKey()}_"
+        return store(context).all.entries
+            .filter { it.key.startsWith(prefix) }
+            .sumOf { (it.value as? Int) ?: 0 }
+    }
+
+    /** Drop counters older than three days so the prefs file stays small. */
+    fun prune(context: Context) {
+        val store = store(context)
+        val today = LocalDate.now()
+        val keep = (0L..3L).map { today.minusDays(it).toString() }.toSet()
+        val editor = store.edit()
+        store.all.keys
+            .filter { key ->
+                val parts = key.split("_")
+                parts.size >= 4 && parts[0] in setOf("touches", "reels", "opens") &&
+                    parts[1] !in keep
+            }
+            .forEach { key -> editor.remove(key) }
+        editor.apply()
+    }
+}

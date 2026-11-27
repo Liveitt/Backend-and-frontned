@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -192,22 +192,61 @@ def _build_analysis(
     if package and not usage and not sessions:
         raise HTTPException(status_code=404, detail="No usage recorded for this app")
 
+    previous_start = start - timedelta(days=days)
+    previous_end = start - timedelta(days=1)
+    previous_stmt = select(AppUsage).where(
+        AppUsage.day >= previous_start, AppUsage.day <= previous_end
+    )
+    if package:
+        previous_stmt = previous_stmt.where(AppUsage.package == package)
+    previous_usage = db.scalars(previous_stmt).all()
+
+    if package:
+        screen_rows = db.scalars(
+            select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
+        ).all()
+        period_screen_minutes = sum(row.minutes for row in screen_rows)
+    else:
+        period_screen_minutes = sum(row.minutes for row in usage)
+
     daily_by_day: dict[date, dict] = {}
     for row in usage:
         bucket = daily_by_day.setdefault(row.day, {"minutes": 0, "opens": 0})
         bucket["minutes"] += row.minutes
         bucket["opens"] += row.opens
 
+    sessions_by_day: dict[date, list[AppSession]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_day[session.day].append(session)
+
+    def minute_of_day(value: datetime, day: date, *, closing: bool = False) -> int:
+        if closing and value.date() > day:
+            return 1440
+        return min(1440, max(0, value.hour * 60 + value.minute))
+
     daily = []
     for offset in range(days):
         day = start + timedelta(days=offset)
         row = daily_by_day.get(day)
+        day_sessions = sessions_by_day.get(day, [])
+        first_open = min((item.start for item in day_sessions), default=None)
+        last_close = max((item.end for item in day_sessions), default=None)
         daily.append(
             {
                 "date": day.isoformat(),
                 "label": day.strftime("%b %d"),
                 "minutes": row["minutes"] if row else 0,
                 "opens": row["opens"] if row else 0,
+                "first_open": first_open.isoformat() if first_open else None,
+                "last_close": last_close.isoformat() if last_close else None,
+                "first_open_minute": (
+                    minute_of_day(first_open, day) if first_open else None
+                ),
+                "last_close_minute": (
+                    minute_of_day(last_close, day, closing=True)
+                    if last_close
+                    else None
+                ),
             }
         )
 
@@ -279,6 +318,85 @@ def _build_analysis(
     source = usage[0] if usage else (sessions[0] if sessions else None)
     app_count = len({row.package for row in usage})
 
+    previous_total = sum(row.minutes for row in previous_usage)
+    current_daily_avg = total_minutes / days if days else 0
+    previous_daily_avg = previous_total / days if days else 0
+    change_pct = (
+        round((current_daily_avg - previous_daily_avg) / max(1, previous_daily_avg) * 100)
+        if previous_total > 0
+        else None
+    )
+    share_of_screen_pct = (
+        100
+        if package is None
+        else round(total_minutes / max(1, period_screen_minutes) * 100)
+    )
+    best_day = max(daily, key=lambda item: item["minutes"], default=None)
+    if best_day is not None and best_day["minutes"] <= 0:
+        best_day = None
+
+    def clock(minutes: int) -> str:
+        minutes = max(0, min(1439, minutes))
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+    active_days = len({row.day for row in usage} | {item.day for item in sessions})
+    day_first_opens = [
+        min(item.start.hour * 60 + item.start.minute for item in rows)
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    day_last_closes = [
+        max(
+            minute_of_day(item.end, item.day, closing=True)
+            for item in rows
+        )
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    avg_first_open = (
+        round(sum(day_first_opens) / len(day_first_opens))
+        if day_first_opens
+        else None
+    )
+    avg_last_close = (
+        round(sum(day_last_closes) / len(day_last_closes))
+        if day_last_closes
+        else None
+    )
+
+    timeline_days = min(14, days)
+    timeline_start = max(start, today - timedelta(days=timeline_days - 1))
+    timeline = []
+    cursor = today
+    while cursor >= timeline_start:
+        day_sessions = sorted(
+            sessions_by_day.get(cursor, []), key=lambda item: item.start
+        )
+        timeline.append(
+            {
+                "date": cursor.isoformat(),
+                "label": cursor.strftime("%b %d"),
+                "weekday": cursor.strftime("%a"),
+                "total_minutes": sum(item.minutes for item in day_sessions),
+                "sessions": [
+                    {
+                        "start": item.start.isoformat(),
+                        "end": item.end.isoformat(),
+                        "minutes": item.minutes,
+                        "app_name": item.app_name,
+                        "package": item.package,
+                        "start_minute": minute_of_day(item.start, cursor),
+                        "end_minute": max(
+                            minute_of_day(item.start, cursor) + 1,
+                            minute_of_day(item.end, cursor, closing=True),
+                        ),
+                    }
+                    for item in day_sessions
+                ],
+            }
+        )
+        cursor -= timedelta(days=1)
+
     return {
         "package": package or "all",
         "app_name": "All apps" if package is None else (
@@ -293,6 +411,20 @@ def _build_analysis(
         "summary": {
             "total_minutes": total_minutes,
             "daily_avg_minutes": round(total_minutes / days),
+            "active_daily_avg_minutes": round(total_minutes / active_days)
+            if active_days
+            else 0,
+            "share_of_screen_pct": share_of_screen_pct,
+            "previous_total_minutes": previous_total,
+            "previous_daily_avg_minutes": round(previous_daily_avg),
+            "change_pct": change_pct,
+            "best_day": {
+                "date": best_day["date"],
+                "label": best_day["label"],
+                "minutes": best_day["minutes"],
+            }
+            if best_day
+            else None,
             "opens": sum(row.opens for row in usage),
             "touches": sum(row.touches for row in usage),
             "reels": sum(row.reels for row in usage),
@@ -303,6 +435,18 @@ def _build_analysis(
             "session_count": len(sessions),
             "last_closed": last_closed.isoformat() if last_closed else None,
             "first_opened": first_opened.isoformat() if first_opened else None,
+            "active_days": active_days,
+            "sessions_per_day": round(len(sessions) / active_days, 1)
+            if active_days
+            else 0,
+            "avg_first_open": clock(avg_first_open)
+            if avg_first_open is not None
+            else None,
+            "avg_last_close": clock(avg_last_close)
+            if avg_last_close is not None
+            else None,
+            "avg_first_open_minute": avg_first_open,
+            "avg_last_close_minute": avg_last_close,
             "peak_hour": peak_hour,
             "apps": app_count if package is None else (1 if usage or sessions else 0),
         },
@@ -319,6 +463,8 @@ def _build_analysis(
             }
             for session in recent
         ],
+        "timeline": timeline,
+        "timeline_days": timeline_days,
     }
 
 

@@ -1,19 +1,22 @@
 # liveit.
 
-A single-workspace dashboard for time, focus and attention. Neutral graphite, an editorial
+A single-workspace dashboard for time, focus and attention. Warm ink and bone, an editorial
 serif, and a single green signal: the focus heatmap.
 
 Liveit is made of two clients that talk to one local backend:
 
-- **React web app** — a public landing page with Google sign-in, then the Home overview, Your day report, Activity, Focus and Settings.
-- **Kotlin Android app** — Today, Apps, Focus and Settings. It counts screen time, app opens, taps and reels, runs a phone-side focus timer, and syncs to the same FastAPI backend.
-- **FastAPI + SQLite + Google OAuth** — one workspace, gated by Google sign-in, no cloud.
+- **React web app** — a public landing page with Google sign-in, then the Home overview, Your day report, Activity, Browser, Focus and Settings.
+- **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
+- **Chrome/Edge extension** — counts the active browser tab by hostname and syncs laptop site time to the same backend.
+- **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one workspace, gated by Google sign-in, no Liveit cloud.
 
 ![Landing](docs/screenshots/landing.png)
 
 ![Home dashboard](docs/screenshots/home.png)
 
 ![Your day report](docs/screenshots/your-day.png)
+
+![Browser analysis](docs/screenshots/browser.png)
 
 ![Day report from a heatmap cell](docs/screenshots/day-detail.png)
 
@@ -23,11 +26,12 @@ Liveit is made of two clients that talk to one local backend:
 
 | Screen | What it does |
 | --- | --- |
-| **Landing** | A short, plain-language page: what Liveit is, how to set it up, how focus mode behaves, where data is stored, and a few short questions. Google sign-in sits in the opening. |
-| **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A summary strip, Where the time went as a circular dial with a bar view and “show all”, and a clickable day report. Click any heatmap day for that day's full breakdown. |
-| **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, the 24-hour activity profile, plain-language insights, average daily time per app, category totals (social, productivity, entertainment and more), reels per day, opens per day, and daily/weekly charts. |
-| **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table (time, opens, clicks, reels, last closed, average session) with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis, and a "By category" breakdown. Selecting a row opens that app's own screen. |
-| **App analysis** `/app/activity/:package` | A full screen for one app: usage over time, open frequency, hourly usage, weekday rhythm, session-length distribution and recent open→close sessions, with 7D/30D/90D ranges. |
+| **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
+| **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A summary strip, Where the time went as a circular dial with a bar view and “show all”, a new **Average day** section with the complete 24-hour breakdown, and a clickable day report. Click any heatmap day for that day's full breakdown. |
+| **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, average daily time per app, category totals (social, productivity, entertainment and more), reels per day, opens per day, and daily/weekly charts. |
+| **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table (time, opens, clicks, reels, last closed, average session) with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, a how-to-read glossary, an app-lane timeline and plain-language chart notes, plus a "By category" breakdown. Selecting a row opens that app's own screen. |
+| **Browser** `/app/browser` | Laptop browser time from the Chrome/Edge extension: active-tab minutes, visits, first open, last close, a site-lane timeline, hourly and weekday charts, and recent visits. Domains only — never full URLs. |
+| **App analysis** `/app/activity/:package` | A full screen for one app: a hero daily average with a period trend and sparkline, a how-to-read glossary, key numbers, a selected-day app-lane timeline with exact open→close times, an interactive Time/Opens/Both chart, hourly usage, weekday rhythm, session-length distribution and recent visits, with 7D/30D/90D ranges. |
 | **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, with a working timer that logs focus sessions and switches on the phone-side focus lock. |
 | **Setup** `/app/setup` | The permission and onboarding page: usage access, accessibility, backend URL, what is excluded, and a "Check for data" action. |
 | **Settings** `/app/settings` | Account and sign-out, tracking switches for app time, opens, touches and reels, the focus-mode app allowlist, and links to the legal pages. |
@@ -40,74 +44,96 @@ cp .env.example .env      # optional, but set your timezone here
 docker compose up --build
 ```
 
-Open:
+Open (single service — FastAPI serves the built UI and the API on one port):
 
-- Web: <http://localhost:5173>
-- API docs: <http://localhost:8010/docs>
-- Health: <http://localhost:8010/api/health>
+- Liveit: <http://localhost:8180>
+- API docs: <http://localhost:8180/docs>
+- Health: <http://localhost:8180/api/health>
 
-The API is published on **8010** by default because `8000` is commonly taken. Change `API_PORT` in `.env` if you need another port; the frontend proxy stays internal.
+The app is published on **8180** by default because `8000` is commonly taken. Change `API_PORT` in `.env` if you need another port.
 
 ```bash
 docker compose down       # stop
-docker compose down -v    # stop and delete the local database
+docker compose down -v    # stop and remove the local audit/data volume
 ```
 
-The database starts **empty** — no sample rows are seeded. Home and Activity show a
-setup prompt until the Android tracker syncs real usage; `/app/setup` walks through
-the phone-side permissions. Deleting the volume resets everything to empty.
+### Database
+
+Set `DATABASE_URL` in `.env` to a PostgreSQL connection string, for example a
+Neon pooled URL:
+
+```bash
+DATABASE_URL="postgresql://user:password@host/db?sslmode=require&channel_binding=require"
+```
+
+The backend uses `psycopg2`, creates the tables on startup, and checks the
+connection at `/api/ready`. If `DATABASE_URL` is unset, the backend falls back
+to `sqlite:////data/liveit.db` in the Docker volume.
+
+`docker compose down -v` removes the local volume but **does not delete a
+PostgreSQL/Neon database**. Delete rows or the database in the provider console
+if you need to reset that database. The local volume still holds the audit log.
+
+The database starts **empty** — no sample rows are seeded. Home, Your day,
+Activity and Browser render their interface with zero values and a setup banner
+until real usage arrives; `/app/setup` walks through the phone-side permissions.
 
 ### Sign in
 
-Open <http://localhost:5173> for the landing page. The dashboard lives at `/app`.
+Open <http://localhost:8180> for the landing page. The dashboard lives at `/app`.
 
 Google sign-in requires OAuth credentials. Without them, the landing explains that sign-in is not configured; there is no alternate sign-in. To enable sign-in:
 
 1. In Google Cloud Console → APIs & Services → Credentials, create an **OAuth client ID** of type **Web application**.
-2. Add this **Authorized redirect URI**: `http://localhost:5173/api/auth/google/callback`.
+2. Add this **Authorized redirect URI**: `http://localhost:8180/api/auth/google/callback`.
 3. Put the client id and secret in `.env`:
 
    ```bash
    GOOGLE_CLIENT_ID=...
    GOOGLE_CLIENT_SECRET=...
-   OAUTH_REDIRECT_URI=http://localhost:5173/api/auth/google/callback
-   FRONTEND_URL=http://localhost:5173
+   OAUTH_REDIRECT_URI=http://localhost:8180/api/auth/google/callback
+   FRONTEND_URL=http://localhost:8180
    ```
 
 4. Recreate the stack: `docker compose up -d --build`.
 5. For production set `SESSION_COOKIE_SECURE=true` behind HTTPS.
 
+If Google shows **Error 400: redirect_uri_mismatch**, the URI in step 2 is not registered
+for that client. The value in `OAUTH_REDIRECT_URI` and the **Authorized redirect URI** in
+Google Cloud Console must match character for character, including scheme, port and path.
+If the OAuth consent screen is still in **Testing**, add the signing-in Google account as a
+test user.
+
 Sessions are HttpOnly cookies (30 days by default). Google sign-in creates an account on first use. Auth currently gates a **single workspace**; per-user data isolation is not implemented yet. The Android ingest endpoint remains local and unauthenticated so the phone can sync.
 
-### Local development without Docker
+### Local run without Docker (no images built on the laptop)
+
+```bash
+make run
+# builds frontend/dist once, then serves Liveit at http://localhost:8180
+```
+
+### Local development (Vite dev on 7180, API on 8180)
 
 ```bash
 # backend
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --reload --port 8010
+FRONTEND_URL=http://localhost:8180 .venv/bin/uvicorn app.main:app --reload --port 8180
 
 # frontend (second terminal)
 cd frontend
 npm install
-VITE_API_PROXY=http://localhost:8010 npm run dev
+VITE_API_PROXY=http://localhost:8180 npm run dev
+# open http://localhost:7180
 ```
 
 ## Android app
 
-The Kotlin companion app has four screens:
+The Android app has four screens: **Today** (screen time, opens, taps, reels and top apps), **Apps** (every app used today, filterable), **Focus** (a 25/52/90-minute phone timer with an allowlist) and **Settings** (backend URL, permissions, tracking, bubble and privacy).
 
-| Screen | What it does |
-| --- | --- |
-| **Today** | Today's screen time, opens, taps, reels, top apps, tracker status and a sync button. |
-| **Apps** | Every app used today, filterable by group, with minutes, opens, taps and reels. |
-| **Focus** | A phone-side focus timer with 25/52/90-minute presets and its own allowlist. Other apps are sent home while it runs. |
-| **Settings** | Backend URL with a connection test, permissions, tracking, the floating bubble and the privacy note. |
-
-The Today and Apps screens read the phone's own `UsageStatsManager`, so they work without a web sign-in. Syncing to the backend is separate and stays local to your URL.
-
-Build it with the included wrapper:
+Open `android/` in Android Studio (Ladybug or newer) and let Gradle sync, or build from the terminal:
 
 ```bash
 cd android
@@ -115,13 +141,11 @@ cd android
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Or open `android/` in Android Studio (Ladybug or newer).
-
 On the phone:
 
 1. Set **Backend URL** in the app:
-   - Emulator → `http://10.0.2.2:8010`
-   - Physical phone → `http://<your-computer-LAN-IP>:8010` (same Wi-Fi)
+   - Emulator → `http://10.0.2.2:8180`
+   - Physical phone → `http://<your-computer-LAN-IP>:8180` (same Wi-Fi)
 2. Grant **Usage access** — foreground time per app and app opens.
 3. Grant **Accessibility** — touch interactions, app switches and reel scroll events. Liveit sets `canRetrieveWindowContent=false`; it never reads screen content.
 4. Grant **Display over apps** — optional floating focus bubble.
@@ -162,17 +186,34 @@ The tracker syncs every five minutes from its foreground service, with a 15-minu
 
 Notes:
 
-- **Today and Apps** are the phone's own view of the day, including apps that have not synced yet. The dashboard fills in after a sync.
 - **Touches** are accessibility touch interactions, not raw hardware touch points.
 - **Reels** are estimated from scroll events in known short-video packages (Instagram, YouTube, TikTok, Snapchat, Facebook).
 - **Sessions** are open→close intervals derived from `ACTIVITY_RESUMED` / `ACTIVITY_PAUSED` (and screen-off/keyguard events). They power the per-app frequency, last-closed, average-session and duration charts.
 - **Focus apps count as focus, not other screen time.** Any package checked in Settings → Focus mode has its foreground minutes subtracted from “other screen” and added to focus. If no apps are checked, productive categories are used as the fallback. Changing the allowlist reclassifies recorded days.
-- **Focus mode** — the phone's **Focus** tab starts a local lock with its own allowlist. Starting a timer on the web writes a lock to the backend instead; the phone polls that lock every 15 seconds. Both routes send any app that is not allowed back to the home screen, and a running phone timer takes precedence over the web lock. Essentials stay available on purpose (home screen, phone/dialer, keyboard, notifications, permission prompts and Settings) so the phone stays usable and the lock can always be turned off. This is accessibility-based blocking, not a device-owner kiosk: disabling the service in Android Settings always stops it.
+- **Focus mode** — the Android **Focus** tab runs a phone-side timer with its own allowlist. A running phone timer takes precedence; otherwise the phone polls the web timer's lock from the backend every 15 seconds. Any app that is not on the active allowlist is sent back to the home screen. Essentials stay available on purpose (home screen, phone/dialer, keyboard, notifications, permission prompts and Settings) so the phone stays usable and the lock can always be turned off. This is accessibility-based blocking, not a device-owner kiosk: disabling the service in Android Settings always stops it.
 - **Private apps are excluded**: camera, voice recorder, phone/dialer, contacts and Settings are never counted. Liveit requests no camera or microphone permission and reads no screen content.
-- **Websites** are recorded as browser-app time (Chrome), not per URL; reading URLs would require content access that Liveit avoids.
+- **Websites** on the phone are recorded as browser-app time (Chrome), not per URL. On the laptop, the optional extension records **hostnames only** (for example `github.com`), never full URLs, paths or queries.
 - The **tracking switches in Settings** are read by the Android app on each sync; turning one off zeroes that field (or stops the app list entirely for “app time”).
 - Android may kill background work aggressively. Exempt Liveit from battery optimisation if syncs look stale.
 - Cleartext HTTP is enabled for local development. Use HTTPS before exposing anything beyond your LAN.
+
+## Browser extension
+
+The `extension/` folder is a Manifest V3 extension for Chrome and Edge. It tracks the active browser tab by hostname and posts a cumulative daily aggregate to `POST /api/ingest/browser`. The dashboard reads it at `GET /api/browser` and shows it on `/app/browser`.
+
+Install:
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Choose **Load unpacked** and select the `extension/` folder.
+4. Set the backend URL in the extension options. The default is `http://localhost:8180`; a LAN backend asks for host permission.
+5. Keep it enabled. It syncs every five minutes and can sync immediately from the popup.
+
+It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
+
+![Browser extension options](docs/screenshots/extension-options.png)
+
+Phone app usage and laptop browser usage live in separate tables, so a browser sync never overwrites Android data. See [`extension/README.md`](extension/README.md) for permissions and development details.
 
 ## API
 
@@ -188,9 +229,9 @@ Notes:
 | `POST` | `/api/auth/logout` | Clear the session |
 | `GET` | `/api/activity?range=four\|year\|month\|week` | Stats, 4-month/year/month/week block heatmap, today summary, per-app usage |
 | `GET` | `/api/apps?days=1..365` | Today's usage rows, range aggregation and weekly/monthly most-used app |
-| `GET` | `/api/usage/analysis?days=1..365` | Overall analysis across every app (same shape as the per-app endpoint) |
-| `GET` | `/api/apps/{package}/analysis?days=1..365` | Daily, hourly, weekday, session-length charts and recent sessions |
-| `GET` | `/api/report?days=7..365` | Overall daily report: 24-hour averages, focus/other-screen split, per-app daily time, category totals, reels, opens and weekday rhythm |
+| `GET` | `/api/usage/analysis?days=1..365` | Overall analysis across every app (same shape as the per-app endpoint, including a 14-day open/close timeline) |
+| `GET` | `/api/apps/{package}/analysis?days=1..365` | Daily, hourly, weekday, session-length charts, a 14-day open/close timeline and recent sessions |
+| `GET` | `/api/report?days=7..365` | Overall daily report: 24-hour focus/other averages, first-open and last-close times, sessions and apps per day, per-app daily time, category totals, reels, opens and weekday rhythm |
 | `GET` | `/api/day/{YYYY-MM-DD}` | One day's phone/focus split, apps, categories, hourly activity and recent sessions |
 | `GET` | `/api/focus/lock` | Current focus lock + allowlist (device-readable) |
 | `PUT` | `/api/focus/lock` | Start or stop the phone-side focus lock |
@@ -202,6 +243,8 @@ Notes:
 | `POST` | `/api/focus-sessions` | Log a focus session from the Focus timer |
 | `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
 | `POST` | `/api/ingest/usage` | Android daily aggregate |
+| `POST` | `/api/ingest/browser` | Browser extension daily aggregate (hostnames only) |
+| `GET` | `/api/browser?days=1..365` | Browser analysis: sites, categories, timeline, hourly/weekday charts |
 | `GET/PATCH` | `/api/profile` | Targets, tracking switches, focus allowlist (GET is device-readable) |
 
 ## Structure
@@ -216,23 +259,27 @@ Liveit/
 │       ├── focus_split.py   # focus-app vs other-screen classification
 │       ├── seed.py          # default intention only (no seeded data)
 │       ├── scoring.py       # focus score, heat levels, streaks
-│       └── routers/         # auth, activity, apps, analytics, day, goals, focus, ingest, profile, report
+│       └── routers/         # auth, activity, apps, browser, analytics, day, goals, focus, ingest, profile, report
 ├── frontend/
 │   └── src/
 │       ├── auth.tsx         # session context, /api/auth/me
 │       ├── legal.ts         # operator, contact and jurisdiction details
 │       ├── components/      # heatmap, sidebar, legal layout, cookie notice…
-│       ├── pages/           # Landing, Home, Day, Activity, AppDetail, Focus, Setup, Settings, Legal
-│       ├── styles.css       # the neutral matte design system
+│       ├── pages/           # Landing, Home, Day, Activity, Browser, AppDetail, Focus, Setup, Settings, Legal
+│       ├── styles.css       # the warm ink matte design system
 │       └── types.ts
 ├── android/
-│   ├── gradlew              # wrapper for SDK 35 / JDK 17 builds
 │   └── app/src/main/java/com/liveit/app/
-│       ├── MainActivity.kt  # app shell and four-tab navigation
-│       ├── ui/              # Today, Apps, Focus, Settings, shared components
-│       ├── data/            # prefs, UsageStatsManager, API client
-│       ├── service/         # tracker, accessibility, focus guard, overlay bubble
+│       ├── MainActivity.kt  # tab shell, permissions, sync controls
+│       ├── data/            # prefs + UsageStatsManager → JSON
+│       ├── ui/              # Today, Apps, Focus, Settings
+│       ├── service/         # tracker, accessibility counter, focus guard, overlay bubble
 │       └── worker/          # WorkManager sync
+├── extension/               # Chrome/Edge MV3 active-tab tracker
+│   ├── manifest.json
+│   ├── background.js
+│   ├── options.html / popup.html
+│   └── README.md
 ├── docker-compose.yml
 └── docs/screenshots/
 ```
@@ -245,9 +292,9 @@ The UI follows the Apple HIG references collected in the referenced
 [`ibelick/ui-skills`](https://github.com/ibelick/ui-skills) — baseline UI, motion performance
 and accessibility. The full token system and do/don't rules are in [`DESIGN.md`](DESIGN.md). The principles applied:
 
-- **Neutral monochrome.** Graphite `#1b1b1b`, surfaces `#222222` / `#2a2a2a`,
-  cool-gray text and an editorial serif for page titles. Green is reserved for the focus
-  heatmap (`#0a2313` → `#30d158`) and one small rule on the landing.
+- **Warm monochrome.** Ink `#171512`, surfaces `#1e1c18` / `#26231f`, bone text
+  `#e9e3d9` and an editorial serif for page titles. Green is reserved for the focus
+  heatmap (`#0a2313` → `#30d158`).
 - **An editorial type pairing.** Newsreader carries the display and brand voice, IBM Plex Sans
   handles the interface and data, and IBM Plex Mono is a small accent for eyebrows, timestamps,
   code and chart ticks. The mix keeps Liveit from reading like a generic dashboard template.
@@ -289,15 +336,15 @@ The run-time screenshots are in [`docs/screenshots`](docs/screenshots).
 - **Request ids** accepted from `X-Request-ID` or generated, echoed in responses and audit logs.
 - **In-memory rate limiting** (600 requests/minute by default) with `X-RateLimit-*` headers and a
   `429` JSON response. Health, readiness, docs and assets are excluded.
-- **Readiness** at `GET /api/ready` and `/ready`: checks the SQLite database and reports the API
-  version/uptime. `GET /api/health` remains the liveness endpoint for Docker.
+- **Readiness** at `GET /api/ready` and `/ready`: checks the configured PostgreSQL or SQLite
+  database and reports the API version/uptime. `GET /api/health` remains the liveness endpoint for Docker.
 - **Structured errors** with both `detail` (existing clients) and `error.code/message/request_id`.
 - **Audit log** at `AUDIT_LOG_PATH` (default `/data/audit.jsonl` in Docker): sign-in, sign-out,
   focus-lock changes and focus allowlist changes. Tokens and request bodies are never logged.
 - **Optional compression and trusted-host checks** via environment settings.
 
-The adapted core deliberately keeps Liveit's **Google OAuth + SQLite** architecture. It does not
-bring in the original project's JWT/MFA/Turso/Redis stack. The copied `backend/core` folder was only
+The adapted core deliberately keeps Liveit's **Google OAuth + PostgreSQL/SQLite** architecture. It
+does not bring in the original project's JWT/MFA/Turso/Redis stack. The copied `backend/core` folder was only
 compiled bytecode; it has been removed, and the source now lives at `backend/app/core` so the Docker
 `backend/app` mount includes it.
 
@@ -334,14 +381,13 @@ scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false
   every account sees the same workspace. Per-user isolation is the next data-layer step.
 - **No sample rows.** The workspace begins empty by design. Home and Activity show a setup prompt
   until real usage arrives; `/app/setup` explains the phone-side permissions.
-- The Android ingest endpoint is intentionally unauthenticated so the phone can sync locally.
-  Keep the API on your own network.
-- Android data is sent only to the backend URL you configure. SQLite lives in the `liveit_data`
-  Docker volume.
-- **Websites are browser-app time.** Liveit records Chrome (or another browser) as an app; it does
-  not read URLs. Per-site detail would need a browser extension you install explicitly.
-- Replacing data: the Android tracker replaces the current day's app list with the phone's real
-  UsageStats aggregate. Remove the Docker volume to start from empty again.
+- The Android and browser ingest endpoints are intentionally unauthenticated so the local
+  clients can sync. Keep the API on your own network.
+- Phone browser time is recorded as browser-app time; the optional extension records laptop
+  hostnames only. Neither reads full URLs or page content.
+- Android data and browser data are separate records. The Android tracker replaces the phone’s
+  daily app list; the extension replaces the laptop’s daily site list. Delete the PostgreSQL rows
+  or the SQLite volume to start from empty again.
 
 ## Legal before publishing
 
@@ -356,22 +402,23 @@ a public instance:
    and, where required, add consent controls.
 4. Have a qualified lawyer review the pages for your jurisdiction. Consumer rights and mandatory
    privacy law cannot be contracted away.
-5. Keep HTTPS enabled (`SESSION_COOKIE_SECURE=true`) and back up the SQLite volume if the instance
-   contains data you need to retain.
+5. Keep HTTPS enabled (`SESSION_COOKIE_SECURE=true`) and back up the configured PostgreSQL
+   database or the SQLite volume if the instance contains data you need to retain.
 6. If you publish the Android app on Google Play, use the public privacy and data-deletion URLs
    from this deployment in the store listing and Data safety form.
 
 ## Known limits
 
-- The Android module compiles in this environment with `./gradlew assembleDebug` (SDK 35, JDK 17).
-  A physical device is still needed to exercise usage access, accessibility blocking, the bubble
-  and background battery behaviour.
+- The Android module compiles with `./gradlew assembleDebug`; it still needs a real device or emulator
+  for the permission and focus-lock flows.
 - Reel counting is heuristic and varies by app version; accessibility events are the only public
   API available without reading screen content.
 - Focus blocking is accessibility-based, not a device-owner kiosk. Android Settings and the
   accessibility toggle stay reachable, so a determined person can always disable it. That is the
   intended escape hatch; there is no unbypassable lock.
-- SQLite and a single process are deliberate. Everything is sized for one person, not a team.
+- PostgreSQL (Neon) or SQLite and a single process are deliberate. Everything is sized for one
+  person, not a team.
+- The browser extension is loaded unpacked from `extension/`; publishing it to the Chrome Web Store would need a developer account and review. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is a workspace gate, not multi-tenant scoping yet.

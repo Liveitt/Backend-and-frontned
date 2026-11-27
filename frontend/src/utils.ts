@@ -61,3 +61,34 @@ export function greeting(): string {
   if (hour < 18) return "Good afternoon";
   return "Good evening";
 }
+
+export interface ClientPlatform {
+  isAndroid: boolean;
+  isMobile: boolean;
+  isDesktop: boolean;
+  isFirefox: boolean;
+  isChromium: boolean;
+  backendOrigin: string;
+}
+
+/** Where is the user visiting the dashboard from: phone or desktop, Firefox or Chrome. */
+export function clientPlatform(): ClientPlatform {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent || "";
+  const userAgentData = (navigator as unknown as { userAgentData?: { mobile?: boolean } })
+    ?.userAgentData;
+  const isAndroid = /Android/i.test(ua);
+  const isMobile =
+    userAgentData?.mobile ?? /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const isFirefox = /Firefox\/|FxiOS\//i.test(ua);
+  const isChromium = !isFirefox && /Chrome\/|Chromium\/|Edg\//i.test(ua);
+  const backendOrigin =
+    typeof window === "undefined" ? "" : window.location.origin;
+  return {
+    isAndroid,
+    isMobile,
+    isDesktop: !isMobile,
+    isFirefox,
+    isChromium,
+    backendOrigin,
+  };
+}

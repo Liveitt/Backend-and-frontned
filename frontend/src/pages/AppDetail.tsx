@@ -116,8 +116,8 @@ export function AppDetailPage() {
           <div>
             <h2 className="card-title">Full analysis</h2>
             <p className="card-sub">
-              Usage over time, open frequency, hourly use, weekday rhythm and
-              session length.
+              Usage over time, a 14-day open/close timeline, hourly use, weekday
+              rhythm and session length.
             </p>
           </div>
         </div>

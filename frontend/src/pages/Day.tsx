@@ -18,7 +18,11 @@ import {
   ChevronRight,
   Clock3,
   Film,
+  Layers,
   MousePointerClick,
+  Repeat2,
+  Sunrise,
+  Sunset,
   Target,
   Timer,
 } from "lucide-react";
@@ -29,12 +33,12 @@ import { AppIcon } from "../components/AppIcon";
 import { CategoryBreakdown } from "../components/CategoryBreakdown";
 import { CountUp } from "../components/CountUp";
 import { PageSkeleton, ErrorState } from "../components/States";
-import { SetupPrompt } from "./Setup";
+import { WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
 import type { ReportResponse } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
-const axisTick = { fill: "#8a8a8a", fontSize: 10.5 };
+const axisTick = { fill: "#938a7d", fontSize: 10.5 };
 
 function hourLabel(hour: number): string {
   return String(hour).padStart(2, "0");
@@ -51,7 +55,7 @@ function ReportTip({ active, payload, label, hourChart }: any) {
       <strong>{title}</strong>
       {payload.map((item: any) => (
         <span key={item.dataKey}>
-          <i style={{ background: item.color ?? item.fill ?? "#8a8a8a" }} />
+          <i style={{ background: item.color ?? item.fill ?? "#938a7d" }} />
           {item.name}:{" "}
           {item.dataKey === "reels"
             ? formatNumber(item.value)
@@ -137,6 +141,45 @@ export function DayPage() {
     Math.max(0, (summary.avg_screen_minutes / 1440) * 100),
   );
 
+  if (!data.has_data) {
+    return (
+      <motion.main className="page">
+        <PageHeader
+          eyebrow={`Report · last ${data.days} days`}
+          title="Your day"
+          subtitle="Out of 24 hours, here is what your phone took — average app time, reels, opens and the hours you use most."
+          actions={
+            <Segmented
+              options={[
+                { value: "7", label: "7D" },
+                { value: "30", label: "30D" },
+                { value: "90", label: "90D" },
+              ]}
+              value={days}
+              onChange={setDays}
+              layoutId="report-range"
+              label="Report range"
+            />
+          }
+        />
+
+        <div className="home-stack">
+          <WaitingHero
+            icon={<CalendarDays size={22} />}
+            eyebrow="WAITING FOR FIRST SYNC"
+            title="Your first day report is on its way"
+            body="This page stays quiet until the tracker syncs a day. Then it shows your average day at a glance — no setup beyond the tracker itself."
+            points={[
+              "Average split across 24 hours — focus, other screen, off screen",
+              "First-open and last-close rhythm, visits and apps per day",
+              "Per-app daily time, categories, reels and weekday rhythm",
+            ]}
+          />
+        </div>
+      </motion.main>
+    );
+  }
+
   return (
     <motion.main
       className="page"
@@ -160,10 +203,7 @@ export function DayPage() {
         }
       />
 
-      {!data.has_data ? (
-        <SetupPrompt />
-      ) : (
-        <div className="home-stack">
+      <div className="home-stack">
           <motion.section
             className="card report-hero"
             initial={{ opacity: 0, y: 12 }}
@@ -254,6 +294,26 @@ export function DayPage() {
                     <em> / {summary.period_days}</em>
                   </strong>
                 </div>
+                <div className="report-stat">
+                  <Sunrise size={14} />
+                  <span>First open</span>
+                  <strong>{summary.avg_first_open ?? "—"}</strong>
+                </div>
+                <div className="report-stat">
+                  <Sunset size={14} />
+                  <span>Last close</span>
+                  <strong>{summary.avg_last_close ?? "—"}</strong>
+                </div>
+                <div className="report-stat">
+                  <Repeat2 size={14} />
+                  <span>Recorded visits a day</span>
+                  <strong>{formatNumber(summary.avg_sessions)}</strong>
+                </div>
+                <div className="report-stat">
+                  <Layers size={14} />
+                  <span>Apps a day</span>
+                  <strong>{formatNumber(summary.avg_apps_per_day)}</strong>
+                </div>
               </div>
             </div>
 
@@ -261,14 +321,27 @@ export function DayPage() {
               <div className="report-hours-head">
                 <div>
                   <h2>Your 24 hours</h2>
-                  <p>Average screen minutes at each hour</p>
+                  <p>
+                    Average screen minutes at each hour, split by focus apps and
+                    other screen
+                  </p>
                 </div>
-                {summary.peak_hour !== null && (
-                  <span className="badge">
-                    Peak {hourLabel(summary.peak_hour)}:00 ·{" "}
-                    {formatMinutes(summary.peak_hour_minutes)}
-                  </span>
-                )}
+                <div className="report-hours-meta">
+                  <div className="analysis-legend">
+                    <span>
+                      <i style={{ background: "#efe8dc" }} /> Focus apps
+                    </span>
+                    <span>
+                      <i style={{ background: "#4f483f" }} /> Other screen
+                    </span>
+                  </div>
+                  {summary.peak_hour !== null && (
+                    <span className="badge">
+                      Peak {hourLabel(summary.peak_hour)}:00 ·{" "}
+                      {formatMinutes(summary.peak_hour_minutes)}
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="report-hours-chart">
                 <ResponsiveContainer width="100%" height="100%">
@@ -297,28 +370,28 @@ export function DayPage() {
                       cursor={{ fill: "rgba(255,245,232,0.04)" }}
                     />
                     <Bar
-                      dataKey="avg_minutes"
-                      name="Screen"
+                      dataKey="avg_focus"
+                      name="Focus apps"
+                      stackId="screen"
+                      fill="#efe8dc"
+                      isAnimationActive={!reduceMotion}
+                      animationDuration={600}
+                    />
+                    <Bar
+                      dataKey="avg_other"
+                      name="Other screen"
+                      stackId="screen"
+                      fill="#4f483f"
                       radius={[3, 3, 1, 1]}
                       isAnimationActive={!reduceMotion}
                       animationDuration={600}
-                    >
-                      {hours.map((hour) => (
-                        <Cell
-                          key={hour.hour}
-                          fill={
-                            hour.hour === summary.peak_hour
-                              ? "#ededed"
-                              : "#4f4f4f"
-                          }
-                        />
-                      ))}
-                    </Bar>
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
               <p className="report-hours-note">
-                Each bar is the average minutes on screen at that hour. Quiet
+                Each bar is the average minutes on screen at that hour. Focus
+                apps are the light part; other screen is the darker part. Quiet
                 hours mean the phone stayed down.
               </p>
             </div>
@@ -340,19 +413,25 @@ export function DayPage() {
                 <p className="card-sub">What stands out across this period</p>
               </div>
             </div>
-            <ul className="report-insight-list">
-              {insights.map((insight, index) => (
-                <li key={insight.label}>
-                  <span className="report-insight-index">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <div>
-                    <strong>{insight.label}</strong>
-                    <p>{insight.text}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {insights.length === 0 ? (
+              <p className="empty-note">
+                No patterns yet. Sync a day and this section fills itself.
+              </p>
+            ) : (
+              <ul className="report-insight-list">
+                {insights.map((insight, index) => (
+                  <li key={insight.label}>
+                    <span className="report-insight-index">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div>
+                      <strong>{insight.label}</strong>
+                      <p>{insight.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </motion.section>
 
           <motion.section
@@ -595,7 +674,7 @@ export function DayPage() {
                       yAxisId="screen"
                       dataKey="phone"
                       name="Phone"
-                      fill="#b0b0b0"
+                      fill="#b7ad9e"
                       radius={[3, 3, 1, 1]}
                       isAnimationActive={!reduceMotion}
                       animationDuration={600}
@@ -605,7 +684,7 @@ export function DayPage() {
                       type="monotone"
                       dataKey="reels"
                       name="Reels"
-                      stroke="#8a8a8a"
+                      stroke="#938a7d"
                       strokeWidth={1.4}
                       strokeDasharray="4 4"
                       dot={false}
@@ -668,7 +747,7 @@ export function DayPage() {
                         <Cell
                           key={day.day}
                           fill={
-                            day.day === heaviest?.day ? "#ededed" : "#4f4f4f"
+                            day.day === heaviest?.day ? "#efe8dc" : "#4f483f"
                           }
                         />
                       ))}
@@ -678,8 +757,7 @@ export function DayPage() {
               </div>
             </motion.section>
           </div>
-        </div>
-      )}
+      </div>
     </motion.main>
   );
 }

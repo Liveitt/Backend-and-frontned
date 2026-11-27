@@ -112,6 +112,40 @@ class AppSession(Base):
     minutes: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class BrowserUsage(Base):
+    """One domain's daily total from the browser extension."""
+
+    __tablename__ = "browser_usage"
+    __table_args__ = (
+        UniqueConstraint("day", "browser", "domain", name="uq_browser_day_domain"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    browser: Mapped[str] = mapped_column(String(40), default="Chrome")
+    domain: Mapped[str] = mapped_column(String(180), index=True)
+    label: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(60), default="Browsing")
+    minutes: Mapped[int] = mapped_column(Integer, default=0)
+    opens: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class BrowserSession(Base):
+    """One active-tab session from the browser extension."""
+
+    __tablename__ = "browser_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    browser: Mapped[str] = mapped_column(String(40), default="Chrome")
+    domain: Mapped[str] = mapped_column(String(180), index=True)
+    label: Mapped[str] = mapped_column(String(120))
+    start: Mapped[datetime] = mapped_column(DateTime, index=True)
+    end: Mapped[datetime] = mapped_column(DateTime)
+    minutes: Mapped[int] = mapped_column(Integer, default=0)
+
+
+
 class User(Base):
     __tablename__ = "users"
 

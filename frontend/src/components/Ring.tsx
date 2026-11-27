@@ -22,7 +22,7 @@ export function Ring({ value, max, size = 180, stroke = 10, children }: Props) {
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#333333"
+          stroke="#322d27"
           strokeWidth={stroke}
         />
         <motion.circle
@@ -30,7 +30,7 @@ export function Ring({ value, max, size = 180, stroke = 10, children }: Props) {
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#ededed"
+          stroke="#efe8dc"
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={circumference}

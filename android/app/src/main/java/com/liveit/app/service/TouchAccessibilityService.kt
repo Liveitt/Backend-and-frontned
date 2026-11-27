@@ -1,6 +1,7 @@
 package com.liveit.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
@@ -31,6 +32,7 @@ class TouchAccessibilityService : AccessibilityService() {
         handler.post(focusPoller)
     }
 
+    @SuppressLint("SwitchIntDef")
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val fromEvent = event.packageName?.toString()

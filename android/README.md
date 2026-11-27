@@ -26,18 +26,18 @@ The app uses:
 - An `AccessibilityService` for touch interactions, app switches, reel scrolls and focus-mode blocking.
 - `SYSTEM_ALERT_WINDOW` for the optional floating Liveit bubble.
 - A foreground service + WorkManager for sync.
-- OkHttp and `org.json`; no Retrofit or DI framework needed for one screen.
+- OkHttp and `org.json`; no Retrofit or DI framework needed for four screens.
 
 ## Backend URL
 
-The app opens with `http://10.0.2.2:8010`, which reaches the host machine from an Android emulator.
+The app opens with `http://10.0.2.2:8180`, which reaches the host machine from an Android emulator.
 
 For a physical phone on the same Wi-Fi:
 
 1. Run the backend with Docker (`docker compose up --build` from the repo root).
 2. Find the computer's LAN IP (`ip addr`, `ifconfig`, or System Settings).
-3. In Liveit, set **Backend URL** to `http://<LAN-IP>:8010` and tap Save.
-4. Allow port `8010` through the host firewall.
+3. In Liveit, set **Backend URL** to `http://<LAN-IP>:8180` and tap Save.
+4. Allow port `8180` through the host firewall.
 
 The manifest enables cleartext traffic for local HTTP. Do not ship that setting to production
 without HTTPS.
@@ -86,7 +86,7 @@ The Android bubble keeps its own device toggle in the app; it is not controlled 
 
 ## Focus mode
 
-The **Focus** tab starts a phone-side timer and stores its own allowlist. The accessibility
+The **Focus** tab runs a phone-side timer and stores its own allowlist. The accessibility
 service reads that local lock first; a running phone timer takes precedence over the web lock.
 
 The web **Focus** timer writes its end time to the backend. Pause, reset or finishing the block
@@ -95,7 +95,7 @@ clears it. When no phone timer is running, the accessibility service polls
 
 When a lock is active:
 
-- any app not in the active allowlist (the phone timer or **Settings → Focus mode**) is sent to the home screen;
+- any app not in the active allowlist is sent to the home screen;
 - the launcher, phone/dialer, keyboard, notifications, permission prompts and Settings stay
   available so the phone cannot be locked out;
 - the cached lock survives a temporary network drop until its end time;
@@ -123,7 +123,7 @@ every third-party app and leaves only essentials.
 ## Troubleshooting
 
 - **"Can't reach backend"** — check the URL from the phone browser at
-  `http://<LAN-IP>:8010/api/health`; make sure phone and computer share a network.
+  `http://<LAN-IP>:8180/api/health`; make sure phone and computer share a network.
 - **No app data** — grant Usage access, open a few apps, then tap Sync now.
 - **No touches or reels** — enable the accessibility service; some OEMs reset it after updates.
 - **Sync stops overnight** — exempt Liveit from battery optimisation.

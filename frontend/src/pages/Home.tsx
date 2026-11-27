@@ -8,30 +8,32 @@ import {
   Sector,
   Tooltip,
 } from "recharts";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Film, LayoutDashboard, Target, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { Heatmap } from "../components/Heatmap";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
+import { AnalysisBlock } from "../components/AnalysisBlock";
 import { DayDetail } from "../components/DayDetail";
-import { SetupPrompt } from "./Setup";
+import { AverageDay } from "../components/AverageDay";
+import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import type { ActivityResponse, AnalyticsResponse, Range } from "../types";
+import type { ActivityResponse, AnalyticsResponse, BrowserReport, Range } from "../types";
 import { formatMinutes, longDate } from "../utils";
 
 const SLICE = [
-  "#e8e8e8",
-  "#c8c8c8",
-  "#a0a0a0",
-  "#6f6f6f",
-  "#555555",
-  "#3d3d3d",
-  "#2c2c2c",
-  "#1f1f1f",
-  "#141414",
+  "#e9e3d9",
+  "#ccc2b3",
+  "#9a9184",
+  "#7a7266",
+  "#555046",
+  "#3d3730",
+  "#28241f",
+  "#1a1815",
+  "#13110f",
 ];
 
 const RANGE_OPTIONS = [
@@ -61,7 +63,7 @@ function PieTip({ active, payload }: any) {
     <div className="chart-tip">
       <strong>{item.name}</strong>
       <span>
-        <i style={{ background: item.payload?.fill ?? "#6f6f6f" }} />
+        <i style={{ background: item.payload?.fill ?? "#7a7266" }} />
         {formatMinutes(item.value)} / day · {Math.round((item.percent ?? 0) * 100)}%
       </span>
     </div>
@@ -108,6 +110,7 @@ export function HomePage() {
 
   const activity = useApi<ActivityResponse>(`/activity?range=${range}`);
   const analytics = useApi<AnalyticsResponse>(`/analytics?days=${days}`);
+  const browser = useApi<BrowserReport>("/browser?days=30");
 
   const loading =
     (activity.loading && !activity.data) || (analytics.loading && !analytics.data);
@@ -125,15 +128,74 @@ export function HomePage() {
       />
     );
   }
-  if (loading || !activity.data || !analytics.data) {
+  const phoneReady = !!activity.data && !!analytics.data;
+  const phoneHasData =
+    !!activity.data &&
+    !!analytics.data &&
+    (activity.data.stats.focus_minutes > 0 ||
+      activity.data.today.focus_minutes > 0 ||
+      analytics.data.apps.length > 0);
+
+  if (
+    loading ||
+    !activity.data ||
+    !analytics.data ||
+    (!phoneHasData && browser.loading && !browser.data)
+  ) {
     return <PageSkeleton />;
   }
 
   const { apps, summary } = analytics.data;
-  const hasData =
-    activity.data.stats.focus_minutes > 0 ||
-    activity.data.today.focus_minutes > 0 ||
-    apps.length > 0;
+
+  if (!phoneHasData) {
+    if (browser.data?.has_data) {
+      return (
+        <motion.main className="page">
+          <PageHeader
+            eyebrow={longDate(activity.data.today.date)}
+            title="Overview"
+            subtitle="Your laptop browsing — minutes and check-ins per site, hostnames only."
+          />
+
+          <div className="home-stack">
+            <AnalysisBlock data={browser.data} mode="sites" />
+          </div>
+        </motion.main>
+      );
+    }
+    return (
+      <motion.main className="page">
+        <PageHeader
+          eyebrow={longDate(activity.data.today.date)}
+          title="Overview"
+          subtitle="Where the day actually goes — focus, other screen, and the apps in between."
+          actions={
+            <Segmented
+              options={RANGE_OPTIONS}
+              value={range}
+              onChange={(value) => setRange(value as Range)}
+              layoutId="home-range"
+              label="Overview range"
+            />
+          }
+        />
+
+        <div className="home-stack">
+          <WaitingHero
+            icon={<LayoutDashboard size={22} />}
+            eyebrow="WAITING FOR FIRST SYNC"
+            title="Your overview is taking shape"
+            body="Nothing to chart yet — the heatmap, averages and app breakdown appear after the phone tracker syncs its first day. Laptop browsing lives on the Browser page."
+            points={[
+              "A focus heatmap of every day, green where focus ran deep",
+              "Focus average, busiest app and a 24-hour average day",
+              "Where the time went — per app, per category",
+            ]}
+          />
+        </div>
+      </motion.main>
+    );
+  }
 
   const totalApps = apps.reduce((sum, app) => sum + app.minutes, 0);
   const maxApp = Math.max(1, ...apps.map((app) => app.minutes));
@@ -198,10 +260,7 @@ export function HomePage() {
         }
       />
 
-      {!hasData ? (
-        <SetupPrompt />
-      ) : (
-        <div className="home-stack">
+      <div className="home-stack">
         <motion.section
           className="card"
           custom={0}
@@ -268,7 +327,8 @@ export function HomePage() {
           animate="show"
         >
           <div className="home-stat">
-            <span>Daily average</span>
+            <Target size={13} className="home-stat-icon" aria-hidden="true" />
+            <span>Focus average</span>
             <strong>
               <CountUp
                 value={summary.avg_focus_minutes / 60}
@@ -276,14 +336,16 @@ export function HomePage() {
                 suffix="h"
               />
             </strong>
-            <em>focus per day</em>
+            <em>per calendar day</em>
           </div>
           <div className="home-stat">
+            <Clock3 size={13} className="home-stat-icon" aria-hidden="true" />
             <span>Most used app</span>
             <strong>{topApp?.app_name ?? "—"}</strong>
             <em>{topApp ? `${formatMinutes(topApp.minutes)} per day` : "no data"}</em>
           </div>
           <div className="home-stat">
+            <Timer size={13} className="home-stat-icon" aria-hidden="true" />
             <span>Focus {focusLabel}</span>
             <strong>
               <CountUp value={activity.data.stats.focus_minutes / 60} suffix="h" />
@@ -291,6 +353,7 @@ export function HomePage() {
             <em>deep work</em>
           </div>
           <div className="home-stat">
+            <Film size={13} className="home-stat-icon" aria-hidden="true" />
             <span>Reels scrolled</span>
             <strong>
               <CountUp value={summary.total_reels} />
@@ -354,7 +417,7 @@ export function HomePage() {
                     innerRadius={86}
                     outerRadius={118}
                     paddingAngle={2}
-                    stroke="#1b1b1b"
+                    stroke="#171512"
                     strokeWidth={2}
                     isAnimationActive={!reduceMotion}
                     animationDuration={700}
@@ -446,11 +509,16 @@ export function HomePage() {
               </button>
             </div>
           )}
+          <p className="chart-period-note">
+            Averaged over every calendar day in the selected period, including
+            days with no sync. The average-day panel below uses days with phone
+            use.
+          </p>
         </motion.section>
 
+        <AverageDay />
 
       </div>
-      )}
 
       {selectedDay && <DayDetail date={selectedDay} onClose={closeDay} />}
     </motion.main>

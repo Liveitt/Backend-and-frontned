@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Activity as ActivityIcon,
   ChevronRight,
   Clock3,
   Film,
@@ -14,7 +15,7 @@ import { AppIcon } from "../components/AppIcon";
 import { CategoryBreakdown } from "../components/CategoryBreakdown";
 import { CountUp } from "../components/CountUp";
 import { AnalysisBlock } from "../components/AnalysisBlock";
-import { SetupPrompt } from "./Setup";
+import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import type {
@@ -53,6 +54,32 @@ export function ActivityPage() {
   const hasData =
     overview.data.totals.minutes > 0 || overview.data.today.length > 0;
 
+  if (!hasData) {
+    return (
+      <motion.main className="page">
+        <PageHeader
+          eyebrow={todayLabel}
+          title="Activity"
+          subtitle="Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
+        />
+
+        <div className="home-stack">
+          <WaitingHero
+            icon={<ActivityIcon size={22} />}
+            eyebrow="WAITING FOR FIRST SYNC"
+            title="Your activity feed is ready"
+            body="Today's screen time, opens, touches and reels land here after the first tracker sync — then the overall analysis builds on top."
+            points={[
+              "Today's phone and focus time, top apps and usage table",
+              "Overall analysis with timelines and chart-backed notes",
+              "Per-app screens with hourly, weekday and session detail",
+            ]}
+          />
+        </div>
+      </motion.main>
+    );
+  }
+
   const openApp = (pkg: string) => {
     navigate(`/app/activity/${encodeURIComponent(pkg)}`);
   };
@@ -67,10 +94,7 @@ export function ActivityPage() {
         subtitle="Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
       />
 
-      {!hasData ? (
-        <SetupPrompt />
-      ) : (
-        <div className="home-stack">
+      <div className="home-stack">
           <div className="activity-top">
             <motion.section className="card popular-card">
               <div className="card-head">
@@ -313,7 +337,6 @@ export function ActivityPage() {
             )}
           </motion.section>
         </div>
-      )}
     </motion.main>
   );
 }
