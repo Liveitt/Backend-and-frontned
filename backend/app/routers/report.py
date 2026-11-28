@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..patterns import build_patterns
 
 router = APIRouter(prefix="/api", tags=["report"])
 
@@ -270,6 +271,24 @@ def daily_report(
         for offset in range(days)
     ]
 
+    patterns = build_patterns(
+        start=start,
+        today=today,
+        days=days,
+        daily_minutes={stat.day: _phone_minutes(stat) for stat in stats},
+        daily_focus={stat.day: stat.focus_minutes for stat in stats},
+        hourly_minutes={(row.day, row.hour): row.screen_minutes for row in hourly},
+        sessions=[
+            (session.day, session.start, session.end, session.minutes)
+            for session in sessions
+        ],
+        budget_minutes=profile.screen_budget if profile else 240,
+        focus_goal_minutes=profile.daily_focus_goal if profile else 150,
+        late_start=profile.late_night_start if profile else 22,
+        late_end=profile.late_night_end if profile else 6,
+        week_start=profile.week_start if profile else 0,
+    )
+
     session_minutes = [session.minutes for session in sessions]
     max_reels = max(stats, key=lambda stat: stat.reels, default=None) if total_reels > 0 else None
     max_phone = max(stats, key=lambda stat: _phone_minutes(stat), default=None) if total_phone > 0 else None
@@ -414,6 +433,7 @@ def daily_report(
         "has_data": tracked_days > 0,
         "tracked_days": tracked_days,
         "summary": summary,
+        "patterns": patterns,
         "apps": apps,
         "categories": categories,
         "daily": daily,

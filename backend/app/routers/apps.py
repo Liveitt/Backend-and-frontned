@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, Profile
+from ..patterns import build_patterns
 
 router = APIRouter(prefix="/api", tags=["apps"])
 
@@ -175,6 +176,7 @@ def _build_analysis(
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
+    profile = db.get(Profile, 1)
 
     usage_stmt = select(AppUsage).where(
         AppUsage.day >= start, AppUsage.day <= today
@@ -397,6 +399,29 @@ def _build_analysis(
         )
         cursor -= timedelta(days=1)
 
+    patterns = build_patterns(
+        start=start,
+        today=today,
+        days=days,
+        daily_minutes={
+            day: bucket["minutes"] for day, bucket in daily_by_day.items()
+        },
+        daily_focus={},
+        sessions=[
+            (session.day, session.start, session.end, session.minutes)
+            for session in sessions
+        ],
+        budget_minutes=(
+            profile.screen_budget if profile and package is None else 0
+        ),
+        focus_goal_minutes=(
+            profile.daily_focus_goal if profile and package is None else 0
+        ),
+        late_start=profile.late_night_start if profile else 22,
+        late_end=profile.late_night_end if profile else 6,
+        week_start=profile.week_start if profile else 0,
+    )
+
     return {
         "package": package or "all",
         "app_name": "All apps" if package is None else (
@@ -454,6 +479,7 @@ def _build_analysis(
         "hourly": hourly,
         "weekdays": weekdays,
         "durations": durations,
+        "patterns": patterns,
         "sessions": [
             {
                 "start": session.start.isoformat(),

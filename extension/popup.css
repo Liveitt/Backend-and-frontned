@@ -74,6 +74,11 @@ body {
   color: var(--faint);
 }
 
+.state.focus {
+  color: #8ee0a5;
+  border-color: rgba(48, 209, 88, 0.25);
+}
+
 .big {
   display: flex;
   align-items: baseline;

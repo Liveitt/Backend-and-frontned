@@ -8,14 +8,10 @@ from sqlalchemy.orm import Session
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..patterns import build_patterns, late_hours
 from ..scoring import current_streak, longest_streak
 
 router = APIRouter(prefix="/api", tags=["insights"])
-
-# Late-night is anchored to clock time, not a calendar night: minutes used
-# between 22:00 and 05:59 are what disturb sleep regardless of the date.
-LATE_HOURS = (22, 23, 0, 1, 2, 3, 4, 5)
-LATE_LABEL = "10pm–6am"
 
 
 def _phone_minutes(stat: DailyStat) -> int:
@@ -45,8 +41,8 @@ def _duration(minutes: int) -> str:
     return f"{hours}h {rest}m" if rest else f"{hours}h"
 
 
-def _late_session_minutes(session: AppSession) -> int:
-    """Minutes of one session that fall between 22:00 and 05:59."""
+def _late_session_minutes(session: AppSession, late_set: set[int]) -> int:
+    """Minutes of one session that fall inside the configured late window."""
     total = 0
     cursor = session.start
     while cursor < session.end:
@@ -55,7 +51,7 @@ def _late_session_minutes(session: AppSession) -> int:
             + timedelta(hours=1)
         )
         slice_end = min(session.end, boundary)
-        if cursor.hour in LATE_HOURS:
+        if cursor.hour in late_set:
             total += int((slice_end - cursor).total_seconds() // 60)
         cursor = slice_end
     return total
@@ -105,10 +101,12 @@ def _app_buckets(usage: list[AppUsage]) -> dict[str, dict]:
     return buckets
 
 
-def _late_apps(sessions: list[AppSession]) -> list[dict]:
+def _late_apps(
+    sessions: list[AppSession], late_set: set[int]
+) -> list[dict]:
     buckets: dict[str, dict] = {}
     for session in sessions:
-        minutes = _late_session_minutes(session)
+        minutes = _late_session_minutes(session, late_set)
         if minutes <= 0:
             continue
         bucket = buckets.setdefault(
@@ -197,6 +195,11 @@ def insights(
     )
     allowed = focus_package_set(profile)
     budget = profile.screen_budget if profile else 240
+    late_start = profile.late_night_start if profile else 22
+    late_end = profile.late_night_end if profile else 6
+    late_order = late_hours(late_start, late_end)
+    late_set = set(late_order)
+    late_label = f"{late_start:02d}:00–{late_end:02d}:00"
 
     stats_by_day = {row.day: row for row in stats}
     previous_stats_by_day = {row.day: row for row in previous_stats}
@@ -209,10 +212,10 @@ def insights(
         <= budget
     }
 
-    # Hourly buckets are reported in local clock hours. Keep the 22,23,0..5
-    # order so a chart reads like a night rather than a split day.
-    hour_minutes = {hour: 0 for hour in LATE_HOURS}
-    previous_hour_minutes = {hour: 0 for hour in LATE_HOURS}
+    # Hourly buckets are reported in local clock hours. Keep the configured
+    # window order so a chart reads like a night rather than a split day.
+    hour_minutes = {hour: 0 for hour in late_order}
+    previous_hour_minutes = {hour: 0 for hour in late_order}
     late_night_days: set[date] = set()
     previous_late_night_days: set[date] = set()
     for row in hourly:
@@ -333,7 +336,7 @@ def insights(
                 "late_night": sum(
                     row.screen_minutes
                     for row in hourly
-                    if row.day == day and row.hour in LATE_HOURS
+                    if row.day == day and row.hour in late_set
                 ),
             }
         )
@@ -411,8 +414,9 @@ def insights(
                 "kind": "warning",
                 "title": "Late-night screen time",
                 "detail": (
-                    f"You used your phone after 10pm on {len(late_night_days)} "
-                    f"of {days} nights — {round(late_total / 60, 1)}h in total."
+                    f"You used your phone between {late_label} on "
+                    f"{len(late_night_days)} of {days} nights — "
+                    f"{round(late_total / 60, 1)}h in total."
                 ),
             }
         )
@@ -470,6 +474,24 @@ def insights(
             }
         )
 
+    patterns = build_patterns(
+        start=start,
+        today=today,
+        days=days,
+        daily_minutes={stat.day: _phone_minutes(stat) for stat in stats},
+        daily_focus={stat.day: stat.focus_minutes for stat in stats},
+        hourly_minutes={(row.day, row.hour): row.screen_minutes for row in hourly},
+        sessions=[
+            (session.day, session.start, session.end, session.minutes)
+            for session in sessions
+        ],
+        budget_minutes=budget,
+        focus_goal_minutes=profile.daily_focus_goal if profile else 150,
+        late_start=profile.late_night_start if profile else 22,
+        late_end=profile.late_night_end if profile else 6,
+        week_start=profile.week_start if profile else 0,
+    )
+
     return {
         "days": days,
         "start": start.isoformat(),
@@ -526,17 +548,18 @@ def insights(
         "daily": daily,
         "apps": apps,
         "categories": categories,
+        "patterns": patterns,
         "late_night": {
-            "label": LATE_LABEL,
+            "label": late_label,
             "hours": [
                 {
                     "hour": hour,
                     "minutes": hour_minutes[hour],
                     "previous_minutes": previous_hour_minutes[hour],
                 }
-                for hour in LATE_HOURS
+                for hour in late_order
             ],
-            "apps": _late_apps(sessions),
+            "apps": _late_apps(sessions, late_set),
         },
         "habits": {
             "screen_budget": budget,

@@ -36,6 +36,17 @@ The extension starts tracking immediately. The badge shows today's browser
 time; the popup shows minutes and visits per site. It syncs every five
 minutes and whenever **Sync now** is pressed.
 
+## Focus mode
+
+While a focus block is running in the Liveit dashboard, the extension checks
+the public focus-lock endpoint. Any top-level site that is not explicitly
+exempted is replaced by a full-page focus screen, and is released back to the
+site when the block ends. The Liveit dashboard itself is always allowed.
+
+Manage exemptions from **Settings → Focus mode → Allowed websites** in the
+dashboard. A domain also covers its subdomains (`github.com` covers
+`gist.github.com`). Nothing needs to be configured inside the extension.
+
 ## Permissions
 
 | Permission | Why |
@@ -44,6 +55,7 @@ minutes and whenever **Sync now** is pressed.
 | `storage` | Keep today's totals in the browser until they are synced. |
 | `alarms` | Wake the service worker once a minute and sync every five. |
 | `idle` | Stop counting when the computer is idle or locked. |
+| `webNavigation` | Enforce focus mode before a blocked site starts loading. |
 | Host access | Post to the Liveit backend. `localhost:8180`, `127.0.0.1:8180` and `*.fastapicloud.dev` are declared; any other backend asks for permission when saved. |
 
 ## What is stored
@@ -77,7 +89,8 @@ with operating-system permissions; this extension is the browser half only.
 ## Files
 
 - `manifest.json` — MV3 manifest and permissions.
-- `background.js` — active-tab timer, daily aggregate, sync, badge.
+- `background.js` — active-tab timer, daily aggregate, sync, badge, focus enforcement.
+- `blocked.html` / `blocked.css` / `blocked.js` — full-page focus screen.
 - `options.html` / `options.js` — backend presets, pause, test, sync.
 - `popup.html` / `popup.js` — today's total and visits, active site, top sites.
 - `icons/` — extension icons.

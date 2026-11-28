@@ -1,4 +1,4 @@
-.PHONY: up down logs clean build-ui run deploy
+.PHONY: up down logs clean build-ui run deploy check-storage
 
 # Docker single-service image (backend serves the built UI on API_PORT).
 up:
@@ -29,3 +29,6 @@ run: build-ui
 deploy: build-ui
 	rsync -a --delete frontend/dist/ backend/dist/
 	backend/.venv/bin/fastapi deploy .
+
+check-storage:
+	cd backend && .venv/bin/python -m unittest tests.test_storage_isolation -v

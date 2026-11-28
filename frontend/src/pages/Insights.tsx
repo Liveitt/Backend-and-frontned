@@ -30,6 +30,7 @@ import {
 } from "recharts";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
+import { PatternPanel } from "../components/PatternPanel";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { Ring } from "../components/Ring";
@@ -417,6 +418,21 @@ export function InsightsPage() {
                 </li>
               ))}
             </ul>
+          </motion.section>
+        )}
+
+        {data.patterns && (
+          <motion.section
+            className="card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+          >
+            <PatternPanel
+              patterns={data.patterns}
+              title="The shape of the period"
+              subtitle="Weekday and hour rhythm behind the headline numbers"
+            />
           </motion.section>
         )}
 

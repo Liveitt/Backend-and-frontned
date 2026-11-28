@@ -85,6 +85,9 @@ class Profile(Base):
     handle: Mapped[str] = mapped_column(String(80), default="you")
     daily_focus_goal: Mapped[int] = mapped_column(Integer, default=150)
     screen_budget: Mapped[int] = mapped_column(Integer, default=240)
+    late_night_start: Mapped[int] = mapped_column(Integer, default=22)
+    late_night_end: Mapped[int] = mapped_column(Integer, default=6)
+    week_start: Mapped[int] = mapped_column(Integer, default=0)
     track_apps: Mapped[bool] = mapped_column(Boolean, default=True)
     track_opens: Mapped[bool] = mapped_column(Boolean, default=True)
     track_touches: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -92,6 +95,7 @@ class Profile(Base):
     overlay_bubble: Mapped[bool] = mapped_column(Boolean, default=False)
     sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=15)
     focus_allowed_packages: Mapped[str] = mapped_column(Text, default="[]")
+    focus_allowed_domains: Mapped[str] = mapped_column(Text, default="[]")
     focus_lock_until: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True, default=None
     )

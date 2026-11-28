@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   Coffee,
   Flame,
   Pause,
@@ -12,13 +21,15 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
+import { Segmented } from "../components/Segmented";
+import { CountUp } from "../components/CountUp";
 import { Ring } from "../components/Ring";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
-import type { ActivityResponse, FocusLockResponse } from "../types";
-import { formatMinutes } from "../utils";
+import type { ActivityResponse, FocusLockResponse, FocusStats } from "../types";
+import { formatMinutes, formatNumber } from "../utils";
 
 const TECHNIQUES = [
   {
@@ -62,6 +73,8 @@ export function FocusPage() {
     "/activity?range=week",
   );
   const lock = useApi<FocusLockResponse>("/focus/lock");
+  const [historyDays, setHistoryDays] = useState("30");
+  const history = useApi<FocusStats>(`/focus/stats?days=${historyDays}`);
   const toast = useToast();
 
   const [techniqueId, setTechniqueId] = useState("pomodoro");
@@ -194,6 +207,16 @@ export function FocusPage() {
 
   const totalSeconds =
     (phase === "focus" ? technique.focus : technique.break) * 60;
+  const focusHistory = history.data;
+  const peakFocusHour = focusHistory?.hours.reduce(
+    (best, item) => (item.minutes > best.minutes ? item : best),
+    { hour: 0, minutes: 0 },
+  );
+  const peakFocusWeekday = focusHistory?.weekdays.reduce(
+    (best, item) => (item.minutes > best.minutes ? item : best),
+    { day: "—", minutes: 0 },
+  );
+  const allowedDomainCount = lock.data?.allowed_domains?.length ?? 0;
 
   return (
     <motion.main
@@ -270,16 +293,18 @@ export function FocusPage() {
               </strong>
               <span>
                 {lock.data?.active
-                  ? lock.data.allowed.length === 0
-                    ? "No apps allowed — only phone essentials can open right now."
-                    : "Apps you haven't allowed in Settings are blocked on your phone."
-                  : "Starting the timer blocks every app you haven't allowed in Settings."}
+                  ? lock.data.allowed.length === 0 &&
+                    allowedDomainCount === 0
+                    ? "No apps or sites exempt — only phone essentials and this dashboard can open right now."
+                    : "Apps and sites you haven't exempted in Settings are blocked while focus runs."
+                  : "Starting the timer blocks every app you haven't allowed and every site you haven't exempted."}
               </span>
             </div>
             <Link to="/app/settings" className="focus-lock-link">
-              {lock.data && lock.data.allowed.length > 0
-                ? `${lock.data.allowed.length} allowed`
-                : "Choose apps"}
+              {lock.data &&
+              (lock.data.allowed.length > 0 || allowedDomainCount > 0)
+                ? `${lock.data.allowed.length} apps · ${allowedDomainCount} sites`
+                : "Choose exemptions"}
             </Link>
             {lock.data?.active && !running && (
               <button
@@ -331,7 +356,190 @@ export function FocusPage() {
           ))}
         </div>
       </motion.section>
+
+      <motion.section
+        className="card focus-history-card"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="card-head">
+          <div>
+            <h2 className="card-title">Focus history</h2>
+            <p className="card-sub">
+              Completed timer blocks, methods and the hours you protect
+            </p>
+          </div>
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={historyDays}
+            onChange={setHistoryDays}
+            layoutId="focus-history-range"
+            label="Focus history range"
+          />
+        </div>
+
+        {!focusHistory ? (
+          <p className="empty-note">
+            {history.error ? `Could not load focus history: ${history.error}` : "Loading focus history…"}
+          </p>
+        ) : !focusHistory.has_data ? (
+          <p className="empty-note">
+            No focus blocks yet. Start a timer and completed blocks appear here.
+          </p>
+        ) : (
+          <>
+            <div className="focus-history-stats">
+              <div>
+                <span>Focus time</span>
+                <strong>{formatMinutes(focusHistory.summary.total_minutes)}</strong>
+                <em>{focusHistory.days} days</em>
+              </div>
+              <div>
+                <span>Blocks</span>
+                <strong>
+                  <CountUp value={focusHistory.summary.sessions} />
+                </strong>
+                <em>
+                  {formatMinutes(focusHistory.summary.avg_session_minutes)} avg
+                </em>
+              </div>
+              <div>
+                <span>Longest block</span>
+                <strong>
+                  {formatMinutes(focusHistory.summary.longest_session_minutes)}
+                </strong>
+                <em>{bestFocusDay(focusHistory.summary.best_day)}</em>
+              </div>
+              <div>
+                <span>Goal days</span>
+                <strong>
+                  {focusHistory.summary.goal_days}/{focusHistory.days}
+                </strong>
+                <em>{focusHistory.summary.goal_completion_pct}% of days</em>
+              </div>
+              <div>
+                <span>Focus streak</span>
+                <strong>{focusHistory.summary.current_streak}d</strong>
+                <em>best {focusHistory.summary.longest_streak} days</em>
+              </div>
+            </div>
+
+            <div className="focus-history-grid">
+              <div className="focus-history-chart">
+                <div className="focus-history-chart-head">
+                  <h3>Daily focus blocks</h3>
+                  <span>{formatNumber(focusHistory.summary.sessions)} blocks</span>
+                </div>
+                <ResponsiveContainer width="100%" height={190}>
+                  <BarChart
+                    data={focusHistory.daily}
+                    margin={{ top: 6, right: 4, left: -18, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="2 7"
+                      vertical={false}
+                      stroke="rgba(255,245,232,0.05)"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fill: "#938a7d", fontSize: 10 }}
+                      tickLine={false}
+                      axisLine={false}
+                      minTickGap={22}
+                    />
+                    <YAxis
+                      tick={{ fill: "#938a7d", fontSize: 10 }}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(value) => `${Math.round(Number(value))}m`}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: "#26231f",
+                        border: "1px solid #3d3730",
+                        borderRadius: 10,
+                        fontSize: 11,
+                      }}
+                      formatter={(value) => [formatMinutes(Number(value)), "focus"]}
+                    />
+                    <Bar
+                      dataKey="minutes"
+                      fill="#e9e3d9"
+                      radius={[3, 3, 0, 0]}
+                      maxBarSize={20}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="focus-history-side">
+                <div>
+                  <h3>Methods</h3>
+                  <ul className="focus-method-list">
+                    {focusHistory.techniques.map((item) => (
+                      <li key={item.label}>
+                        <span>{item.label}</span>
+                        <strong>{formatMinutes(item.minutes)}</strong>
+                        <em>{item.sessions} blocks</em>
+                        <i style={{ width: `${item.share_pct}%` }} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="focus-history-when">
+                  <h3>When focus held</h3>
+                  <p>
+                    Peak hour{" "}
+                    <strong>
+                      {peakFocusHour && peakFocusHour.minutes > 0
+                        ? `${String(peakFocusHour.hour).padStart(2, "0")}:00`
+                        : "—"}
+                    </strong>
+                    , strongest weekday{" "}
+                    <strong>
+                      {peakFocusWeekday && peakFocusWeekday.minutes > 0
+                        ? peakFocusWeekday.day
+                        : "—"}
+                    </strong>
+                    .
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="focus-recent">
+              <h3>Recent blocks</h3>
+              <div className="focus-recent-list">
+                {focusHistory.recent.slice(0, 6).map((session) => (
+                  <div key={`${session.started_at}-${session.label}`}>
+                    <span>{session.label}</span>
+                    <strong>{formatMinutes(session.minutes)}</strong>
+                    <em>
+                      {new Date(session.started_at).toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </em>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+      </motion.section>
       </div>
     </motion.main>
   );
+}
+
+function bestFocusDay(day: FocusStats["summary"]["best_day"]): string {
+  return day ? `${day.label} · ${formatMinutes(day.minutes)}` : "no blocks yet";
 }

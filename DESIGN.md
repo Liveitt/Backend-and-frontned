@@ -125,6 +125,12 @@ rounded:
   Overview, Insights, Activity and Browser screens with fixed sample data, uses
   the same matte cards, heatmap, rings and charts as the signed-in app, and
   points back to Google sign-in without creating an account.
+- **Focus** — timer plus a history panel: total focus time, completed blocks,
+  average and longest block, goal days, current/best streak, daily bars, method
+  breakdown, peak hour/weekday and recent completed blocks.
+- **Settings** — account, focus allowlist, tracking switches, editable focus
+  goal and screen budget, configurable late-night window and week start, device
+  sync interval and overlay bubble, full JSON export, and legal links.
 - **Legal pages** — public privacy, terms, cookie, data-deletion, accessibility and
   contact pages outside the app shell, with the brand, a back link and the same
   legal footer. They use the editorial serif title and plain prose sections; no
@@ -150,6 +156,11 @@ rounded:
   current-vs-previous chart, app and category movers, late-night hour and app
   detail, and habit signals for streaks, budget days and first/last open. The
   7D/14D/30D control changes both the current and previous windows.
+- **Pattern grid** — a shared weekday × hour block used by Home, Insights,
+  Average usage, Activity, app analysis and Browser site analysis. Neutral bone
+  cells encode average minutes, with weekday/weekend averages, consistency,
+  peak/quiet hours, active streak, visit gaps, late-window totals and budget or
+  goal days beside it.
 - **Day report** — a flat modal opened from a heatmap cell: phone/focus/other
   screen split, focus app minutes, reels, opens, an hourly bar chart, the day's
   app rows with focus tags, category totals, and recent sessions.

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowLeft, Download, Globe2, Puzzle } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
@@ -7,7 +7,7 @@ import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import { clientPlatform } from "../utils";
+import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
 import type { BrowserReport } from "../types";
 
 function BrowserSetup() {
@@ -115,6 +115,7 @@ function BrowserSetup() {
 export function BrowserPage() {
   const [days, setDays] = useState("30");
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
+  const navigate = useNavigate();
 
   if (report.error && !report.data) {
     return <ErrorState message={report.error} onRetry={report.reload} />;
@@ -149,20 +150,106 @@ export function BrowserPage() {
       {!data.has_data && <BrowserSetup />}
 
       {data.has_data && (
-        <section className="card">
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Browser analysis</h2>
-              <p className="card-sub">
-                Active-tab time, opens, visits and the sites behind them.
-              </p>
+        <>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Browser analysis</h2>
+                <p className="card-sub">
+                  Active-tab time, opens, visits and the sites behind them.
+                </p>
+              </div>
+              <span className="badge">
+                {data.summary.apps} {data.summary.apps === 1 ? "site" : "sites"}
+              </span>
             </div>
-            <span className="badge">
-              {data.summary.apps} {data.summary.apps === 1 ? "site" : "sites"}
-            </span>
-          </div>
-          <AnalysisBlock data={data} mode="sites" />
-        </section>
+            <AnalysisBlock data={data} mode="sites" />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Every site, in context</h2>
+                <p className="card-sub">
+                  Last used, period change, visit rhythm and streak · tap a row
+                  for the deep site analysis
+                </p>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="usage-table">
+                <thead>
+                  <tr>
+                    <th>Site</th>
+                    <th>Time</th>
+                    <th>Change</th>
+                    <th>Visits</th>
+                    <th>Avg day</th>
+                    <th>Active days</th>
+                    <th>Last used</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.domains.map((site) => {
+                    const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                    return (
+                      <tr
+                        key={site.domain}
+                        className="clickable"
+                        onClick={() => navigate(to)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="app-cell"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(to);
+                            }}
+                          >
+                            <span>
+                              <strong>{site.label}</strong>
+                              <em>{site.category}</em>
+                            </span>
+                          </button>
+                        </td>
+                        <td data-label="Time">
+                          {formatMinutes(site.minutes)}
+                        </td>
+                        <td data-label="Change">
+                          {site.change_pct === null ? (
+                            <span className="insight-delta new">new</span>
+                          ) : (
+                            <span
+                              className={`insight-delta ${
+                                site.change_pct > 0 ? "bad" : "good"
+                              }`}
+                            >
+                              {site.change_pct > 0 ? "+" : ""}
+                              {site.change_pct}%
+                            </span>
+                          )}
+                        </td>
+                        <td data-label="Visits">
+                          {formatNumber(site.opens)}
+                        </td>
+                        <td data-label="Avg day">
+                          {formatMinutes(site.avg_minutes)}
+                        </td>
+                        <td data-label="Active days">
+                          {site.active_days}
+                        </td>
+                        <td data-label="Last used">
+                          {site.last_used ? shortDate(site.last_used) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
       )}
     </motion.main>
   );

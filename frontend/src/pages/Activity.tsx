@@ -353,6 +353,7 @@ export function ActivityPage() {
                     <th>Check-ins</th>
                     <th>Days</th>
                     <th>Avg day</th>
+                    <th>Last used</th>
                     <th aria-label="Open" />
                   </tr>
                 </thead>
@@ -389,6 +390,14 @@ export function ActivityPage() {
                         <td data-label="Days">{site.active_days}</td>
                         <td data-label="Avg day">
                           {formatMinutes(site.avg_minutes)}
+                        </td>
+                        <td data-label="Last used">
+                          {site.last_used
+                            ? new Date(`${site.last_used}T12:00:00`).toLocaleDateString(
+                                "en-US",
+                                { month: "short", day: "numeric" },
+                              )
+                            : "—"}
                         </td>
                         <td>
                           <button

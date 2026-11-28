@@ -14,6 +14,9 @@ const CURRENT_KEY = "liveit:current";
 const DAY_PREFIX = "liveit:day:";
 const TICK_ALARM = "liveit:tick";
 const SYNC_ALARM = "liveit:sync";
+const FOCUS_ALARM = "liveit:focus";
+const FOCUS_KEY = "liveit:focus";
+const FOCUS_CACHE_MS = 5_000;
 const DEFAULT_BACKEND = "https://liveit.fastapicloud.dev";
 const LOCAL_BACKEND = "http://localhost:8180";
 const SKIP_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
@@ -186,6 +189,122 @@ async function setSettings(partial) {
   return next;
 }
 
+function normalizeDomain(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .split("/")[0]
+    .split("?")[0]
+    .split("#")[0]
+    .split(":")[0]
+    .replace(/^www\./, "")
+    .replace(/\.$/, "");
+}
+
+function domainMatches(host, allowed) {
+  const clean = normalizeDomain(allowed);
+  if (!clean || !host) return false;
+  return host === clean || host.endsWith(`.${clean}`);
+}
+
+async function refreshFocusLock() {
+  const settings = await getSettings();
+  const stored = await ext.storage.local.get(FOCUS_KEY);
+  const previous = stored[FOCUS_KEY] || null;
+  let next = {
+    active: false,
+    label: "Focus",
+    endsAtEpochMs: null,
+    allowedDomains: [],
+    backendUrl: settings.backendUrl,
+    fetchedAt: Date.now(),
+  };
+  try {
+    const response = await fetch(`${settings.backendUrl}/api/focus/lock`, {
+      cache: "no-store",
+      credentials: "omit",
+    });
+    if (response.ok) {
+      const payload = await response.json();
+      next = {
+        active: Boolean(payload.active),
+        label: payload.label || "Focus",
+        endsAtEpochMs: payload.ends_at_epoch_ms || null,
+        allowedDomains: Array.isArray(payload.allowed_domains)
+          ? payload.allowed_domains
+          : [],
+        backendUrl: settings.backendUrl,
+        fetchedAt: Date.now(),
+      };
+    } else if (previous) {
+      next = { ...previous, fetchedAt: Date.now() };
+    }
+  } catch {
+    if (previous) next = { ...previous, fetchedAt: Date.now() };
+  }
+  await ext.storage.local.set({ [FOCUS_KEY]: next });
+  return next;
+}
+
+async function getFocusLock(force = false) {
+  const stored = await ext.storage.local.get(FOCUS_KEY);
+  const value = stored[FOCUS_KEY];
+  if (!force && value && Date.now() - (value.fetchedAt || 0) < FOCUS_CACHE_MS) {
+    return value;
+  }
+  return refreshFocusLock();
+}
+
+function focusAllows(host, focus, settings) {
+  if (!focus?.active) return true;
+  const backendHost = hostOf(settings.backendUrl);
+  if (backendHost && domainMatches(host, backendHost)) return true;
+  return (focus.allowedDomains || []).some((domain) =>
+    domainMatches(host, domain),
+  );
+}
+
+function isExtensionUrl(url) {
+  try {
+    return String(url || "").startsWith(ext.runtime.getURL(""));
+  } catch {
+    return false;
+  }
+}
+
+function focusBlockUrl(host, focus) {
+  const url = new URL(ext.runtime.getURL("blocked.html"));
+  url.searchParams.set("domain", host);
+  url.searchParams.set("label", focus.label || "Focus");
+  if (focus.endsAtEpochMs) {
+    url.searchParams.set("ends", String(focus.endsAtEpochMs));
+  }
+  return url.toString();
+}
+
+async function blockTab(tabId, host, focus) {
+  if (tabId == null) return;
+  await ext.tabs.update(tabId, { url: focusBlockUrl(host, focus) });
+}
+
+async function enforceFocus(tabId, url) {
+  if (!url || isExtensionUrl(url)) return false;
+  const host = hostOf(url);
+  if (!host || SKIP_HOSTS.has(host) || host.endsWith(".localhost")) return false;
+  const [settings, focus] = await Promise.all([getSettings(), getFocusLock()]);
+  if (!focus?.active || focusAllows(host, focus, settings)) return false;
+  let tab = null;
+  try {
+    tab = await ext.tabs.get(tabId);
+  } catch {
+    tab = null;
+  }
+  if (tab?.active) await flush();
+  await blockTab(tabId, host, focus);
+  return true;
+}
+
 async function readCurrent() {
   const stored = await ext.storage.local.get(CURRENT_KEY);
   return stored[CURRENT_KEY] || null;
@@ -350,6 +469,21 @@ async function tick() {
     await flush(Date.now());
   }
 
+  // Focus mode applies even when tracking is paused: a blocked site should
+  // be replaced before it can be read.
+  const [focusTab] = await ext.tabs.query({
+    active: true,
+    lastFocusedWindow: true,
+  });
+  if (
+    focusTab?.id != null &&
+    (focusTab.url || focusTab.pendingUrl || "")
+  ) {
+    if (await enforceFocus(focusTab.id, focusTab.url || focusTab.pendingUrl)) {
+      return;
+    }
+  }
+
   const settings = await getSettings();
   if (!settings.enabled) {
     await flush();
@@ -446,6 +580,7 @@ async function syncDay(day = dayKey()) {
 
 async function status() {
   const settings = await getSettings();
+  const focus = await getFocusLock();
   const current = await readCurrent();
   const day = dayKey();
   const data = await readDay(day);
@@ -490,6 +625,12 @@ async function status() {
     lastClose,
     lastSync: data.lastSync,
     sites: sites.slice(0, 8),
+    focus: {
+      active: Boolean(focus?.active),
+      label: focus?.label || "Focus",
+      endsAtEpochMs: focus?.endsAtEpochMs || null,
+      allowedDomains: focus?.allowedDomains || [],
+    },
   };
 }
 
@@ -500,30 +641,59 @@ async function ensureAlarms() {
   if (!(await ext.alarms.get(SYNC_ALARM))) {
     ext.alarms.create(SYNC_ALARM, { periodInMinutes: 5, delayInMinutes: 1 });
   }
+  if (!(await ext.alarms.get(FOCUS_ALARM))) {
+    ext.alarms.create(FOCUS_ALARM, { periodInMinutes: 1 });
+  }
 }
 
 ext.runtime.onInstalled.addListener(() => {
   ensureAlarms();
   pruneDays();
+  getFocusLock(true);
   scheduleTick();
 });
 
 ext.runtime.onStartup.addListener(() => {
   ensureAlarms();
   pruneDays();
+  getFocusLock(true);
   scheduleTick();
 });
 
 ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TICK_ALARM) scheduleTick();
   if (alarm.name === SYNC_ALARM) scheduleSync();
+  if (alarm.name === FOCUS_ALARM) {
+    enqueue(async () => {
+      await getFocusLock(true);
+      await tick();
+    });
+  }
 });
 
 ext.tabs.onActivated.addListener(() => scheduleTick());
-ext.tabs.onUpdated.addListener((_tabId, changeInfo) => {
-  if (changeInfo.status === "complete" || changeInfo.url) scheduleTick();
+ext.tabs.onCreated.addListener((tab) => {
+  if (tab.id != null && (tab.url || tab.pendingUrl)) {
+    enforceFocus(tab.id, tab.url || tab.pendingUrl).catch(() => {});
+  }
+  scheduleTick();
+});
+ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    enforceFocus(tabId, changeInfo.url).catch(() => {});
+  } else if (changeInfo.status === "complete" && tab?.url) {
+    enforceFocus(tabId, tab.url).catch(() => {});
+  }
+  scheduleTick();
 });
 ext.tabs.onRemoved.addListener(() => scheduleTick());
+
+if (ext.webNavigation?.onBeforeNavigate) {
+  ext.webNavigation.onBeforeNavigate.addListener((details) => {
+    if (details.frameId !== 0 || !details.url) return;
+    enforceFocus(details.tabId, details.url).catch(() => {});
+  });
+}
 
 ext.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === ext.windows.WINDOW_ID_NONE) {
@@ -546,6 +716,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === "liveit-settings") {
     setSettings(message.settings || {}).then(sendResponse);
+    return true;
+  }
+  if (message?.type === "liveit-focus") {
+    getFocusLock(true).then(sendResponse);
     return true;
   }
   return false;

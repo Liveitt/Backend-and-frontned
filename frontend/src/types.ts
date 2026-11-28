@@ -137,11 +137,51 @@ export interface AnalyticsResponse {
   takeaways: string[];
 }
 
+export interface PatternMetrics {
+  period_days: number;
+  active_days: number;
+  daily_avg_minutes: number;
+  active_daily_avg_minutes: number;
+  daily_median_minutes: number;
+  weekday_avg_minutes: number;
+  weekend_avg_minutes: number;
+  weekday_active_days: number;
+  weekend_active_days: number;
+  peak_weekday: { day: string; avg_minutes: number } | null;
+  consistency_pct: number;
+  active_streak: number;
+  longest_streak: number;
+  days_since_last: number | null;
+  best_day: { date: string; label: string; minutes: number } | null;
+  lightest_day: { date: string; label: string; minutes: number } | null;
+  peak_hours: { hour: number; minutes: number; avg_minutes: number }[];
+  quiet_hours: { hour: number; minutes: number; avg_minutes: number }[];
+  avg_first_open: string | null;
+  avg_last_close: string | null;
+  sessions_per_active_day: number;
+  avg_gap_minutes: number;
+  longest_gap_minutes: number;
+  late_night_minutes: number;
+  late_night_nights: number;
+  late_window: { start: number; end: number };
+  under_budget_days: number;
+  over_budget_days: number;
+  focus_goal_days: number;
+  budget_minutes: number;
+  focus_goal_minutes: number;
+  weekday_hours: number[][];
+  hour_totals: number[];
+  week_start: number;
+}
+
 export interface ProfileResponse {
   name: string;
   handle: string;
   daily_focus_goal: number;
   screen_budget: number;
+  late_night_start: number;
+  late_night_end: number;
+  week_start: number;
   track_apps: boolean;
   track_opens: boolean;
   track_touches: boolean;
@@ -149,6 +189,7 @@ export interface ProfileResponse {
   overlay_bubble: boolean;
   sync_interval_minutes: number;
   focus_allowed_packages: string[];
+  focus_allowed_domains: string[];
 }
 
 export interface FocusLockResponse {
@@ -158,6 +199,7 @@ export interface FocusLockResponse {
   remaining_seconds: number;
   label: string;
   allowed: string[];
+  allowed_domains: string[];
 }
 
 export interface CategoryRow {
@@ -201,6 +243,7 @@ export interface ReportResponse {
   end: string;
   has_data: boolean;
   tracked_days: number;
+  patterns?: PatternMetrics;
   summary: {
     avg_phone_minutes: number;
     total_phone_minutes: number;
@@ -447,6 +490,7 @@ export interface AppAnalysis {
     }[];
   }[];
   timeline_days: number;
+  patterns?: PatternMetrics;
 }
 
 export interface BrowserDomain {
@@ -454,11 +498,21 @@ export interface BrowserDomain {
   label: string;
   category: string;
   minutes: number;
+  previous_minutes: number;
+  change_pct: number | null;
   avg_minutes: number;
   opens: number;
   avg_opens: number;
   active_days: number;
   share_pct: number;
+  last_used: string | null;
+  days_since_last: number | null;
+  active_streak: number;
+  longest_streak: number;
+  session_count: number;
+  avg_session_minutes: number;
+  longest_session_minutes: number;
+  sessions_per_active_day: number;
 }
 
 export interface BrowserCategory {
@@ -577,6 +631,7 @@ export interface InsightsResponse {
   daily: InsightDay[];
   apps: InsightApp[];
   categories: InsightCategory[];
+  patterns?: PatternMetrics;
   late_night: {
     label: string;
     hours: { hour: number; minutes: number; previous_minutes: number }[];
@@ -609,4 +664,44 @@ export interface TrackingSourceStatus {
 export interface SetupStatus {
   phone: TrackingSourceStatus;
   browser: TrackingSourceStatus;
+}
+
+export interface PatternsResponse {
+  days: number;
+  start: string;
+  end: string;
+  has_data: boolean;
+  patterns: PatternMetrics;
+}
+
+export interface FocusStats {
+  days: number;
+  start: string;
+  end: string;
+  has_data: boolean;
+  summary: {
+    total_minutes: number;
+    sessions: number;
+    active_days: number;
+    avg_session_minutes: number;
+    avg_daily_minutes: number;
+    avg_active_day_minutes: number;
+    longest_session_minutes: number;
+    best_day: { date: string; label: string; minutes: number } | null;
+    current_streak: number;
+    longest_streak: number;
+    goal_minutes: number;
+    goal_days: number;
+    goal_completion_pct: number;
+  };
+  daily: { date: string; label: string; minutes: number; sessions: number }[];
+  techniques: {
+    label: string;
+    sessions: number;
+    minutes: number;
+    share_pct: number;
+  }[];
+  hours: { hour: number; minutes: number }[];
+  weekdays: { day: string; minutes: number }[];
+  recent: { label: string; minutes: number; started_at: string }[];
 }

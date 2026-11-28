@@ -1,13 +1,18 @@
 import json
-from datetime import datetime, timedelta, timezone
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
 from ..database import get_db
-from ..models import Profile
+from ..models import DailyStat, FocusSession, Profile
+from ..scoring import current_streak, longest_streak
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 router = APIRouter(prefix="/api", tags=["focus"])
 
@@ -38,6 +43,16 @@ def _allowed(profile: Profile) -> list[str]:
     return [value for value in values if isinstance(value, str)]
 
 
+def _allowed_domains(profile: Profile) -> list[str]:
+    try:
+        values = json.loads(profile.focus_allowed_domains or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(values, list):
+        return []
+    return [value for value in values if isinstance(value, str)]
+
+
 def _payload(profile: Profile) -> dict:
     now = datetime.utcnow()
     until = profile.focus_lock_until
@@ -53,6 +68,7 @@ def _payload(profile: Profile) -> dict:
         "remaining_seconds": max(0, remaining),
         "label": profile.focus_lock_label or "Focus",
         "allowed": _allowed(profile),
+        "allowed_domains": _allowed_domains(profile),
     }
 
 
@@ -88,3 +104,128 @@ def set_focus_lock(
         client=request.client.host if request.client else None,
     )
     return _payload(profile)
+
+
+@router.get("/focus/stats")
+def focus_stats(
+    days: int = Query(30, ge=7, le=365),
+    db: Session = Depends(get_db),
+) -> dict:
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    day_start = datetime.combine(start, time.min)
+    day_end = datetime.combine(today + timedelta(days=1), time.min)
+
+    sessions = db.scalars(
+        select(FocusSession)
+        .where(FocusSession.started_at >= day_start, FocusSession.started_at < day_end)
+        .order_by(FocusSession.started_at)
+    ).all()
+    stats = db.scalars(
+        select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
+    ).all()
+    profile = _profile(db)
+    goal = profile.daily_focus_goal or 150
+
+    by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "sessions": 0})
+    by_technique: dict[str, dict] = defaultdict(
+        lambda: {"sessions": 0, "minutes": 0}
+    )
+    by_hour = [0] * 24
+    by_weekday = [0] * 7
+    for session in sessions:
+        day = session.started_at.date()
+        by_day[day]["minutes"] += session.minutes
+        by_day[day]["sessions"] += 1
+        label = session.label or "Focus"
+        by_technique[label]["sessions"] += 1
+        by_technique[label]["minutes"] += session.minutes
+        by_hour[session.started_at.hour] += session.minutes
+        by_weekday[day.weekday()] += session.minutes
+
+    total_minutes = sum(session.minutes for session in sessions)
+    active_days = len(by_day)
+    best_day = max(by_day.items(), key=lambda item: item[1]["minutes"], default=None)
+    recent = list(reversed(sessions[-10:]))
+
+    daily = [
+        {
+            "date": (start + timedelta(days=offset)).isoformat(),
+            "label": (start + timedelta(days=offset)).strftime("%b %d"),
+            "minutes": by_day.get(start + timedelta(days=offset), {}).get(
+                "minutes", 0
+            ),
+            "sessions": by_day.get(start + timedelta(days=offset), {}).get(
+                "sessions", 0
+            ),
+        }
+        for offset in range(days)
+    ]
+
+    goal_days = {stat.day for stat in stats if stat.focus_minutes >= goal}
+    focus_days = {stat.day for stat in stats if stat.focus_minutes >= 90}
+
+    return {
+        "days": days,
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "has_data": bool(sessions or stats),
+        "summary": {
+            "total_minutes": total_minutes,
+            "sessions": len(sessions),
+            "active_days": active_days,
+            "avg_session_minutes": round(total_minutes / len(sessions))
+            if sessions
+            else 0,
+            "avg_daily_minutes": round(total_minutes / days) if days else 0,
+            "avg_active_day_minutes": round(total_minutes / active_days)
+            if active_days
+            else 0,
+            "longest_session_minutes": max(
+                (session.minutes for session in sessions), default=0
+            ),
+            "best_day": {
+                "date": best_day[0].isoformat(),
+                "label": best_day[0].strftime("%b %d"),
+                "minutes": best_day[1]["minutes"],
+            }
+            if best_day
+            else None,
+            "current_streak": current_streak(focus_days, today),
+            "longest_streak": longest_streak(focus_days),
+            "goal_minutes": goal,
+            "goal_days": len(goal_days),
+            "goal_completion_pct": round(len(goal_days) / days * 100)
+            if days
+            else 0,
+        },
+        "daily": daily,
+        "techniques": [
+            {
+                "label": label,
+                "sessions": value["sessions"],
+                "minutes": value["minutes"],
+                "share_pct": round(
+                    value["minutes"] / max(1, total_minutes) * 100
+                ),
+            }
+            for label, value in sorted(
+                by_technique.items(),
+                key=lambda item: item[1]["minutes"],
+                reverse=True,
+            )
+        ],
+        "hours": [{"hour": hour, "minutes": by_hour[hour]} for hour in range(24)],
+        "weekdays": [
+            {"day": WEEKDAYS[index], "minutes": by_weekday[index]}
+            for index in range(7)
+        ],
+        "recent": [
+            {
+                "label": session.label,
+                "minutes": session.minutes,
+                "started_at": session.started_at.isoformat(),
+            }
+            for session in recent
+        ],
+    }

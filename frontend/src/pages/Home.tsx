@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { Heatmap } from "../components/Heatmap";
+import { PatternPanel } from "../components/PatternPanel";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { DayDetail } from "../components/DayDetail";
@@ -20,7 +21,7 @@ import { AverageDay } from "../components/AverageDay";
 import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, Range } from "../types";
+import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, PatternsResponse, Range } from "../types";
 import { formatMinutes, formatNumber, longDate } from "../utils";
 
 const SLICE = [
@@ -109,6 +110,7 @@ export function HomePage() {
 
   const activity = useApi<ActivityResponse>(`/activity?range=${range}`);
   const analytics = useApi<AnalyticsResponse>(`/analytics?days=${days}`);
+  const patterns = useApi<PatternsResponse>("/patterns?days=7");
   const [bRange, setBRange] = useState<"four" | "year" | "month">("four");
   const bNow = new Date();
   const bTodayUtc = Date.UTC(
@@ -560,6 +562,49 @@ export function HomePage() {
 
       <div className="home-stack">
         <motion.section
+          className="card home-today"
+          custom={0}
+          variants={rise}
+          initial="hidden"
+          animate="show"
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Today so far</h2>
+              <p className="card-sub">
+                {longDate(activity.data.today.date)} · live snapshot
+              </p>
+            </div>
+            <Link to="/app/activity" className="btn">
+              Open activity
+              <ArrowRight size={14} />
+            </Link>
+          </div>
+          <div className="home-today-grid">
+            <div>
+              <Target size={13} aria-hidden="true" />
+              <span>Focus</span>
+              <strong>{formatMinutes(activity.data.today.focus_minutes)}</strong>
+            </div>
+            <div>
+              <Clock3 size={13} aria-hidden="true" />
+              <span>Phone</span>
+              <strong>{formatMinutes(activity.data.today.phone_minutes)}</strong>
+            </div>
+            <div>
+              <MousePointerClick size={13} aria-hidden="true" />
+              <span>Opens</span>
+              <strong>{formatNumber(activity.data.today.opens)}</strong>
+            </div>
+            <div>
+              <Film size={13} aria-hidden="true" />
+              <span>Reels</span>
+              <strong>{formatNumber(activity.data.today.reels)}</strong>
+            </div>
+          </div>
+        </motion.section>
+
+        <motion.section
           className="card"
           custom={0}
           variants={rise}
@@ -659,6 +704,23 @@ export function HomePage() {
             <em>short videos</em>
           </div>
         </motion.div>
+
+        {patterns.data?.patterns && (
+          <motion.section
+            className="card"
+            custom={2}
+            variants={rise}
+            initial="hidden"
+            animate="show"
+          >
+            <PatternPanel
+              patterns={patterns.data.patterns}
+              compact
+              title="This week's rhythm"
+              subtitle="Where your attention lands by weekday and hour"
+            />
+          </motion.section>
+        )}
 
         <motion.section
           className="card"

@@ -7,6 +7,7 @@ import {
   BarChart3,
   Download,
   Globe2,
+  Info,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -262,6 +263,17 @@ export function SetupPage() {
             : "The phone tracker fills the whole dashboard. Add the browser extension on your laptop for site detail."}
         </p>
       </div>
+      <span className="setup-banner-chip">
+        {platform.isAndroid
+          ? "Android"
+          : platform.isFirefox
+            ? "Firefox"
+            : platform.isChromium
+              ? "Chrome / Edge"
+              : platform.isMobile
+                ? "Mobile"
+                : "Desktop"}
+      </span>
     </section>
   );
 
@@ -281,32 +293,54 @@ export function SetupPage() {
       <div className="home-stack">
         {contextBanner}
         <section
-          className="card setup-steps-card"
+          className="card setup-steps-card setup-source-card"
           style={{ order: phoneFirst ? 0 : 1 }}
         >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">On your Android phone</h2>
-              <p className="card-sub">
-                Four steps, then the dashboard fills itself.
-              </p>
+          <div className="card-head setup-source-head">
+            <div className="setup-source-title">
+              <span className="setup-source-icon">
+                <Smartphone size={18} />
+              </span>
+              <div>
+                <h2 className="card-title">On your Android phone</h2>
+                <p className="card-sub">
+                  Four steps, then the dashboard fills itself.
+                </p>
+              </div>
             </div>
             {phoneBadge}
           </div>
-          <ol className="setup-steps">
+          <ol className="setup-steps setup-steps-rich">
             {steps.map((step, index) => (
-              <li key={step.title}>
+              <li className="setup-step" key={step.title}>
                 <span className="setup-index">
                   {String(index + 1).padStart(2, "0")}
                 </span>
-                <div>
+                <div className="setup-step-copy">
                   <strong>{step.title}</strong>
                   <p>{step.body}</p>
                 </div>
               </li>
             ))}
           </ol>
-          <div className="setup-check-row">
+          <div className="setup-check-row setup-check-bar">
+            <div className="setup-check-copy">
+              <span
+                className={`setup-status-dot${
+                  sourceStatus?.phone.connected ? " on" : ""
+                }`}
+              />
+              <div>
+                <strong>
+                  {sourceStatus?.phone.connected
+                    ? "Phone data is arriving"
+                    : "Waiting for the first phone sync"}
+                </strong>
+                <span>
+                  Start tracking on the phone first, then check for data.
+                </span>
+              </div>
+            </div>
             <button
               type="button"
               className="btn btn-primary"
@@ -316,9 +350,6 @@ export function SetupPage() {
               <RefreshCw size={14} />
               {checking ? "Checking…" : "Check for data"}
             </button>
-            <span className="field-hint">
-              Start tracking on the phone first, then check.
-            </span>
           </div>
           {message && (
             <p className="landing-alert setup-message" role="status">
@@ -328,59 +359,86 @@ export function SetupPage() {
         </section>
 
         <section
-          className="card setup-steps-card"
+          className="card setup-steps-card setup-source-card"
           style={{ order: phoneFirst ? 1 : 0 }}
         >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">On your laptop browser</h2>
-              <p className="card-sub">
-                The extension counts the active tab by domain and syncs it here.
-              </p>
+          <div className="card-head setup-source-head">
+            <div className="setup-source-title">
+              <span className="setup-source-icon">
+                <Globe2 size={18} />
+              </span>
+              <div>
+                <h2 className="card-title">On your laptop browser</h2>
+                <p className="card-sub">
+                  The extension counts the active tab by domain and syncs it
+                  here.
+                </p>
+              </div>
             </div>
             {browserBadge}
           </div>
-          <div className="setup-actions">
-            {platform.isFirefox ? (
-              <>
-                <a
-                  className="btn btn-primary"
-                  href="/liveit-firefox.zip"
-                  download
-                >
-                  <Download size={14} />
-                  Download for Firefox
-                </a>
-                <a
-                  className="btn"
-                  href="/liveit-browser-extension.zip"
-                  download
-                >
-                  <Download size={14} />
-                  Chrome / Edge build
-                </a>
-              </>
-            ) : (
-              <>
-                <a
-                  className="btn btn-primary"
-                  href="/liveit-browser-extension.zip"
-                  download
-                >
-                  <Download size={14} />
-                  Download extension
-                </a>
-                <a className="btn" href="/liveit-firefox.zip" download>
-                  <Download size={14} />
-                  Firefox build
-                </a>
-              </>
-            )}
+
+          <div className="setup-download-panel">
+            <div className="setup-download-copy">
+              <span className="setup-download-eyebrow">
+                Recommended for{" "}
+                {platform.isFirefox
+                  ? "Firefox"
+                  : platform.isChromium
+                    ? "Chrome / Edge"
+                    : "your browser"}
+              </span>
+              <strong>
+                {platform.isFirefox ? "Firefox build" : "Chrome / Edge build"}
+              </strong>
+              <p>
+                Unzip it, load it once, and leave it running. Hostnames only —
+                never page content or full URLs.
+              </p>
+            </div>
+            <div className="setup-download-actions">
+              {platform.isFirefox ? (
+                <>
+                  <a
+                    className="btn btn-primary"
+                    href="/liveit-firefox.zip"
+                    download
+                  >
+                    <Download size={14} />
+                    Download Firefox
+                  </a>
+                  <a
+                    className="btn"
+                    href="/liveit-browser-extension.zip"
+                    download
+                  >
+                    <Download size={14} />
+                    Chrome / Edge
+                  </a>
+                </>
+              ) : (
+                <>
+                  <a
+                    className="btn btn-primary"
+                    href="/liveit-browser-extension.zip"
+                    download
+                  >
+                    <Download size={14} />
+                    Download extension
+                  </a>
+                  <a className="btn" href="/liveit-firefox.zip" download>
+                    <Download size={14} />
+                    Firefox build
+                  </a>
+                </>
+              )}
+            </div>
           </div>
-          <ol className="setup-steps">
-            <li>
+
+          <ol className="setup-steps setup-steps-rich">
+            <li className="setup-step">
               <span className="setup-index">01</span>
-              <div>
+              <div className="setup-step-copy">
                 <strong>Download and load it</strong>
                 {platform.isFirefox ? (
                   <p>
@@ -388,56 +446,74 @@ export function SetupPage() {
                     <code>about:debugging#/runtime/this-firefox</code>, choose{" "}
                     <em>Load Temporary Add-on</em> and pick{" "}
                     <code>manifest.json</code> inside the unzipped folder.
-                    Firefox removes temporary add-ons on restart — the free
-                    Firefox store listing fixes that permanently.
                   </p>
                 ) : (
                   <p>
                     Unzip the download, open{" "}
                     <code>chrome://extensions</code>, turn on Developer mode,
                     choose <em>Load unpacked</em> and select the unzipped
-                    folder. On Firefox, use the Firefox build with{" "}
-                    <code>about:debugging#/runtime/this-firefox</code> →{" "}
-                    <em>Load Temporary Add-on</em> instead.
+                    folder.
                   </p>
                 )}
               </div>
             </li>
-            <li>
+            <li className="setup-step">
               <span className="setup-index">02</span>
-              <div>
+              <div className="setup-step-copy">
                 <strong>Already connected</strong>
                 <p>
-                  The extension comes pointed at hosted Liveit. Press Test
-                  in the extension options to confirm it connects.
+                  The extension comes pointed at hosted Liveit. Press Test in
+                  the extension options to confirm it connects.
                 </p>
               </div>
             </li>
-            <li>
+            <li className="setup-step">
               <span className="setup-index">03</span>
-              <div>
+              <div className="setup-step-copy">
                 <strong>Browse normally</strong>
                 <p>
-                  It records minutes and visits per site, pauses when you
-                  step away, and syncs every five minutes. Hostnames only —
-                  never page content or full URLs.
+                  It records minutes and visits per site, pauses when you step
+                  away, and syncs every five minutes.
                 </p>
               </div>
             </li>
           </ol>
-          <div className="setup-check-row">
+
+          {platform.isFirefox && (
+            <div className="setup-callout">
+              <Info size={14} />
+              <p>
+                Firefox removes temporary add-ons on restart. The free Firefox
+                store listing keeps it installed permanently.
+              </p>
+            </div>
+          )}
+
+          <div className="setup-check-row setup-check-bar">
+            <div className="setup-check-copy">
+              <span
+                className={`setup-status-dot${
+                  sourceStatus?.browser.connected ? " on" : ""
+                }`}
+              />
+              <div>
+                <strong>
+                  {sourceStatus?.browser.connected
+                    ? "Browser data is arriving"
+                    : "Waiting for the first browser sync"}
+                </strong>
+                <span>Browse a little first, then check again.</span>
+              </div>
+            </div>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn"
               onClick={checkBrowser}
               disabled={browserChecking}
             >
               <RefreshCw size={14} />
               {browserChecking ? "Checking…" : "Check for browser data"}
             </button>
-            <span className="field-hint">
-              Browse a little first, then check.
-            </span>
           </div>
           {browserMessage && (
             <p className="landing-alert setup-message" role="status">
@@ -465,11 +541,11 @@ export function SetupPage() {
               <BarChart3 size={18} />
             </span>
             <div>
-              <h2>Websites</h2>
+              <h2>Hostnames only</h2>
               <p>
-                Browser time is counted under the browser app, not per URL.
-                Per-site detail would require a browser extension that you
-                explicitly install.
+                The extension records the domain and active time, never full
+                URLs, paths, queries or page content. Per-site analysis arrives
+                only after you choose to install it.
               </p>
             </div>
           </section>

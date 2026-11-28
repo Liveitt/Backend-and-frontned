@@ -10,6 +10,7 @@ import {
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { Sidebar } from "./components/Sidebar";
+import { FocusStatusBar } from "./components/FocusStatusBar";
 import { CookieNotice } from "./components/CookieNotice";
 import { ToastProvider } from "./components/Toast";
 import { LandingPage } from "./pages/Landing";
@@ -73,6 +74,7 @@ function Shell() {
       <Sidebar />
       <div className="content">
         <div className="content-inner">
+          <FocusStatusBar />
           <Outlet />
         </div>
       </div>

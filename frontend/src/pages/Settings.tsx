@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
+import { Download, Globe2, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
 import { AppIcon } from "../components/AppIcon";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
-import { useApi } from "../hooks";
+import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
 import type { AppsOverview, ProfileResponse } from "../types";
 
@@ -55,6 +56,8 @@ export function SettingsPage() {
 
   const [signingOut, setSigningOut] = useState(false);
   const [allowed, setAllowed] = useState<string[]>([]);
+  const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
+  const [domainDraft, setDomainDraft] = useState("");
   const allowQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [flags, setFlags] = useState<Flags>({
     apps: true,
@@ -62,6 +65,17 @@ export function SettingsPage() {
     touches: true,
     reels: true,
   });
+  const [goals, setGoals] = useState({
+    focus: 150,
+    budget: 240,
+    lateStart: 22,
+    lateEnd: 6,
+    weekStart: 0,
+  });
+  const [savingGoals, setSavingGoals] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [syncInterval, setSyncInterval] = useState(15);
+  const [overlay, setOverlay] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -72,6 +86,16 @@ export function SettingsPage() {
       reels: data.track_reels,
     });
     setAllowed(data.focus_allowed_packages ?? []);
+    setAllowedDomains(data.focus_allowed_domains ?? []);
+    setGoals({
+      focus: data.daily_focus_goal,
+      budget: data.screen_budget,
+      lateStart: data.late_night_start ?? 22,
+      lateEnd: data.late_night_end ?? 6,
+      weekStart: data.week_start ?? 0,
+    });
+    setSyncInterval(data.sync_interval_minutes ?? 15);
+    setOverlay(data.overlay_bubble ?? false);
   }, [data]);
 
   const update = (patch: Partial<Flags>) => {
@@ -89,6 +113,64 @@ export function SettingsPage() {
       toast("Could not update tracking");
       reload();
     });
+  };
+
+  const patchProfile = (body: Record<string, unknown>) => {
+    void api("/profile", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    })
+      .then(() => {
+        clearApiCache();
+        reload();
+      })
+      .catch(() => toast("Could not update settings"));
+  };
+
+  const saveGoals = async () => {    setSavingGoals(true);
+    try {
+      await api("/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          daily_focus_goal: goals.focus,
+          screen_budget: goals.budget,
+          late_night_start: goals.lateStart,
+          late_night_end: goals.lateEnd,
+          week_start: goals.weekStart,
+        }),
+      });
+      toast("Goals and rhythm preferences saved");
+      clearApiCache();
+      reload();
+    } catch {
+      toast("Could not save goals");
+    } finally {
+      setSavingGoals(false);
+    }
+  };
+
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const response = await fetch("/api/export?days=365", {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Export failed");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `liveit-export-${new Date()
+        .toISOString()
+        .slice(0, 10)}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast("Export downloaded");
+    } catch {
+      toast("Could not export data");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleSignOut = async () => {
@@ -110,10 +192,67 @@ export function SettingsPage() {
           body: JSON.stringify({ focus_allowed_packages: next }),
         }),
       )
+      .then(() => {
+        clearApiCache();
+        reload();
+      })
       .catch(() => {
         toast("Could not update focus apps");
         reload();
       });
+  };
+
+  const normalizeDomain = (value: string) =>
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .split("/")[0]
+      .split("?")[0]
+      .split("#")[0]
+      .split(":")[0]
+      .replace(/^www\./, "")
+      .replace(/\.$/, "");
+
+  const saveDomains = (next: string[]) => {
+    setAllowedDomains(next);
+    allowQueue.current = allowQueue.current
+      .catch(() => undefined)
+      .then(() =>
+        api("/profile", {
+          method: "PATCH",
+          body: JSON.stringify({ focus_allowed_domains: next }),
+        }),
+      )
+      .then(() => {
+        clearApiCache();
+        reload();
+      })
+      .catch(() => {
+        toast("Could not update focus sites");
+        reload();
+      });
+  };
+
+  const addDomain = (event: FormEvent) => {
+    event.preventDefault();
+    const domain = normalizeDomain(domainDraft);
+    if (!domain) return;
+    const valid =
+      domain === "localhost" ||
+      /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(
+        domain,
+      );
+    if (!valid || allowedDomains.includes(domain)) {
+      toast("Enter a valid site like github.com");
+      return;
+    }
+    saveDomains([...allowedDomains, domain]);
+    setDomainDraft("");
+  };
+
+  const removeDomain = (domain: string) => {
+    saveDomains(allowedDomains.filter((item) => item !== domain));
   };
 
   const tracked = apps.data?.range ?? [];
@@ -193,17 +332,151 @@ export function SettingsPage() {
           className="card settings-card"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Goals & rhythm</h2>
+              <p className="card-sub">
+                Targets that shape Home, Insights, Average usage and Focus.
+              </p>
+            </div>
+          </div>
+          <div className="settings-goal-grid">
+            <label>
+              <span>Daily focus goal</span>
+              <div className="settings-number">
+                <input
+                  type="number"
+                  min={30}
+                  max={720}
+                  value={goals.focus}
+                  onChange={(event) =>
+                    setGoals((value) => ({
+                      ...value,
+                      focus: Math.max(30, Number(event.target.value) || 30),
+                    }))
+                  }
+                />
+                <em>min</em>
+              </div>
+              <small>Days that reach this count toward the focus goal.</small>
+            </label>
+            <label>
+              <span>Daily screen budget</span>
+              <div className="settings-number">
+                <input
+                  type="number"
+                  min={30}
+                  max={1440}
+                  value={goals.budget}
+                  onChange={(event) =>
+                    setGoals((value) => ({
+                      ...value,
+                      budget: Math.max(30, Number(event.target.value) || 30),
+                    }))
+                  }
+                />
+                <em>min</em>
+              </div>
+              <small>Used for budget days, streaks and Insights comparisons.</small>
+            </label>
+            <label>
+              <span>Late-night window</span>
+              <div className="settings-time-pair">
+                <select
+                  value={goals.lateStart}
+                  onChange={(event) =>
+                    setGoals((value) => ({
+                      ...value,
+                      lateStart: Number(event.target.value),
+                    }))
+                  }
+                >
+                  {Array.from({ length: 24 }, (_, hour) => (
+                    <option value={hour} key={`late-start-${hour}`}>
+                      {String(hour).padStart(2, "0")}:00
+                    </option>
+                  ))}
+                </select>
+                <em>to</em>
+                <select
+                  value={goals.lateEnd}
+                  onChange={(event) =>
+                    setGoals((value) => ({
+                      ...value,
+                      lateEnd: Number(event.target.value),
+                    }))
+                  }
+                >
+                  {Array.from({ length: 24 }, (_, hour) => (
+                    <option value={hour} key={`late-end-${hour}`}>
+                      {String(hour).padStart(2, "0")}:00
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <small>Used for after-hours totals, night counts and alerts.</small>
+            </label>
+            <label>
+              <span>Week starts on</span>
+              <div className="settings-time-pair">
+                <select
+                  value={goals.weekStart}
+                  onChange={(event) =>
+                    setGoals((value) => ({
+                      ...value,
+                      weekStart: Number(event.target.value),
+                    }))
+                  }
+                >
+                  <option value={0}>Monday</option>
+                  <option value={6}>Sunday</option>
+                </select>
+              </div>
+              <small>Sets the boundary for weekly rhythm and review views.</small>
+            </label>
+          </div>
+          <div className="settings-goal-foot">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={saveGoals}
+              disabled={savingGoals}
+            >
+              {savingGoals ? "Saving…" : "Save preferences"}
+            </button>
+            <span>Changes apply to new analysis requests immediately.</span>
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="card-head">
             <div>
               <h2 className="card-title">Focus mode</h2>
               <p className="card-sub">
-                Only checked apps can open while a focus timer runs. Everything
-                else is sent back to your home screen.
+                Exempt the apps and websites that should stay reachable while a
+                focus timer runs. Everything else is blocked.
               </p>
             </div>
-            <span className="badge">{allowed.length} allowed</span>
+            <span className="badge">
+              {allowed.length} apps · {allowedDomains.length} sites
+            </span>
+          </div>
+
+          <div className="focus-domain-head focus-app-head">
+            <div>
+              <h3>Allowed apps</h3>
+              <p>
+                Apps that stay available on the phone while a focus block runs.
+              </p>
+            </div>
+            <span className="badge">{allowed.length} exempt</span>
           </div>
 
           {apps.loading && !apps.data ? (
@@ -238,10 +511,62 @@ export function SettingsPage() {
             </div>
           )}
 
+          <div className="focus-domain-section">
+            <div className="focus-domain-head">
+              <div>
+                <h3>Allowed websites</h3>
+                <p>
+                  Exempt the sites that should stay open in the browser while a
+                  focus block runs. The dashboard is always allowed.
+                </p>
+              </div>
+              <span className="badge">{allowedDomains.length} exempt</span>
+            </div>
+            <form className="focus-domain-form" onSubmit={addDomain}>
+              <Globe2 size={14} aria-hidden="true" />
+              <input
+                type="text"
+                inputMode="url"
+                spellCheck={false}
+                placeholder="github.com"
+                value={domainDraft}
+                onChange={(event) => setDomainDraft(event.target.value)}
+                aria-label="Add an allowed website"
+              />
+              <button type="submit" className="btn">
+                Add site
+              </button>
+            </form>
+            {allowedDomains.length > 0 ? (
+              <div className="focus-domain-list">
+                {allowedDomains.map((domain) => (
+                  <span className="focus-domain-chip" key={domain}>
+                    <Globe2 size={11} aria-hidden="true" />
+                    {domain}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${domain} from focus exemptions`}
+                      onClick={() => removeDomain(domain)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="focus-domain-empty">
+                No websites exempt. During focus mode the browser extension
+                blocks every site except this dashboard.
+              </p>
+            )}
+          </div>
+
           <div className="card-foot-note">
             Checked apps are always counted as focus time — not other screen
             time — whenever you use them. If none are checked, productivity apps
-            count as focus by default. Changes save instantly and reach the phone
+            count as focus by default. Allowed websites stay open in the browser
+            extension during a focus block; every other site is replaced by the
+            focus screen. Changes save instantly and reach the phone and browser
             within about 15 seconds. With nothing checked, focus mode blocks every
             app except what the phone needs to stay usable: home, phone, keyboard,
             notifications and Settings. That escape hatch is deliberate — you can
@@ -292,6 +617,91 @@ export function SettingsPage() {
           </div>
           <div className="card-foot-note">
             Changes save instantly and apply on the next phone sync.
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Device & sync</h2>
+              <p className="card-sub">
+                How often the Android tracker checks in and what it shows on top
+                of other apps.
+              </p>
+            </div>
+          </div>
+          <div className="settings-device-row">
+            <label>
+              <span>Sync every</span>
+              <select
+                value={syncInterval}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  setSyncInterval(value);
+                  patchProfile({ sync_interval_minutes: value });
+                }}
+              >
+                <option value={5}>5 minutes</option>
+                <option value={10}>10 minutes</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={60}>60 minutes</option>
+                <option value={120}>120 minutes</option>
+              </select>
+            </label>
+            <ToggleRow
+              label="Overlay bubble"
+              detail="Show a small floating Liveit shortcut over other apps."
+              checked={overlay}
+              onChange={(value) => {
+                setOverlay(value);
+                patchProfile({ overlay_bubble: value });
+              }}
+            />
+          </div>
+          <div className="card-foot-note">
+            The phone applies both settings on its next sync. Shorter intervals
+            give fresher analysis at the cost of more background checks.
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Your data</h2>
+              <p className="card-sub">
+                Download the last 365 days of tracked app, browser and focus
+                history as a JSON file.
+              </p>
+            </div>
+          </div>
+          <div className="settings-export-row">
+            <div>
+              <strong>Full workspace export</strong>
+              <span>
+                Daily totals, app and site rows, visits, focus blocks, goals
+                and preferences. Hostnames only, never page content.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={exportData}
+              disabled={exporting}
+            >
+              <Download size={14} />
+              {exporting ? "Preparing…" : "Download JSON"}
+            </button>
           </div>
         </motion.section>
 

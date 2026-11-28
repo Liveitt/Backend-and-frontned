@@ -7,7 +7,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
-from ..models import BrowserSession, BrowserUsage
+from ..models import BrowserSession, BrowserUsage, Profile
+from ..patterns import build_patterns
+from ..scoring import current_streak, longest_streak
 
 router = APIRouter(prefix="/api", tags=["browser"])
 
@@ -232,6 +234,7 @@ def browser_report(
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
+    profile = db.get(Profile, 1)
 
     only_domain = _clean_domain(domain) if domain else None
 
@@ -384,6 +387,14 @@ def browser_report(
         bucket["label"] = row.label
         bucket["category"] = row.category
 
+    previous_domains: dict[str, int] = defaultdict(int)
+    for row in previous_usage:
+        previous_domains[row.domain] += row.minutes
+
+    sessions_by_domain: dict[str, list[BrowserSession]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_domain[session.domain].append(session)
+
     active_days = len({row.day for row in usage} | {row.day for row in sessions})
     day_denom = max(1, active_days)
     total_minutes = sum(row.minutes for row in usage)
@@ -392,18 +403,46 @@ def browser_report(
     domains = []
     for bucket in domains_map.values():
         days_used = len(bucket["days"])
+        domain_sessions = sessions_by_domain.get(bucket["domain"], [])
+        session_minutes = [item.minutes for item in domain_sessions]
+        previous_minutes = previous_domains.get(bucket["domain"], 0)
+        last_used = max(bucket["days"]) if bucket["days"] else None
         domains.append(
             {
                 "domain": bucket["domain"],
                 "label": bucket["label"],
                 "category": bucket["category"],
                 "minutes": bucket["minutes"],
+                "previous_minutes": previous_minutes,
+                "change_pct": round(
+                    (bucket["minutes"] - previous_minutes)
+                    / max(1, previous_minutes)
+                    * 100
+                )
+                if previous_minutes > 0
+                else None,
                 "avg_minutes": round(bucket["minutes"] / day_denom),
                 "opens": bucket["opens"],
                 "avg_opens": round(bucket["opens"] / day_denom),
                 "active_days": days_used,
                 "share_pct": round(
                     bucket["minutes"] / max(1, total_minutes) * 100
+                ),
+                "last_used": last_used.isoformat() if last_used else None,
+                "days_since_last": (today - last_used).days if last_used else None,
+                "active_streak": current_streak(bucket["days"], today),
+                "longest_streak": longest_streak(bucket["days"]),
+                "session_count": len(domain_sessions),
+                "avg_session_minutes": round(
+                    sum(session_minutes) / len(session_minutes)
+                )
+                if session_minutes
+                else 0,
+                "longest_session_minutes": max(session_minutes)
+                if session_minutes
+                else 0,
+                "sessions_per_active_day": round(
+                    len(domain_sessions) / max(1, days_used), 1
                 ),
             }
         )
@@ -518,10 +557,34 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
+    patterns = build_patterns(
+        start=start,
+        today=today,
+        days=days,
+        daily_minutes={
+            date.fromisoformat(row["date"]): row["minutes"] for row in daily
+        },
+        sessions=[
+            (session.day, session.start, session.end, session.minutes)
+            for session in sessions
+        ],
+        late_start=profile.late_night_start if profile else 22,
+        late_end=profile.late_night_end if profile else 6,
+        week_start=profile.week_start if profile else 0,
+    )
+
     return {
-        "package": "all",
-        "app_name": "Browser",
-        "category": "Browser",
+        "package": f"web:{only_domain}" if only_domain else "all",
+        "app_name": (
+            domains[0]["label"]
+            if only_domain and domains
+            else ("Browser" if not only_domain else only_domain)
+        ),
+        "category": (
+            domains[0]["category"]
+            if only_domain and domains
+            else "Browser"
+        ),
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
@@ -572,6 +635,7 @@ def browser_report(
         "hourly": hourly,
         "weekdays": weekdays,
         "durations": durations,
+        "patterns": patterns,
         "domains": domains,
         "categories": categories,
         "sessions": [

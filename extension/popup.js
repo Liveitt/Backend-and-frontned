@@ -69,8 +69,13 @@ async function refresh() {
     state.textContent = "starting";
     return;
   }
-  state.textContent = result.enabled ? "tracking" : "paused";
-  state.classList.toggle("paused", !result.enabled);
+  state.textContent = result.focus?.active
+    ? "focus mode"
+    : result.enabled
+      ? "tracking"
+      : "paused";
+  state.classList.toggle("paused", !result.enabled && !result.focus?.active);
+  state.classList.toggle("focus", Boolean(result.focus?.active));
   total.textContent = formatMinutes(result.totalMinutes);
   totalSub.textContent = `browser time today · ${result.totalOpens ?? 0} visit${(result.totalOpens ?? 0) === 1 ? "" : "s"}`;
   current.textContent = result.current

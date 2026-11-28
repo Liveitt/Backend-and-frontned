@@ -28,15 +28,15 @@ Liveit is made of two clients that talk to one local backend:
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
 | **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real workspace. |
-| **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A summary strip, Where the time went as a circular dial with a bar view and “show all”, a new **Average day** section with the complete 24-hour breakdown, and a clickable day report. Click any heatmap day for that day's full breakdown. |
-| **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
-| **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, average daily time per app, category totals (social, productivity, entertainment and more), reels per day, opens per day, and daily/weekly charts. |
-| **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table (time, opens, clicks, reels, last closed, average session) with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, a how-to-read glossary, an app-lane timeline and plain-language chart notes, plus a "By category" breakdown. Selecting a row opens that app's own screen. |
-| **Browser** `/app/browser` | Laptop browser time from the Chrome/Edge extension: active-tab minutes, visits, first open, last close, a site-lane timeline, hourly and weekday charts, and recent visits. Domains only — never full URLs. |
-| **App analysis** `/app/activity/:package` | A full screen for one app: a hero daily average with a period trend and sparkline, a how-to-read glossary, key numbers, a selected-day app-lane timeline with exact open→close times, an interactive Time/Opens/Both chart, hourly usage, weekday rhythm, session-length distribution and recent visits, with 7D/30D/90D ranges. |
-| **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, with a working timer that logs focus sessions and switches on the phone-side focus lock. |
+| **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A live **Today so far** snapshot, summary strip, a weekday/hour **This week's rhythm** grid with consistency/streak metrics, Where the time went as a circular dial with a bar view and “show all”, a complete **Average day** section and a clickable day report. |
+| **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a period weekday/hour rhythm grid, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
+| **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, a weekday/hour pattern with consistency and streaks, average daily time per app, category totals, reels, opens and daily/weekly charts. |
+| **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, weekday/hour rhythm, daily log, app-lane timeline, plain-language notes and a "By category" breakdown. Selecting a row opens that app's own deep screen. |
+| **Browser** `/app/browser` | Laptop browser time from the extension: active-tab minutes, visits, first/last use, a weekday/hour rhythm, a site table with period change, last-used date and active streak, then per-site deep analysis with daily logs, session lengths and visit timelines. Domains only — never full URLs. |
+| **App analysis** `/app/activity/:package` | A full screen for one app: hero daily average with period trend, key numbers, a weekday/hour rhythm grid, active streak, visit gaps, consistency, a 14-day daily log, selected-day app-lane timeline, hourly usage, weekday rhythm, session-length distribution and recent visits, with 7D/30D/90D ranges. |
+| **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, a working timer that logs focus sessions and switches on the phone + browser focus lock, plus focus history: total focus, block counts, methods, goal days, streaks, daily chart and recent completed blocks. |
 | **Setup** `/app/setup` | The permission and onboarding page: usage access, accessibility, backend URL, what is excluded, and a "Check for data" action. |
-| **Settings** `/app/settings` | Account and sign-out, tracking switches for app time, opens, touches and reels, the focus-mode app allowlist, and links to the legal pages. |
+| **Settings** `/app/settings` | Account and sign-out, tracking switches for app time, opens, touches and reels, the focus-mode app and website allowlists, editable focus goal and screen budget, configurable late-night window and week start, sync interval, overlay bubble, full JSON data export, and legal links. |
 | **Legal** `/privacy`, `/terms`, `/cookies`, `/data-deletion`, `/accessibility`, `/contact` | Public, signed-out pages for the privacy policy, terms of service, cookie policy, data-deletion instructions, accessibility statement and operator contact details. |
 
 ## Run it with Docker
@@ -96,6 +96,28 @@ The database starts **empty** — no sample rows are seeded. Home, Insights, You
 day, Activity and Browser render their interface with zero values and a setup
 banner until real usage arrives; `/app/setup` walks through the phone-side
 permissions.
+
+### Data ownership
+
+Liveit uses one workspace database. Each tracker source writes to its own
+tables, so a sync from one source never clears another source:
+
+| Data | Table | Written by |
+| --- | --- | --- |
+| Phone daily aggregate | `daily_stats` | Android ingest, focus-session logging, focus allowlist recompute |
+| Phone app totals | `app_usage` | Android ingest only |
+| Phone app sessions | `app_sessions` | Android ingest only |
+| Phone hourly buckets | `hourly_stats` | Android ingest only |
+| Browser site totals | `browser_usage` | Browser extension ingest only |
+| Browser site sessions | `browser_sessions` | Browser extension ingest only |
+| Focus timer blocks | `focus_sessions` | Focus timer / focus-session API |
+| Goals and intentions | `goals`, `day_plans` | Dashboard |
+| Preferences and exemptions | `profile` | Settings |
+
+Phone ingest replaces only the day's phone rows. Browser ingest replaces only
+that day's rows for the sending browser. Focus blocks append to their own table.
+`daily_stats` is the derived phone aggregate; browser time is never mixed into
+it. Run `make check-storage` to execute the isolation test.
 
 ### Sign in
 
@@ -230,6 +252,8 @@ Install:
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
+While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
+
 ![Browser extension options](docs/screenshots/extension-options.png)
 
 Phone app usage and laptop browser usage live in separate tables, so a browser sync never overwrites Android data. See [`extension/README.md`](extension/README.md) for permissions and development details.
@@ -249,11 +273,13 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `GET` | `/api/activity?range=four\|year\|month\|week` | Stats, 4-month/year/month/week block heatmap, today summary, per-app usage |
 | `GET` | `/api/apps?days=1..365` | Today's usage rows, range aggregation and weekly/monthly most-used app |
 | `GET` | `/api/usage/analysis?days=1..365` | Overall analysis across every app (same shape as the per-app endpoint, including a 14-day open/close timeline) |
-| `GET` | `/api/apps/{package}/analysis?days=1..365` | Daily, hourly, weekday, session-length charts, a 14-day open/close timeline and recent sessions |
-| `GET` | `/api/report?days=7..365` | Overall daily report: 24-hour focus/other averages, first-open and last-close times, sessions and apps per day, per-app daily time, category totals, reels, opens and weekday rhythm |
+| `GET` | `/api/apps/{package}/analysis?days=1..365` | Daily, hourly, weekday, session-length charts, a 14-day open/close timeline, weekday/hour rhythm and recent sessions |
+| `GET` | `/api/report?days=7..365` | Overall daily report: 24-hour focus/other averages, first-open and last-close times, sessions and apps per day, per-app daily time, category totals, reels, opens, weekday rhythm and the shared pattern block |
+| `GET` | `/api/patterns?days=7..365` | Overall weekday/hour grid, weekday vs weekend averages, consistency, peak/quiet hours, streaks, visit gaps, late-window totals and budget/goal days |
 | `GET` | `/api/day/{YYYY-MM-DD}` | One day's phone/focus split, apps, categories, hourly activity and recent sessions |
-| `GET` | `/api/focus/lock` | Current focus lock + allowlist (device-readable) |
-| `PUT` | `/api/focus/lock` | Start or stop the phone-side focus lock |
+| `GET` | `/api/focus/lock` | Current focus lock + app and website exemptions (device-readable) |
+| `PUT` | `/api/focus/lock` | Start or stop the phone + browser focus lock |
+| `GET` | `/api/focus/stats?days=7..365` | Focus history: total blocks and minutes, methods, goal days, streaks, daily/hourly/weekday series and recent blocks |
 | `GET` | `/api/goals?day=YYYY-MM-DD` | Goals, intention and progress |
 | `POST` | `/api/goals` | Create a goal |
 | `PATCH` | `/api/goals/{id}` | Toggle / edit a goal |
@@ -264,8 +290,9 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
 | `POST` | `/api/ingest/usage` | Android daily aggregate |
 | `POST` | `/api/ingest/browser` | Browser extension daily aggregate (hostnames only) |
-| `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts |
-| `GET/PATCH` | `/api/profile` | Targets, tracking switches, focus allowlist (GET is device-readable) |
+| `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
+| `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
+| `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist (GET is device-readable) |
 
 ## Structure
 
@@ -277,9 +304,10 @@ Liveit/
 │       ├── core/            # settings, logging, middleware, audit, health
 │       ├── models.py        # SQLAlchemy models
 │       ├── focus_split.py   # focus-app vs other-screen classification
+│       ├── patterns.py      # shared weekday/hour, consistency, streak and gap analysis
 │       ├── seed.py          # default intention only (no seeded data)
 │       ├── scoring.py       # focus score, heat levels, streaks
-│       └── routers/         # auth, activity, insights, apps, browser, analytics, day, goals, focus, ingest, profile, report
+│       └── routers/         # auth, activity, insights, patterns, apps, browser, analytics, day, export, goals, focus, ingest, profile, report
 ├── frontend/
 │   └── src/
 │       ├── auth.tsx         # session context, /api/auth/me

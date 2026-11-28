@@ -22,6 +22,7 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
+import { PatternPanel } from "../components/PatternPanel";
 import { AppIcon } from "../components/AppIcon";
 import { ForecastCard, trailingAverage } from "../components/Forecast";
 import { ClockDial, HourBars, ShareDonut, StatRing } from "../components/AvgView";
@@ -411,6 +412,15 @@ export function DayPage() {
               </ul>
             )}
           </section>
+          {bdata?.patterns && (
+            <section className="card">
+              <PatternPanel
+                patterns={bdata.patterns}
+                title="Browser rhythm"
+                subtitle="When the laptop browser is usually open"
+              />
+            </section>
+          )}
           <ForecastCard
             title="Tomorrow, probably"
             total={<CountUp value={bProjection.predicted} format={formatMinutes} />}
@@ -527,6 +537,17 @@ export function DayPage() {
             />
           </section>
         </div>
+
+        {data.patterns && (
+          <section className="card">
+            <PatternPanel
+              patterns={data.patterns}
+              title="Your typical week"
+              subtitle="Average weekday and hour, with consistency and streaks"
+            />
+          </section>
+        )}
+
         <ForecastCard
           title="Tomorrow, probably"
           total={<CountUp value={phoneProjection.predicted} format={formatMinutes} />}

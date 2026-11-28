@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import { CountUp } from "./CountUp";
+import { PatternPanel } from "./PatternPanel";
 import type { AppAnalysis } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
@@ -375,7 +376,9 @@ export function AnalysisBlock({
         <div className="analysis-hero-copy">
           <span className="analysis-eyebrow">
             {siteMode
-              ? "All sites together"
+              ? isOverall
+                ? "All sites together"
+                : "Single site"
               : isOverall
                 ? "All apps together"
                 : data.category}
@@ -601,11 +604,72 @@ export function AnalysisBlock({
         )}
       </div>
 
+      {data.patterns && (
+        <div className="analysis-pattern">
+          <div className="analysis-section-label">Rhythm</div>
+          <PatternPanel
+            patterns={data.patterns}
+            flush
+            title={
+              siteMode
+                ? isOverall
+                  ? "Browser rhythm"
+                  : "Site rhythm"
+                : isOverall
+                  ? "Your rhythm"
+                  : "App rhythm"
+            }
+            subtitle="Average minutes by weekday and hour, with the habits around them"
+          />
+        </div>
+      )}
+
       <SessionTimeline
         key={`${data.days}-${data.start}`}
         data={data}
         siteMode={siteMode}
       />
+
+      <div className="analysis-daily-log">
+        <div className="analysis-section-label">Daily log</div>
+        <div className="table-wrap">
+          <table className="usage-table">
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Time</th>
+                <th>{siteMode ? "Visits" : "Opens"}</th>
+                <th>First open</th>
+                <th>Last close</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.daily
+                .slice(-14)
+                .reverse()
+                .map((day) => (
+                  <tr key={day.date}>
+                    <td data-label="Day">{day.label}</td>
+                    <td data-label="Time">{formatMinutes(day.minutes)}</td>
+                    <td data-label={siteMode ? "Visits" : "Opens"}>
+                      {formatNumber(day.opens)}
+                    </td>
+                    <td data-label="First open">
+                      {day.first_open ? clock(day.first_open) : "—"}
+                    </td>
+                    <td data-label="Last close">
+                      {day.last_close ? clock(day.last_close) : "—"}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="analysis-daily-log-note">
+          Last {Math.min(14, data.daily.length)} days. Blank times mean no
+          timed {siteMode ? "visits" : "sessions"} were recorded that day.
+        </p>
+      </div>
 
       <AnalysisChart
         title="Usage over time"

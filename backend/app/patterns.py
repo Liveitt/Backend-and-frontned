@@ -1,0 +1,279 @@
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from statistics import median
+
+from .scoring import current_streak, longest_streak
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _clock(minutes: int | None) -> str | None:
+    if minutes is None:
+        return None
+    value = max(0, min(1439, minutes))
+    return f"{value // 60:02d}:{value % 60:02d}"
+
+
+def _label(day: date) -> str:
+    return day.strftime("%b %d")
+
+
+def late_hours(start: int, end: int) -> list[int]:
+    if start == end:
+        return list(range(24))
+    hours: list[int] = []
+    hour = start % 24
+    while True:
+        hours.append(hour)
+        if hour == end % 24:
+            break
+        hour = (hour + 1) % 24
+    return hours
+
+
+def _session_hourly(
+    sessions: list[tuple[date, datetime, datetime, int]],
+) -> dict[tuple[date, int], int]:
+    hourly: dict[tuple[date, int], int] = defaultdict(int)
+    for day, start, end, _minutes in sessions:
+        cursor = start
+        while cursor < end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(end, boundary)
+            hourly[(day, cursor.hour)] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
+    return hourly
+
+
+def build_patterns(
+    *,
+    start: date,
+    today: date,
+    days: int,
+    daily_minutes: dict[date, int],
+    daily_focus: dict[date, int] | None = None,
+    hourly_minutes: dict[tuple[date, int], int] | None = None,
+    sessions: list[tuple[date, datetime, datetime, int]] | None = None,
+    budget_minutes: int = 0,
+    focus_goal_minutes: int = 0,
+    late_start: int = 22,
+    late_end: int = 6,
+    week_start: int = 0,
+) -> dict:
+    """Build the shared rhythm block used by Home, Insights, reports and apps.
+
+    Every caller can pass either already-aggregated hourly rows or raw sessions.
+    Sessions are sliced into hour buckets when hourly data isn't available.
+    """
+    period = [start + timedelta(days=offset) for offset in range(days)]
+    values = [max(0, daily_minutes.get(day, 0)) for day in period]
+    active = [day for day in period if daily_minutes.get(day, 0) > 0]
+    active_count = len(active)
+    total = sum(values)
+    hourly = hourly_minutes or {}
+    if not hourly and sessions:
+        hourly = _session_hourly(sessions)
+
+    weekday_counts = [0] * 7
+    weekday_values: dict[int, list[int]] = defaultdict(list)
+    weekend_values: list[int] = []
+    for day, value in zip(period, values):
+        weekday_counts[day.weekday()] += 1
+        if value > 0:
+            weekday_values[day.weekday()].append(value)
+            if day.weekday() >= 5:
+                weekend_values.append(value)
+
+    weekday_avg = [
+        round(sum(weekday_values[index]) / len(weekday_values[index]))
+        if weekday_values[index]
+        else 0
+        for index in range(7)
+    ]
+    weekend_avg = (
+        round(sum(weekend_values) / len(weekend_values)) if weekend_values else 0
+    )
+    weekday_active = sum(
+        len(weekday_values[index]) for index in range(5)
+    )
+    weekend_active = sum(
+        len(weekday_values[index]) for index in range(5, 7)
+    )
+    weekday_only = [
+        value for day, value in zip(period, values) if day.weekday() < 5 and value > 0
+    ]
+    weekday_only_avg = (
+        round(sum(weekday_only) / len(weekday_only)) if weekday_only else 0
+    )
+    peak_weekday_index = max(range(7), key=lambda index: weekday_avg[index])
+    peak_weekday = (
+        {"day": WEEKDAYS[peak_weekday_index], "avg_minutes": weekday_avg[peak_weekday_index]}
+        if weekday_avg[peak_weekday_index] > 0
+        else None
+    )
+
+    # Consistency: 100 means every day in the period matched the average.
+    if not values or active_count == 0:
+        consistency = 0
+    else:
+        mean = total / len(values)
+        variance = sum((value - mean) ** 2 for value in values) / len(values)
+        deviation = variance**0.5
+        consistency = max(
+            0, min(100, round(100 - (deviation / mean) * 100))
+        ) if mean else 0
+
+    grid: list[list[int]] = [[0 for _ in range(24)] for _ in range(7)]
+    for (day, hour), minutes in hourly.items():
+        if day in period:
+            grid[day.weekday()][hour] += minutes
+    weekday_hours = [
+        [
+            round(grid[index][hour] / max(1, weekday_counts[index]))
+            for hour in range(24)
+        ]
+        for index in range(7)
+    ]
+    hour_totals = [
+        sum(grid[index][hour] for index in range(7)) for hour in range(24)
+    ]
+    peaks = sorted(range(24), key=lambda hour: hour_totals[hour], reverse=True)[:3]
+    peak_hours = [
+        {
+            "hour": hour,
+            "minutes": hour_totals[hour],
+            "avg_minutes": round(hour_totals[hour] / max(1, days)),
+        }
+        for hour in peaks
+        if hour_totals[hour] > 0
+    ]
+    waking = sorted(
+        range(6, 24), key=lambda hour: hour_totals[hour]
+    )[:3]
+    quiet_hours = [
+        {
+            "hour": hour,
+            "minutes": hour_totals[hour],
+            "avg_minutes": round(hour_totals[hour] / max(1, days)),
+        }
+        for hour in waking
+        if hour_totals[hour] < max(1, max(hour_totals) * 0.15)
+    ]
+
+    best_day = (
+        max(active, key=lambda day: daily_minutes.get(day, 0)) if active else None
+    )
+    lightest_day = (
+        min(active, key=lambda day: daily_minutes.get(day, 0)) if active else None
+    )
+    active_values = [daily_minutes.get(day, 0) for day in active]
+
+    firsts: list[int] = []
+    lasts: list[int] = []
+    gaps: list[int] = []
+    if sessions:
+        by_day: dict[date, list[tuple[datetime, datetime, int]]] = defaultdict(list)
+        for day, session_start, session_end, minutes in sessions:
+            by_day[day].append((session_start, session_end, minutes))
+        for rows in by_day.values():
+            ordered = sorted(rows, key=lambda item: item[0])
+            firsts.append(ordered[0][0].hour * 60 + ordered[0][0].minute)
+            last_end = ordered[-1][1]
+            lasts.append(
+                1440
+                if last_end.date() > ordered[0][0].date()
+                else last_end.hour * 60 + last_end.minute
+            )
+            for left, right in zip(ordered, ordered[1:]):
+                gap = int((right[0] - left[1]).total_seconds() // 60)
+                if 0 <= gap <= 240:
+                    gaps.append(gap)
+
+    late_set = set(late_hours(late_start, late_end))
+    late_minutes = sum(
+        minutes for (day, hour), minutes in hourly.items() if day in period and hour in late_set
+    )
+    late_days = {
+        day for (day, hour), minutes in hourly.items() if day in period and hour in late_set and minutes > 0
+    }
+
+    under_budget = (
+        sum(1 for day in active if daily_minutes.get(day, 0) <= budget_minutes)
+        if budget_minutes > 0
+        else 0
+    )
+    over_budget = (
+        sum(1 for day in active if daily_minutes.get(day, 0) > budget_minutes)
+        if budget_minutes > 0
+        else 0
+    )
+    focus_goal_days = (
+        sum(
+            1
+            for day in active
+            if (daily_focus or {}).get(day, 0) >= focus_goal_minutes
+        )
+        if focus_goal_minutes > 0
+        else 0
+    )
+
+    active_set = set(active)
+    return {
+        "period_days": days,
+        "active_days": active_count,
+        "daily_avg_minutes": round(total / days) if days else 0,
+        "active_daily_avg_minutes": round(total / active_count) if active_count else 0,
+        "daily_median_minutes": round(median(active_values)) if active_values else 0,
+        "weekday_avg_minutes": weekday_only_avg,
+        "weekend_avg_minutes": weekend_avg,
+        "weekday_active_days": weekday_active,
+        "weekend_active_days": weekend_active,
+        "peak_weekday": peak_weekday,
+        "consistency_pct": consistency,
+        "active_streak": current_streak(active_set, today),
+        "longest_streak": longest_streak(active_set),
+        "days_since_last": (today - max(active_set)).days if active_set else None,
+        "best_day": (
+            {
+                "date": best_day.isoformat(),
+                "label": _label(best_day),
+                "minutes": daily_minutes.get(best_day, 0),
+            }
+            if best_day
+            else None
+        ),
+        "lightest_day": (
+            {
+                "date": lightest_day.isoformat(),
+                "label": _label(lightest_day),
+                "minutes": daily_minutes.get(lightest_day, 0),
+            }
+            if lightest_day
+            else None
+        ),
+        "peak_hours": peak_hours,
+        "quiet_hours": quiet_hours,
+        "avg_first_open": _clock(round(sum(firsts) / len(firsts))) if firsts else None,
+        "avg_last_close": _clock(round(sum(lasts) / len(lasts))) if lasts else None,
+        "sessions_per_active_day": round(len(sessions or []) / active_count, 1)
+        if active_count
+        else 0,
+        "avg_gap_minutes": round(sum(gaps) / len(gaps)) if gaps else 0,
+        "longest_gap_minutes": max(gaps) if gaps else 0,
+        "late_night_minutes": late_minutes,
+        "late_night_nights": len(late_days),
+        "late_window": {"start": late_start, "end": late_end},
+        "under_budget_days": under_budget,
+        "over_budget_days": over_budget,
+        "focus_goal_days": focus_goal_days,
+        "budget_minutes": budget_minutes,
+        "focus_goal_minutes": focus_goal_minutes,
+        "weekday_hours": weekday_hours,
+        "hour_totals": hour_totals,
+        "week_start": week_start % 7,
+    }

@@ -6,6 +6,7 @@ import type {
   InsightDay,
   InsightSummary,
   InsightsResponse,
+  PatternMetrics,
 } from "./types";
 
 function iso(day: Date): string {
@@ -296,6 +297,79 @@ export const DEMO_INSIGHTS: InsightsResponse = {
     },
   ],
 };
+
+export const DEMO_PATTERNS: PatternMetrics = (() => {
+  const weekdayHours = Array.from({ length: 7 }, (_, weekday) =>
+    Array.from({ length: 24 }, (_, hour) => {
+      const weekend = weekday >= 5;
+      let value = hour >= 8 && hour <= 22 ? 7 : 1;
+      if (weekend) {
+        value += hour >= 10 && hour <= 23 ? 7 : 0;
+      } else {
+        value += hour >= 9 && hour <= 18 ? 11 : 0;
+      }
+      return value + ((weekday * 11 + hour * 7) % 6);
+    }),
+  );
+  const hourTotals = Array.from({ length: 24 }, (_, hour) =>
+    weekdayHours.reduce((sum, row) => sum + row[hour], 0),
+  );
+  const peaks = [...hourTotals.keys()]
+    .sort((left, right) => hourTotals[right] - hourTotals[left])
+    .slice(0, 3);
+  const quiet = [...hourTotals.keys()]
+    .filter((hour) => hour >= 6)
+    .sort((left, right) => hourTotals[left] - hourTotals[right])
+    .slice(0, 3);
+  return {
+    period_days: 7,
+    active_days: 7,
+    daily_avg_minutes: 206,
+    active_daily_avg_minutes: 206,
+    daily_median_minutes: 205,
+    weekday_avg_minutes: 211,
+    weekend_avg_minutes: 186,
+    weekday_active_days: 5,
+    weekend_active_days: 2,
+    peak_weekday: { day: "Wed", avg_minutes: 226 },
+    consistency_pct: 82,
+    active_streak: 7,
+    longest_streak: 21,
+    days_since_last: 0,
+    best_day: { date: DEMO_INSIGHTS.end, label: short(DEMO_TODAY), minutes: 238 },
+    lightest_day: {
+      date: DEMO_INSIGHTS.daily[3].date,
+      label: DEMO_INSIGHTS.daily[3].label,
+      minutes: 172,
+    },
+    peak_hours: peaks.map((hour) => ({
+      hour,
+      minutes: hourTotals[hour],
+      avg_minutes: Math.round(hourTotals[hour] / 7),
+    })),
+    quiet_hours: quiet.map((hour) => ({
+      hour,
+      minutes: hourTotals[hour],
+      avg_minutes: Math.round(hourTotals[hour] / 7),
+    })),
+    avg_first_open: "07:42",
+    avg_last_close: "23:18",
+    sessions_per_active_day: 5.3,
+    avg_gap_minutes: 38,
+    longest_gap_minutes: 124,
+    late_night_minutes: 162,
+    late_night_nights: 5,
+    late_window: { start: 22, end: 6 },
+    under_budget_days: 5,
+    over_budget_days: 2,
+    focus_goal_days: 5,
+    budget_minutes: 240,
+    focus_goal_minutes: 150,
+    weekday_hours: weekdayHours,
+    hour_totals: hourTotals,
+    week_start: 0,
+  };
+})();
 
 export interface DemoActivityApp {
   package: string;

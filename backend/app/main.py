@@ -25,10 +25,12 @@ from .routers import (
     auth,
     browser,
     day,
+    export,
     focus,
     goals,
     ingest,
     insights,
+    patterns,
     profile,
     report,
     setup,
@@ -56,8 +58,12 @@ def _ensure_profile_columns() -> None:
             "overlay_bubble": "BOOLEAN DEFAULT 0",
             "sync_interval_minutes": "INTEGER DEFAULT 15",
             "focus_allowed_packages": "TEXT DEFAULT '[]'",
+            "focus_allowed_domains": "TEXT DEFAULT '[]'",
             "focus_lock_until": "DATETIME",
             "focus_lock_label": "TEXT DEFAULT ''",
+            "late_night_start": "INTEGER DEFAULT 22",
+            "late_night_end": "INTEGER DEFAULT 6",
+            "week_start": "INTEGER DEFAULT 0",
         },
         "daily_stats": {
             "focus_app_minutes": "INTEGER DEFAULT 0",
@@ -209,6 +215,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(day.router)
+app.include_router(export.router)
 app.include_router(activity.router)
 app.include_router(analytics.router)
 app.include_router(apps.router)
@@ -217,6 +224,7 @@ app.include_router(focus.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
 app.include_router(insights.router)
+app.include_router(patterns.router)
 app.include_router(profile.router)
 app.include_router(report.router)
 app.include_router(setup.router)

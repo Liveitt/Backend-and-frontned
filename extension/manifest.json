@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Liveit",
-  "version": "0.3.0",
-  "description": "Counts active browser-tab time and visits by site and syncs them to your own Liveit backend.",
+  "version": "0.4.0",
+  "description": "Counts active browser-tab time, syncs it to Liveit, and enforces focus-mode site blocks.",
   "minimum_chrome_version": "102",
   "browser_specific_settings": {
     "gecko": {
@@ -10,7 +10,7 @@
       "strict_min_version": "121.0"
     }
   },
-  "permissions": ["tabs", "storage", "alarms", "idle"],
+  "permissions": ["tabs", "storage", "alarms", "idle", "webNavigation"],
   "host_permissions": [
     "http://localhost:8180/*",
     "http://127.0.0.1:8180/*",

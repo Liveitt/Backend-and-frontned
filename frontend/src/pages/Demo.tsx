@@ -28,12 +28,14 @@ import { Link } from "react-router-dom";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { Heatmap } from "../components/Heatmap";
+import { PatternPanel } from "../components/PatternPanel";
 import { Ring } from "../components/Ring";
 import {
   DEMO_ACTIVITY_APPS,
   DEMO_BROWSER_SITES,
   DEMO_HEATMAP,
   DEMO_INSIGHTS,
+  DEMO_PATTERNS,
   DEMO_TODAY,
 } from "../demoData";
 import type { InsightApp, InsightDay, InsightNote } from "../types";
@@ -359,6 +361,14 @@ function DemoInsights() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="card">
+        <PatternPanel
+          patterns={DEMO_PATTERNS}
+          title="The shape of the week"
+          subtitle="Weekday and hour rhythm behind the headline numbers"
+        />
       </section>
 
       <section className="card">
