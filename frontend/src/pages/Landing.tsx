@@ -943,6 +943,10 @@ export function LandingPage() {
         </nav>
         <span>One workspace · local-first</span>
       </footer>
+      <p className="landing-team">
+        Built by Team CodeX — Manjit Gupta · Krish Sahu · Aashi Gupta · Iram
+        Naaz
+      </p>
     </main>
   );
 }
