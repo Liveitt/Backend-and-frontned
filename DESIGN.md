@@ -119,7 +119,12 @@ rounded:
   six-screen interface tour, a closer-look bento for the focus map, average day,
   visit timeline, focus timer and Android tracker, an architecture flow, the
   privacy and permissions model, an FAQ and a final call to action. The layout is
-  editorial and rule-led; the only soft cards are the interface details.
+  editorial and rule-led; the only soft cards are the interface details. Links
+  into the read-only `/demo` workspace appear in the nav and under the hero.
+- **Live demo** — a public, read-only workspace at `/demo`. It mirrors the
+  Overview, Insights, Activity and Browser screens with fixed sample data, uses
+  the same matte cards, heatmap, rings and charts as the signed-in app, and
+  points back to Google sign-in without creating an account.
 - **Legal pages** — public privacy, terms, cookie, data-deletion, accessibility and
   contact pages outside the app shell, with the brand, a back link and the same
   legal footer. They use the editorial serif title and plain prose sections; no
@@ -139,6 +144,12 @@ rounded:
   (7 day columns × 24 hour rows) views remain available. Green cells encode
   focus minutes; hover reveals exact values and clicking any cell opens that
   day's report; a visually-hidden table carries the data.
+- **Insights** (Home) — a dedicated period-over-period page. A focus-score ring
+  sits beside six comparison cards (phone, focus, reels, opens, other screen and
+  late-night time), followed by automatic “what stands out” notes, a daily
+  current-vs-previous chart, app and category movers, late-night hour and app
+  detail, and habit signals for streaks, budget days and first/last open. The
+  7D/14D/30D control changes both the current and previous windows.
 - **Day report** — a flat modal opened from a heatmap cell: phone/focus/other
   screen split, focus app minutes, reels, opens, an hourly bar chart, the day's
   app rows with focus tags, category totals, and recent sessions.

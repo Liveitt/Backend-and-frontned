@@ -28,6 +28,7 @@ from .routers import (
     focus,
     goals,
     ingest,
+    insights,
     profile,
     report,
     setup,
@@ -215,6 +216,7 @@ app.include_router(browser.router)
 app.include_router(focus.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
+app.include_router(insights.router)
 app.include_router(profile.router)
 app.include_router(report.router)
 app.include_router(setup.router)

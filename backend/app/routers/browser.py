@@ -220,7 +220,7 @@ def _empty_report(days: int, start: date, today: date) -> dict:
 
 @router.get("/browser")
 def browser_report(
-    days: int = Query(30, ge=1, le=365),
+    days: int = Query(30, ge=1, le=366),
     domain: str | None = Query(default=None, max_length=180),
     light: bool = Query(
         default=False,

@@ -5,7 +5,7 @@ serif, and a single green signal: the focus heatmap.
 
 Liveit is made of two clients that talk to one local backend:
 
-- **React web app** — a public landing page with Google sign-in, then the Home overview, Your day report, Activity, Browser, Focus and Settings.
+- **React web app** — a public landing page with Google sign-in and a read-only live demo, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
 - **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
 - **Chrome/Edge extension** — counts the active browser tab by hostname and syncs laptop site time to the same backend.
 - **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one workspace, gated by Google sign-in, no Liveit cloud.
@@ -27,7 +27,9 @@ Liveit is made of two clients that talk to one local backend:
 | Screen | What it does |
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
+| **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real workspace. |
 | **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A summary strip, Where the time went as a circular dial with a bar view and “show all”, a new **Average day** section with the complete 24-hour breakdown, and a clickable day report. Click any heatmap day for that day's full breakdown. |
+| **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
 | **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, average daily time per app, category totals (social, productivity, entertainment and more), reels per day, opens per day, and daily/weekly charts. |
 | **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table (time, opens, clicks, reels, last closed, average session) with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, a how-to-read glossary, an app-lane timeline and plain-language chart notes, plus a "By category" breakdown. Selecting a row opens that app's own screen. |
 | **Browser** `/app/browser` | Laptop browser time from the Chrome/Edge extension: active-tab minutes, visits, first open, last close, a site-lane timeline, hourly and weekday charts, and recent visits. Domains only — never full URLs. |
@@ -57,6 +59,22 @@ docker compose down       # stop
 docker compose down -v    # stop and remove the local audit/data volume
 ```
 
+### Deploy to FastAPI Cloud
+
+The repo is linked to the `liveit` FastAPI Cloud app. The production build is
+the same single service: Vite output is mirrored into `backend/dist`, and
+FastAPI serves it from the `backend` app directory.
+
+```bash
+make deploy
+```
+
+That runs the UI build, copies `frontend/dist` into `backend/dist`, and deploys
+the repository root with `fastapi deploy .`. `.fastapicloudignore` keeps the
+Android app, extension, docs and local frontend sources out of the upload.
+
+The public demo is at `/demo` and does not require sign-in.
+
 ### Database
 
 Set `DATABASE_URL` in `.env` to a PostgreSQL connection string, for example a
@@ -74,9 +92,10 @@ to `sqlite:////data/liveit.db` in the Docker volume.
 PostgreSQL/Neon database**. Delete rows or the database in the provider console
 if you need to reset that database. The local volume still holds the audit log.
 
-The database starts **empty** — no sample rows are seeded. Home, Your day,
-Activity and Browser render their interface with zero values and a setup banner
-until real usage arrives; `/app/setup` walks through the phone-side permissions.
+The database starts **empty** — no sample rows are seeded. Home, Insights, Your
+day, Activity and Browser render their interface with zero values and a setup
+banner until real usage arrives; `/app/setup` walks through the phone-side
+permissions.
 
 ### Sign in
 
@@ -242,9 +261,10 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `PUT` | `/api/intention` | Set the day's intention |
 | `POST` | `/api/focus-sessions` | Log a focus session from the Focus timer |
 | `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
+| `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
 | `POST` | `/api/ingest/usage` | Android daily aggregate |
 | `POST` | `/api/ingest/browser` | Browser extension daily aggregate (hostnames only) |
-| `GET` | `/api/browser?days=1..365` | Browser analysis: sites, categories, timeline, hourly/weekday charts |
+| `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts |
 | `GET/PATCH` | `/api/profile` | Targets, tracking switches, focus allowlist (GET is device-readable) |
 
 ## Structure
@@ -259,13 +279,13 @@ Liveit/
 │       ├── focus_split.py   # focus-app vs other-screen classification
 │       ├── seed.py          # default intention only (no seeded data)
 │       ├── scoring.py       # focus score, heat levels, streaks
-│       └── routers/         # auth, activity, apps, browser, analytics, day, goals, focus, ingest, profile, report
+│       └── routers/         # auth, activity, insights, apps, browser, analytics, day, goals, focus, ingest, profile, report
 ├── frontend/
 │   └── src/
 │       ├── auth.tsx         # session context, /api/auth/me
 │       ├── legal.ts         # operator, contact and jurisdiction details
 │       ├── components/      # heatmap, sidebar, legal layout, cookie notice…
-│       ├── pages/           # Landing, Home, Day, Activity, Browser, AppDetail, Focus, Setup, Settings, Legal
+│       ├── pages/           # Landing, Demo, Home, Insights, Day, Activity, Browser, AppDetail, Focus, Setup, Settings, Legal
 │       ├── styles.css       # the warm ink matte design system
 │       └── types.ts
 ├── android/

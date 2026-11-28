@@ -477,6 +477,129 @@ export interface BrowserReport extends AppAnalysis {
   categories: BrowserCategory[];
 }
 
+export interface InsightSummary {
+  score: number;
+  previous_score: number;
+  score_delta: number;
+  score_delta_pct: number | null;
+  phone_minutes: number;
+  previous_phone_minutes: number;
+  phone_delta_minutes: number;
+  phone_delta_pct: number | null;
+  phone_daily_avg: number;
+  previous_phone_daily_avg: number;
+  focus_minutes: number;
+  previous_focus_minutes: number;
+  focus_delta_minutes: number;
+  focus_delta_pct: number | null;
+  focus_ratio_pct: number;
+  previous_focus_ratio_pct: number;
+  screen_minutes: number;
+  previous_screen_minutes: number;
+  screen_delta_pct: number | null;
+  reels: number;
+  previous_reels: number;
+  reels_delta_pct: number | null;
+  opens: number;
+  previous_opens: number;
+  opens_delta_pct: number | null;
+  late_night_minutes: number;
+  previous_late_night_minutes: number;
+  late_night_delta_pct: number | null;
+  late_night_nights: number;
+  previous_late_night_nights: number;
+  longest_session_minutes: number;
+  longest_session_app: string | null;
+  longest_session_package: string | null;
+  longest_session_date: string | null;
+}
+
+export interface InsightApp {
+  package: string;
+  app_name: string;
+  category: string;
+  focus: boolean;
+  minutes: number;
+  previous_minutes: number;
+  delta_minutes: number;
+  delta_pct: number | null;
+  daily_avg_minutes: number;
+  previous_daily_avg_minutes: number;
+  opens: number;
+  previous_opens: number;
+  reels: number;
+  previous_reels: number;
+  active_days: number;
+  share_pct: number;
+  avg_session_minutes: number;
+  longest_session_minutes: number;
+}
+
+export interface InsightCategory {
+  category: string;
+  minutes: number;
+  previous_minutes: number;
+  delta_minutes: number;
+  delta_pct: number | null;
+  share_pct: number;
+}
+
+export interface InsightDay {
+  date: string;
+  previous_date: string;
+  label: string;
+  previous_label: string;
+  phone: number;
+  previous_phone: number;
+  focus: number;
+  previous_focus: number;
+  reels: number;
+  previous_reels: number;
+  opens: number;
+  previous_opens: number;
+  late_night: number;
+}
+
+export interface InsightNote {
+  kind: "win" | "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface InsightsResponse {
+  days: number;
+  start: string;
+  end: string;
+  previous_start: string;
+  previous_end: string;
+  has_data: boolean;
+  summary: InsightSummary;
+  daily: InsightDay[];
+  apps: InsightApp[];
+  categories: InsightCategory[];
+  late_night: {
+    label: string;
+    hours: { hour: number; minutes: number; previous_minutes: number }[];
+    apps: {
+      package: string;
+      app_name: string;
+      minutes: number;
+      nights: number;
+    }[];
+  };
+  habits: {
+    screen_budget: number;
+    under_budget_days: number;
+    over_budget_days: number;
+    current_focus_streak: number;
+    longest_focus_streak: number;
+    current_budget_streak: number;
+    avg_first_open: string | null;
+    avg_last_close: string | null;
+  };
+  insights: InsightNote[];
+}
+
 export interface TrackingSourceStatus {
   connected: boolean;
   days: number;

@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Timer,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -379,6 +380,9 @@ export function LandingPage() {
           <a href="#faq">FAQ</a>
         </nav>
         <div className="landing-nav-right">
+          <Link to="/demo" className="landing-nav-link">
+            Live demo
+          </Link>
           {user ? (
             <a className="landing-nav-link" href="/app">
               Open dashboard
@@ -440,6 +444,11 @@ export function LandingPage() {
             </>
           )}
         </div>
+
+        <Link to="/demo" className="landing-demo-link">
+          Explore the live demo
+          <ArrowRight size={15} />
+        </Link>
 
         <p className="landing-note">
           {user
@@ -523,6 +532,13 @@ export function LandingPage() {
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Focus map</strong><em>Home</em></div>
                   <p>Four months by default, the full year on demand. Click any day for its report.</p>
+                </div>
+              </div>
+              <div className="feature-item">
+                <span className="feature-icon"><Sparkles size={14} /></span>
+                <div className="feature-copy">
+                  <div className="feature-title"><strong>Insights</strong><em>Web</em></div>
+                  <p>Week-over-week movement, app and category movers, late-night habits, streaks and a CSV export.</p>
                 </div>
               </div>
               <div className="feature-item">

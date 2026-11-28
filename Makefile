@@ -1,4 +1,4 @@
-.PHONY: up down logs clean build-ui run
+.PHONY: up down logs clean build-ui run deploy
 
 # Docker single-service image (backend serves the built UI on API_PORT).
 up:
@@ -23,3 +23,9 @@ run: build-ui
 	cd backend && ../backend/.venv/bin/python -c "import sys" 2>/dev/null || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -q -r backend/requirements.txt
 	API_PORT=8180 backend/.venv/bin/uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8180
+
+# Build the UI, mirror it into backend/dist, then deploy the linked
+# FastAPI Cloud app from the repository root.
+deploy: build-ui
+	rsync -a --delete frontend/dist/ backend/dist/
+	backend/.venv/bin/fastapi deploy .

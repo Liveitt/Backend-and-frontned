@@ -21,7 +21,7 @@ import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, Range } from "../types";
-import { formatMinutes, formatNumber, longDate, parseDay } from "../utils";
+import { formatMinutes, formatNumber, longDate } from "../utils";
 
 const SLICE = [
   "#e9e3d9",
@@ -111,19 +111,52 @@ export function HomePage() {
   const analytics = useApi<AnalyticsResponse>(`/analytics?days=${days}`);
   const [bRange, setBRange] = useState<"four" | "year" | "month">("four");
   const bNow = new Date();
+  const bTodayUtc = Date.UTC(
+    bNow.getFullYear(),
+    bNow.getMonth(),
+    bNow.getDate(),
+  );
   const fourStart = new Date(bNow.getFullYear(), bNow.getMonth() - 3, 1);
   const fourDays = Math.max(
     7,
-    Math.floor((bNow.getTime() - fourStart.getTime()) / 86_400_000) + 1,
+    Math.floor(
+      (bTodayUtc -
+        Date.UTC(
+          fourStart.getFullYear(),
+          fourStart.getMonth(),
+          fourStart.getDate(),
+        )) /
+        86_400_000,
+    ) + 1,
   );
   const monthDays = Math.max(1, bNow.getDate());
-  const bDays = bRange === "year" ? 365 : bRange === "month" ? monthDays : fourDays;
+  const yearStart = new Date(bNow.getFullYear(), 0, 1);
+  const yearDays = Math.max(
+    1,
+    Math.floor(
+      (bTodayUtc -
+        Date.UTC(
+          yearStart.getFullYear(),
+          yearStart.getMonth(),
+          yearStart.getDate(),
+        )) /
+        86_400_000,
+    ) + 1,
+  );
+  const bDays =
+    bRange === "year" ? yearDays : bRange === "month" ? monthDays : fourDays;
   const bLabel =
     bRange === "year"
-      ? "Last 12 months"
+      ? String(bNow.getFullYear())
       : bRange === "month"
         ? bNow.toLocaleDateString("en-US", { month: "long" })
         : "Last 4 months";
+  const bPeriodLabel =
+    bRange === "year"
+      ? "this year"
+      : bRange === "month"
+        ? bNow.toLocaleDateString("en-US", { month: "long" })
+        : "last 4 months";
   const browser = useApi<BrowserReport>(`/browser?days=${bDays}&light=1`);
 
   const phoneReady = !!activity.data && !!analytics.data;
@@ -165,14 +198,29 @@ export function HomePage() {
       const bMax = Math.max(1, ...bDaily.map((d) => d.minutes));
       const byDate = new Map(bDaily.map((d) => [d.date, d]));
       const bCells: HeatCell[] = [];
-      const lastDay = parseDay(bdata.end.slice(0, 10));
+      const today = new Date(
+        bNow.getFullYear(),
+        bNow.getMonth(),
+        bNow.getDate(),
+      );
+      const firstDay =
+        bRange === "year"
+          ? new Date(bNow.getFullYear(), 0, 1)
+          : bRange === "four"
+            ? fourStart
+            : new Date(bNow.getFullYear(), bNow.getMonth(), 1);
+      const lastDay =
+        bRange === "year"
+          ? new Date(bNow.getFullYear(), 11, 31)
+          : new Date(bNow.getFullYear(), bNow.getMonth() + 1, 0);
       for (
-        let day = parseDay(bdata.start.slice(0, 10));
+        let day = new Date(firstDay);
         day <= lastDay;
         day.setDate(day.getDate() + 1)
       ) {
         const iso = day.toLocaleDateString("en-CA");
-        const entry = byDate.get(iso);
+        const future = day.getTime() > today.getTime();
+        const entry = future ? undefined : byDate.get(iso);
         const minutes = entry?.minutes ?? 0;
         bCells.push({
           date: iso,
@@ -183,7 +231,7 @@ export function HomePage() {
             minutes <= 0
               ? 0
               : Math.min(6, 1 + Math.round((minutes / bMax) * 5)),
-          future: false,
+          future,
         });
       }
       const bTotal = bDaily.reduce((sum, d) => sum + d.minutes, 0);
@@ -194,8 +242,8 @@ export function HomePage() {
         days: bCells,
         hours: [],
         total_minutes: bTotal,
-        start: bdata.start,
-        end: bdata.end,
+        start: firstDay.toLocaleDateString("en-CA"),
+        end: lastDay.toLocaleDateString("en-CA"),
       };
       const bTop = bdata.domains.slice(0, 8);
       const bRest = bdata.domains.slice(8);
@@ -326,7 +374,7 @@ export function HomePage() {
               <div className="card-head">
                 <div>
                   <h2 className="card-title">Where the time went</h2>
-                  <p className="card-sub">Top sites · last 4 months</p>
+                  <p className="card-sub">Top sites · {bPeriodLabel}</p>
                 </div>
                 <Link to="/app/browser" className="btn">
                   Full detail

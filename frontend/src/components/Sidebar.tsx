@@ -8,12 +8,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
+  Sparkles,
   Target,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 const items = [
   { to: "/app", label: "Home", icon: House, end: true },
+  { to: "/app/insights", label: "Insights", icon: Sparkles, end: false },
   { to: "/app/day", label: "Avg usage", icon: CalendarDays, end: false },
   { to: "/app/activity", label: "Activity", icon: Activity, end: false },
   { to: "/app/browser", label: "Browser", icon: Globe2, end: false },

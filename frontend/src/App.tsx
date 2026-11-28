@@ -13,7 +13,9 @@ import { Sidebar } from "./components/Sidebar";
 import { CookieNotice } from "./components/CookieNotice";
 import { ToastProvider } from "./components/Toast";
 import { LandingPage } from "./pages/Landing";
+import { DemoPage } from "./pages/Demo";
 import { HomePage } from "./pages/Home";
+import { InsightsPage } from "./pages/Insights";
 import { DayPage } from "./pages/Day";
 import { ActivityPage } from "./pages/Activity";
 import { AppDetailPage } from "./pages/AppDetail";
@@ -87,6 +89,7 @@ export default function App() {
             <ScrollToTop />
             <Routes>
               <Route path="/" element={<LandingPage />} />
+              <Route path="/demo" element={<DemoPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/cookies" element={<CookiePolicyPage />} />
@@ -102,6 +105,7 @@ export default function App() {
                 }
               >
                 <Route index element={<HomePage />} />
+                <Route path="insights" element={<InsightsPage />} />
                 <Route path="day" element={<DayPage />} />
                 <Route path="activity" element={<ActivityPage />} />
                 <Route path="activity/:package" element={<AppDetailPage />} />
