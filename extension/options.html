@@ -15,38 +15,6 @@
       </header>
 
       <section class="card">
-        <div class="card-head">
-          <h1>Browser tracking</h1>
-          <p>Counts the active tab by domain and syncs it to your own backend.</p>
-        </div>
-        <label class="toggle">
-          <input type="checkbox" id="enabled" />
-          <span>Track browser time</span>
-        </label>
-      </section>
-
-      <section class="card">
-        <h2>Backend</h2>
-        <div class="presets">
-          <button id="preset-cloud" type="button" class="ghost">Use hosted Liveit</button>
-          <button id="preset-local" type="button" class="ghost">Use localhost</button>
-        </div>
-        <label for="backend">Base URL</label>
-        <div class="row">
-          <input id="backend" type="url" spellcheck="false" />
-          <button id="save" type="button">Save</button>
-          <button id="test" class="ghost" type="button">Test</button>
-        </div>
-        <p id="status" class="status" role="status"></p>
-        <p class="hint">
-          Already connected to hosted Liveit — just browse. Use the presets
-          only if you run your own backend: <strong>Use hosted
-          Liveit</strong> for the website, <strong>Use localhost</strong> for
-          your own machine.
-        </p>
-      </section>
-
-      <section class="card">
         <h2>Today</h2>
         <div class="stats">
           <div>
@@ -70,6 +38,7 @@
           <button id="sync" type="button">Sync now</button>
           <a id="dashboard" href="#" target="_blank" rel="noreferrer">Open dashboard</a>
         </div>
+        <p id="status" class="status" role="status"></p>
       </section>
 
       <section class="card">

@@ -94,62 +94,6 @@ h2 {
   color: var(--text);
 }
 
-label {
-  display: block;
-  margin-bottom: 6px;
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 18px 0 0;
-  font-family: inherit;
-  font-size: 13px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--green);
-}
-
-.row {
-  display: flex;
-  gap: 8px;
-}
-
-.presets {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-input[type="url"] {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text);
-  font: 12px var(--mono);
-  outline: none;
-}
-
-input[type="url"]:focus {
-  border-color: var(--green);
-}
-
 button,
 .actions a {
   display: inline-flex;
@@ -165,7 +109,6 @@ button,
   text-decoration: none;
 }
 
-button.ghost,
 .actions a {
   border-color: var(--border);
   background: transparent;
@@ -196,15 +139,6 @@ button:disabled {
   font-size: 10.5px;
   line-height: 1.6;
   color: var(--faint);
-}
-
-.hint code {
-  padding: 1px 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  color: var(--muted);
 }
 
 .stats {

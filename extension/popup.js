@@ -69,12 +69,7 @@ async function refresh() {
     state.textContent = "starting";
     return;
   }
-  state.textContent = result.focus?.active
-    ? "focus mode"
-    : result.enabled
-      ? "tracking"
-      : "paused";
-  state.classList.toggle("paused", !result.enabled && !result.focus?.active);
+  state.textContent = result.focus?.active ? "focus mode" : "tracking";
   state.classList.toggle("focus", Boolean(result.focus?.active));
   total.textContent = formatMinutes(result.totalMinutes);
   totalSub.textContent = `browser time today · ${result.totalOpens ?? 0} visit${(result.totalOpens ?? 0) === 1 ? "" : "s"}`;
@@ -99,8 +94,6 @@ sync.addEventListener("click", async () => {
     await refresh();
   } else if (result?.reason === "empty") {
     lastSync.textContent = "nothing tracked yet";
-  } else if (result?.reason === "disabled") {
-    lastSync.textContent = "tracking is paused";
   } else if (result?.reason) {
     lastSync.textContent = `sync failed: ${result.reason}`;
   }

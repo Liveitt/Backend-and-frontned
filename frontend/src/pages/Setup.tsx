@@ -473,7 +473,7 @@ export function SetupPage() {
                 <strong>Browse normally</strong>
                 <p>
                   It records minutes and visits per site, pauses when you step
-                  away, and syncs every five minutes.
+                  away, and syncs every minute.
                 </p>
               </div>
             </li>

@@ -70,10 +70,6 @@ body {
   color: var(--muted);
 }
 
-.state.paused {
-  color: var(--faint);
-}
-
 .state.focus {
   color: #8ee0a5;
   border-color: rgba(48, 209, 88, 0.25);

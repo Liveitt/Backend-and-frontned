@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
+import { useApi } from "../hooks";
+import type { FocusLockResponse } from "../types";
 
 const FAQ = [
   {
@@ -328,6 +330,8 @@ function RevealGroup({
 
 export function LandingPage() {
   const { user, loading, logout } = useAuth();
+  const lock = useApi<FocusLockResponse>("/focus/lock");
+  const focusActive = Boolean(lock.data?.active);
   const [config, setConfig] = useState<{ google: boolean } | null>(null);
   const [tour, setTour] = useState("overview");
 
@@ -347,8 +351,15 @@ export function LandingPage() {
   }, []);
 
   const signOut = async () => {
-    await logout();
-    window.location.reload();
+    if (focusActive) return;
+    try {
+      await logout();
+      window.location.reload();
+    } catch (cause) {
+      window.alert(
+        cause instanceof Error ? cause.message : "Could not sign out",
+      );
+    }
   };
 
   const message =
@@ -417,8 +428,18 @@ export function LandingPage() {
                 Open dashboard
                 <ArrowRight size={16} />
               </a>
-              <button type="button" className="landing-signout" onClick={signOut}>
-                Sign out
+              <button
+                type="button"
+                className="landing-signout"
+                onClick={signOut}
+                disabled={focusActive}
+                title={
+                  focusActive
+                    ? "Focus mode is active. Finish it in Focus to sign out."
+                    : undefined
+                }
+              >
+                {focusActive ? "Focus mode · sign-out locked" : "Sign out"}
               </button>
             </>
           ) : config === null || loading ? (
@@ -959,10 +980,6 @@ export function LandingPage() {
         </nav>
         <span>One workspace · local-first</span>
       </footer>
-      <p className="landing-team">
-        Built by Team CodeX — Manjit Gupta · Krish Sahu · Aashi Gupta · Iram
-        Naaz
-      </p>
     </main>
   );
 }

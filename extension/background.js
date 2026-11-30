@@ -176,7 +176,6 @@ async function getSettings() {
   const stored = await ext.storage.local.get(SETTINGS_KEY);
   const value = stored[SETTINGS_KEY] || {};
   return {
-    enabled: value.enabled !== false,
     backendUrl: normalizeBackend(value.backendUrl || DEFAULT_BACKEND),
   };
 }
@@ -206,6 +205,11 @@ function domainMatches(host, allowed) {
   const clean = normalizeDomain(allowed);
   if (!clean || !host) return false;
   return host === clean || host.endsWith(`.${clean}`);
+}
+
+function isDashboardHost(host, settings) {
+  const backendHost = hostOf(settings.backendUrl);
+  return Boolean(backendHost && domainMatches(host, backendHost));
 }
 
 async function refreshFocusLock() {
@@ -258,8 +262,7 @@ async function getFocusLock(force = false) {
 
 function focusAllows(host, focus, settings) {
   if (!focus?.active) return true;
-  const backendHost = hostOf(settings.backendUrl);
-  if (backendHost && domainMatches(host, backendHost)) return true;
+  if (isDashboardHost(host, settings)) return true;
   return (focus.allowedDomains || []).some((domain) =>
     domainMatches(host, domain),
   );
@@ -389,7 +392,7 @@ async function flush(endMs = Date.now()) {
   let end = endMs;
   // The service worker can be suspended by Chrome. Only count up to the last
   // minute it was actually alive, so an overnight sleep is not one long visit.
-  if (current.lastSeen && end - current.lastSeen > 120_000) {
+  if (current.lastSeen && end - current.lastSeen > 300_000) {
     end = current.lastSeen;
   }
   const minutes = Math.max(0, Math.round((end - start) / 60_000));
@@ -484,11 +487,6 @@ async function tick() {
     }
   }
 
-  const settings = await getSettings();
-  if (!settings.enabled) {
-    await flush();
-    return;
-  }
   if (!(await browserFocused()) || (await idleState()) !== "active") {
     await flush();
     return;
@@ -497,6 +495,14 @@ async function tick() {
   const active = await activeTab();
   if (!active) {
     await flush();
+    return;
+  }
+
+  // The dashboard is never a tracked site. Opening or refreshing it should
+  // push the live session to the backend so the page shows current time.
+  if (isDashboardHost(active.host, settings)) {
+    await flush();
+    await syncDay(today);
     return;
   }
 
@@ -519,18 +525,43 @@ function browserName() {
 
 async function syncDay(day = dayKey()) {
   const settings = await getSettings();
-  if (!settings.enabled) return { ok: false, reason: "disabled" };
-
-  // Close the live session before sending so site minutes and the session
-  // timeline describe the same interval.
-  if (day === dayKey()) {
-    await flush(Date.now());
-  }
 
   const data = await readDay(day);
+  const current = await readCurrent();
+  const now = Date.now();
+  const live =
+    current && dayKey(new Date(current.start)) === day ? current : null;
+  const liveEnd = live
+    ? Math.min(now, (live.lastSeen || live.start) + 300_000)
+    : now;
+  const liveMinutes = live
+    ? Math.max(0, Math.round((liveEnd - live.start) / 60_000))
+    : 0;
+
+  // Send the live session as part of the aggregate without closing it. The
+  // server replaces today's browser rows, so the next sync carries the same
+  // total forward instead of double-counting it.
+  const siteMap = new Map(
+    Object.values(data.sites).map((site) => [site.domain, { ...site }]),
+  );
+  if (live) {
+    const site = siteMap.get(live.domain) || {
+      domain: live.domain,
+      label: live.label,
+      category: live.category,
+      minutes: 0,
+      opens: 0,
+    };
+    site.label = live.label;
+    site.category = live.category;
+    site.minutes += liveMinutes;
+    site.opens = Math.max(1, site.opens || 0);
+    siteMap.set(live.domain, site);
+  }
+
   // Sync sites with real minutes, but also sites that were only opened
   // briefly: their visit counts still prove the tracker is alive.
-  const sites = Object.values(data.sites)
+  const sites = [...siteMap.values()]
     .filter((site) => site.minutes > 0 || (site.opens || 0) > 0)
     .map((site) => ({
       domain: site.domain,
@@ -545,6 +576,17 @@ async function syncDay(day = dayKey()) {
     return { ok: false, reason: "empty" };
   }
 
+  const sessions = [...data.sessions];
+  if (live && liveMinutes > 0) {
+    sessions.push({
+      domain: live.domain,
+      label: live.label,
+      start: new Date(live.start).toISOString(),
+      end: new Date(liveEnd).toISOString(),
+      minutes: liveMinutes,
+    });
+  }
+
   try {
     const response = await fetch(`${settings.backendUrl}/api/ingest/browser`, {
       method: "POST",
@@ -553,7 +595,7 @@ async function syncDay(day = dayKey()) {
         day,
         browser: browserName(),
         sites,
-        sessions: data.sessions.slice(-800),
+        sessions: sessions.slice(-800),
       }),
       cache: "no-store",
       credentials: "omit",
@@ -603,7 +645,6 @@ async function status() {
     );
   }
   return {
-    enabled: settings.enabled,
     backendUrl: settings.backendUrl,
     current: current
       ? {
@@ -635,13 +676,16 @@ async function status() {
 }
 
 async function ensureAlarms() {
-  if (!(await ext.alarms.get(TICK_ALARM))) {
+  const tick = await ext.alarms.get(TICK_ALARM);
+  if (!tick || tick.periodInMinutes !== 1) {
     ext.alarms.create(TICK_ALARM, { periodInMinutes: 1 });
   }
-  if (!(await ext.alarms.get(SYNC_ALARM))) {
-    ext.alarms.create(SYNC_ALARM, { periodInMinutes: 5, delayInMinutes: 1 });
+  const sync = await ext.alarms.get(SYNC_ALARM);
+  if (!sync || sync.periodInMinutes !== 1) {
+    ext.alarms.create(SYNC_ALARM, { periodInMinutes: 1 });
   }
-  if (!(await ext.alarms.get(FOCUS_ALARM))) {
+  const focus = await ext.alarms.get(FOCUS_ALARM);
+  if (!focus || focus.periodInMinutes !== 1) {
     ext.alarms.create(FOCUS_ALARM, { periodInMinutes: 1 });
   }
 }

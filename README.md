@@ -3,6 +3,8 @@
 A single-workspace dashboard for time, focus and attention. Warm ink and bone, an editorial
 serif, and a single green signal: the focus heatmap.
 
+For a plain-language walkthrough of the stack, data flow and architecture, see [`TECHNICAL.md`](TECHNICAL.md).
+
 Liveit is made of two clients that talk to one local backend:
 
 - **React web app** — a public landing page with Google sign-in and a read-only live demo, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
@@ -247,8 +249,7 @@ Install:
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder.
-4. Set the backend URL in the extension options. The default is `http://localhost:8180`; a LAN backend asks for host permission.
-5. Keep it enabled. It syncs every five minutes and can sync immediately from the popup.
+4. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 

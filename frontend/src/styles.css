@@ -4048,6 +4048,18 @@ ol {
   white-space: nowrap;
 }
 
+.account-focus-note {
+  margin: -14px 26px 22px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.account-focus-note a {
+  color: #e9e3d9;
+  text-underline-offset: 3px;
+}
+
 .techniques-card {
   margin-top: 0;
 }
@@ -5816,23 +5828,6 @@ ol {
   color: var(--text);
 }
 
-.legal-team {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 12px;
-  border-top: 1px solid #2a2621;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--faint);
-}
-
-.legal-team span:first-child {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-}
-
 .legal-links {
   display: flex;
   flex-wrap: wrap;
@@ -6239,6 +6234,12 @@ samp {
   color: var(--text);
 }
 
+.landing-signout:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
 .landing-setup-note {
   max-width: 370px;
   font-size: 11px;
@@ -6600,17 +6601,6 @@ samp {
   border-top: 1px solid #2a2621;
   font-size: 11px;
   color: var(--faint);
-}
-
-.landing-team {
-  margin: 12px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid #2a2621;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--faint);
-  text-align: center;
-  text-wrap: pretty;
 }
 
 @media (max-width: 900px) {

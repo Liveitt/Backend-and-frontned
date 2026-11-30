@@ -26,15 +26,12 @@ aggregate to your own Liveit backend.
    [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome
    store) — see `STORE_LISTING.md` for the prepared listing.
 
-It comes pre-connected to hosted Liveit — just browse. Only open
-the extension settings if you run your own backend:
-   - **Use hosted Liveit** — `https://liveit.fastapicloud.dev` (default)
-   - **Use localhost** — `http://localhost:8180`
-   - Another machine: enter `http://<LAN-IP>:8180` and allow the permission prompt.
+It comes pre-connected to hosted Liveit — just browse. There is no backend
+or tracking configuration to set up inside the extension.
 
 The extension starts tracking immediately. The badge shows today's browser
-time; the popup shows minutes and visits per site. It syncs every five
-minutes and whenever **Sync now** is pressed.
+time; the popup shows minutes and visits per site. It syncs every minute,
+when the dashboard loads or refreshes, and whenever **Sync now** is pressed.
 
 ## Focus mode
 
@@ -56,7 +53,7 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 | `alarms` | Wake the service worker once a minute and sync every five. |
 | `idle` | Stop counting when the computer is idle or locked. |
 | `webNavigation` | Enforce focus mode before a blocked site starts loading. |
-| Host access | Post to the Liveit backend. `localhost:8180`, `127.0.0.1:8180` and `*.fastapicloud.dev` are declared; any other backend asks for permission when saved. |
+| Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:8180` and `127.0.0.1:8180`). |
 
 ## What is stored
 
@@ -90,8 +87,9 @@ with operating-system permissions; this extension is the browser half only.
 
 - `manifest.json` — MV3 manifest and permissions.
 - `background.js` — active-tab timer, daily aggregate, sync, badge, focus enforcement.
+- `bridge.js` — lets the dashboard request a live sync when it loads or refreshes.
 - `blocked.html` / `blocked.css` / `blocked.js` — full-page focus screen.
-- `options.html` / `options.js` — backend presets, pause, test, sync.
+- `options.html` / `options.js` — today's totals, permissions and sync.
 - `popup.html` / `popup.js` — today's total and visits, active site, top sites.
 - `icons/` — extension icons.
 

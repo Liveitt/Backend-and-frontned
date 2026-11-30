@@ -67,15 +67,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const logout = useCallback(async () => {
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
-    } finally {
-      clearApiCache();
-      setUser(null);
+    const response = await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!response.ok && response.status !== 401) {
+      let detail = "Could not sign out";
+      try {
+        const body = (await response.json()) as { detail?: unknown };
+        if (body?.detail) detail = String(body.detail);
+      } catch {
+        /* keep the fallback message */
+      }
+      throw new Error(detail);
     }
+    clearApiCache();
+    setUser(null);
   }, []);
 
   return (

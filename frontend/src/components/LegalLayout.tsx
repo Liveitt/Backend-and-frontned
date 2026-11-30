@@ -22,10 +22,6 @@ export function LegalFooter() {
         <Link to="/accessibility">Accessibility</Link>
         <Link to="/contact">Contact</Link>
       </nav>
-      <div className="legal-team">
-        <span>Built by Team CodeX</span>
-        <span>Manjit Gupta · Krish Sahu · Aashi Gupta · Iram Naaz</span>
-      </div>
     </footer>
   );
 }

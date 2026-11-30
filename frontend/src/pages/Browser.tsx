@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowLeft, Download, Globe2, Puzzle } from "lucide-react";
@@ -9,6 +9,18 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
 import type { BrowserReport } from "../types";
+
+function useExtensionSync(reload: () => void) {
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.data?.type === "liveit-sync-done") reload();
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "liveit-sync-now" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, [reload]);
+}
 
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);
@@ -116,6 +128,7 @@ export function BrowserPage() {
   const [days, setDays] = useState("30");
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
   const navigate = useNavigate();
+  useExtensionSync(report.reload);
 
   if (report.error && !report.data) {
     return <ErrorState message={report.error} onRetry={report.reload} />;
@@ -269,6 +282,7 @@ export function BrowserSitePage() {
   const report = useApi<BrowserReport>(
     domain ? `/browser?days=${days}&domain=${encodeURIComponent(domain)}` : null,
   );
+  useExtensionSync(report.reload);
 
   const back = (
     <Link to="/app/browser" className="back-link">

@@ -5,14 +5,14 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
 from ..database import get_db
-from ..models import AuthSession, User
+from ..models import AuthSession, Profile, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -295,6 +295,16 @@ def logout(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
+    profile = db.get(Profile, 1)
+    if (
+        profile is not None
+        and profile.focus_lock_until is not None
+        and profile.focus_lock_until > datetime.utcnow()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Focus mode is active. Finish focus mode before signing out.",
+        )
     token = request.cookies.get(COOKIE)
     if token:
         user = session_user(db, token)

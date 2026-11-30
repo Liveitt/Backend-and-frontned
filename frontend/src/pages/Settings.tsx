@@ -9,7 +9,11 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
-import type { AppsOverview, ProfileResponse } from "../types";
+import type {
+  AppsOverview,
+  FocusLockResponse,
+  ProfileResponse,
+} from "../types";
 
 interface Flags {
   apps: boolean;
@@ -50,6 +54,7 @@ function ToggleRow({
 export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
   const apps = useApi<AppsOverview>("/apps?days=90");
+  const lock = useApi<FocusLockResponse>("/focus/lock");
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -76,6 +81,14 @@ export function SettingsPage() {
   const [exporting, setExporting] = useState(false);
   const [syncInterval, setSyncInterval] = useState(15);
   const [overlay, setOverlay] = useState(false);
+
+  const focusActive = Boolean(lock.data?.active);
+
+  useEffect(() => {
+    if (!focusActive) return;
+    const timer = window.setInterval(() => lock.reload(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [focusActive, lock.reload]);
 
   useEffect(() => {
     if (!data) return;
@@ -174,9 +187,19 @@ export function SettingsPage() {
   };
 
   const handleSignOut = async () => {
+    if (focusActive) {
+      toast("Focus mode is active. Finish it before signing out.");
+      return;
+    }
     setSigningOut(true);
-    await logout();
-    navigate("/", { replace: true });
+    try {
+      await logout();
+      navigate("/", { replace: true });
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "Could not sign out");
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   const toggleAllowed = (packageName: string) => {
@@ -321,11 +344,22 @@ export function SettingsPage() {
               type="button"
               className="btn"
               onClick={handleSignOut}
-              disabled={signingOut}
+              disabled={signingOut || focusActive}
+              title={
+                focusActive
+                  ? "Focus mode is active. Finish it in Focus to sign out."
+                  : undefined
+              }
             >
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
+          {focusActive && (
+            <p className="account-focus-note">
+              Focus mode is on, so signing out is locked.{" "}
+              <Link to="/app/focus">Finish focus</Link> to sign out.
+            </p>
+          )}
         </motion.section>
 
         <motion.section
