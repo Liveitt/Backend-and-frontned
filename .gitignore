@@ -1,0 +1,38 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+.gradle/
+android/.gradle/
+android/app/build/
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# data and secrets
+/data/
+backend/data/
+*.db
+.env
+local.properties
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+.vscode/
+
+# reference clone of the Apple design skill (third-party, has its own .git)
+.design-rules/
+
+# logs
+*.log
+
+# FastAPI Cloud local link (machine-specific)
+.fastapicloud/

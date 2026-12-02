@@ -1,0 +1,111 @@
+# Liveit Browser Tracker
+
+A Manifest V3 extension for Chrome, Edge and Firefox. It counts active
+browser-tab time and visits by site (hostname only) and syncs a daily
+aggregate to your own Liveit backend.
+
+## Install
+
+### Chrome / Edge (free, permanent)
+
+1. Download `liveit-browser-extension.zip` from the dashboard
+   (`/liveit-browser-extension.zip`) and unzip it.
+2. Open `chrome://extensions` (or `edge://extensions`).
+3. Turn on **Developer mode**.
+4. Choose **Load unpacked** and select the unzipped folder.
+5. Pin the extension if you want the badge and popup visible.
+
+### Firefox (free, temporary until store-signed)
+
+1. Download and unzip the same zip.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Choose **Load Temporary Add-on** and pick `manifest.json` inside the
+   unzipped folder.
+4. Note: stock Firefox removes temporary add-ons on every restart. The
+   permanent fix is publishing on
+   [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome
+   store) — see `STORE_LISTING.md` for the prepared listing.
+
+It comes pre-connected to hosted Liveit — just browse. There is no backend
+or tracking configuration to set up inside the extension.
+
+The extension starts tracking immediately. The badge shows today's browser
+time; the popup shows minutes and visits per site. It syncs every minute,
+when the dashboard loads or refreshes, and whenever **Sync now** is pressed.
+
+## Focus mode
+
+While a focus block is running in the Liveit dashboard, the extension checks
+the public focus-lock endpoint. Any top-level site that is not explicitly
+exempted is replaced by a full-page focus screen, and is released back to the
+site when the block ends. The Liveit dashboard itself is always allowed.
+
+Manage exemptions from **Settings → Focus mode → Allowed websites** in the
+dashboard. A domain also covers its subdomains (`github.com` covers
+`gist.github.com`). Nothing needs to be configured inside the extension.
+
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| `tabs` | Read the active tab's hostname. This is what produces the “read your browsing history” install warning. |
+| `storage` | Keep today's totals in the browser until they are synced. |
+| `alarms` | Wake the service worker once a minute and sync every five. |
+| `idle` | Stop counting when the computer is idle or locked. |
+| `webNavigation` | Enforce focus mode before a blocked site starts loading. |
+| Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:8180` and `127.0.0.1:8180`). |
+
+## What is stored
+
+- Hostname only, for example `github.com`.
+- Minutes and number of visits for that hostname today.
+- Session start and end times for the timeline.
+
+It does not store or send full URLs, paths, query strings, page content, form
+data, cookies or credentials. It does not run a content script.
+
+## What it cannot see
+
+A browser extension only sees browser tabs. It cannot see native desktop apps
+such as Finder, Excel, Slack desktop or a terminal. Those need a desktop agent
+with operating-system permissions; this extension is the browser half only.
+
+## How tracking works
+
+- Only the active tab in the focused browser window counts.
+- Switching tabs or domains closes the current visit and starts another.
+  Each focus counts as one visit, so “visits” means times you came back to
+  that site.
+- Losing window focus or going idle closes the visit.
+- A stale visit is capped at the last minute the service worker was awake, so
+  an overnight sleep is not counted as one long session.
+- Data is sent to `POST /api/ingest/browser`; the dashboard reads `/api/browser`.
+- Phone app usage lives in separate tables, so a browser sync never overwrites
+  Android data.
+
+## Files
+
+- `manifest.json` — MV3 manifest and permissions.
+- `background.js` — active-tab timer, daily aggregate, sync, badge, focus enforcement.
+- `bridge.js` — lets the dashboard request a live sync when it loads or refreshes.
+- `blocked.html` / `blocked.css` / `blocked.js` — full-page focus screen.
+- `options.html` / `options.js` — today's totals, permissions and sync.
+- `popup.html` / `popup.js` — today's total and visits, active site, top sites.
+- `icons/` — extension icons.
+
+## Rebuild the download zips
+
+After changing any extension file, rebuild the zips the dashboard serves:
+
+```bash
+./extension/build.sh
+```
+
+This produces `frontend/public/liveit-browser-extension.zip` (Chrome/Edge)
+and `frontend/public/liveit-firefox.zip` (Firefox background-scripts build).
+Rebuild the frontend afterwards so `dist/` picks up the new zips.
+
+## Develop
+
+Reload the extension from `chrome://extensions` after changing a file. Open the
+service worker console from the extension card for tracking logs and errors.

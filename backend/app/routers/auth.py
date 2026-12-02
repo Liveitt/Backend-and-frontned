@@ -1,0 +1,320 @@
+import json
+import os
+import secrets
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..core.audit import audit
+from ..database import get_db
+from ..models import AuthSession, Profile, User
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+COOKIE = "liveit_session"
+STATE_COOKIE = "liveit_oauth_state"
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v3/userinfo"
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    return os.getenv(name, str(default)).lower() in {"1", "true", "yes", "on"}
+
+
+def google_enabled() -> bool:
+    return bool(os.getenv("GOOGLE_CLIENT_ID") and os.getenv("GOOGLE_CLIENT_SECRET"))
+
+
+def frontend_url() -> str:
+    return os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
+
+
+def redirect_uri() -> str:
+    return os.getenv(
+        "OAUTH_REDIRECT_URI", f"{frontend_url()}/api/auth/google/callback"
+    )
+
+
+def _secure_cookie() -> bool:
+    return _env_bool("SESSION_COOKIE_SECURE", False)
+
+
+def _session_days() -> int:
+    return int(os.getenv("SESSION_DAYS", "30"))
+
+
+def _allowed_emails() -> set[str]:
+    raw = os.getenv("ALLOWED_EMAILS", "")
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def _user_payload(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name or user.email.split("@")[0],
+        "picture": user.picture,
+    }
+
+
+def _create_session(db: Session, user: User) -> str:
+    db.execute(delete(AuthSession).where(AuthSession.expires_at < datetime.utcnow()))
+    token = secrets.token_urlsafe(32)
+    db.add(
+        AuthSession(
+            token=token,
+            user_id=user.id,
+            expires_at=datetime.utcnow() + timedelta(days=_session_days()),
+        )
+    )
+    db.commit()
+    return token
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=_session_days() * 86_400,
+        httponly=True,
+        samesite="lax",
+        secure=_secure_cookie(),
+        path="/",
+    )
+
+
+def session_user(db: Session, token: str | None) -> User | None:
+    if not token:
+        return None
+    row = db.scalar(select(AuthSession).where(AuthSession.token == token))
+    if row is None:
+        return None
+    if row.expires_at < datetime.utcnow():
+        db.delete(row)
+        db.commit()
+        return None
+    return db.get(User, row.user_id)
+
+
+def _fail(reason: str, request: Request | None = None) -> RedirectResponse:
+    if request is not None:
+        audit(
+            "auth.login_failed",
+            reason=reason,
+            client=request.client.host if request.client else None,
+            method="google",
+        )
+    return RedirectResponse(f"{frontend_url()}/?auth={reason}", status_code=302)
+
+
+@router.get("/config")
+def auth_config() -> dict:
+    return {"google": google_enabled()}
+
+
+@router.get("/me")
+def me(request: Request, db: Session = Depends(get_db)) -> dict:
+    user = session_user(db, request.cookies.get(COOKIE))
+    return {"user": _user_payload(user) if user else None}
+
+
+def _redirect_uri_registered() -> bool:
+    """Google reports redirect mismatches on its own error page.
+
+    A quick preflight lets the app explain the fix locally instead of sending
+    the person to Google's generic "Access blocked" page. Network failures are
+    not treated as a mismatch; Google still gets the final say.
+    """
+    params = urllib.parse.urlencode(
+        {
+            "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+            "redirect_uri": redirect_uri(),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": "liveit-preflight",
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    request = urllib.request.Request(
+        f"{GOOGLE_AUTH}?{params}",
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            body = response.read(8192).decode("utf-8", "replace")
+            final_url = response.geturl()
+    except Exception:
+        return True
+    return (
+        "signin/oauth/error" not in final_url
+        and "redirect_uri_mismatch" not in body
+    )
+
+
+@router.get("/google/login")
+def google_login(request: Request) -> RedirectResponse:
+    if not google_enabled():
+        return _fail("not_configured", request)
+
+    if not _redirect_uri_registered():
+        audit(
+            "auth.login_failed",
+            reason="redirect_mismatch",
+            client=request.client.host if request.client else None,
+            method="google",
+        )
+        encoded = urllib.parse.quote(redirect_uri(), safe="")
+        return RedirectResponse(
+            f"{frontend_url()}/?auth=redirect_mismatch&redirect_uri={encoded}",
+            status_code=302,
+        )
+
+    state = secrets.token_urlsafe(24)
+    params = urllib.parse.urlencode(
+        {
+            "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+            "redirect_uri": redirect_uri(),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    response = RedirectResponse(f"{GOOGLE_AUTH}?{params}", status_code=302)
+    response.set_cookie(
+        STATE_COOKIE,
+        state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=_secure_cookie(),
+        path="/",
+    )
+    return response
+
+
+@router.get("/google/callback")
+def google_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    if error or not code or not state:
+        return _fail("error", request)
+    if request.cookies.get(STATE_COOKIE) != state:
+        return _fail("state", request)
+
+    try:
+        body = urllib.parse.urlencode(
+            {
+                "code": code,
+                "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+                "client_secret": os.getenv("GOOGLE_CLIENT_SECRET", ""),
+                "redirect_uri": redirect_uri(),
+                "grant_type": "authorization_code",
+            }
+        ).encode()
+        token_request = urllib.request.Request(
+            GOOGLE_TOKEN,
+            data=body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(token_request, timeout=20) as response:
+            tokens = json.loads(response.read().decode("utf-8"))
+
+        access_token = tokens.get("access_token")
+        if not access_token:
+            return _fail("error", request)
+
+        user_request = urllib.request.Request(
+            GOOGLE_USERINFO,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(user_request, timeout=20) as response:
+            info = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return _fail("error", request)
+
+    sub = str(info.get("sub") or "")
+    email = str(info.get("email") or "").lower()
+    if not sub or not email:
+        return _fail("error", request)
+
+    allowed = _allowed_emails()
+    if allowed and email not in allowed:
+        return _fail("not_allowed", request)
+
+    user = db.scalar(select(User).where(User.google_sub == sub))
+    if user is None:
+        user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(google_sub=sub, email=email)
+        db.add(user)
+
+    user.google_sub = sub
+    user.email = email
+    user.name = str(info.get("name") or email.split("@")[0])
+    user.picture = info.get("picture")
+    user.last_login = datetime.utcnow()
+    db.commit()
+    db.refresh(user)
+
+    token = _create_session(db, user)
+    response = RedirectResponse(f"{frontend_url()}/app", status_code=302)
+    _set_session_cookie(response, token)
+    response.delete_cookie(STATE_COOKIE, path="/")
+    audit(
+        "auth.login",
+        actor=user.email,
+        user_id=user.id,
+        method="google",
+        client=request.client.host if request.client else None,
+    )
+    return response
+
+
+@router.post("/logout")
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict:
+    profile = db.get(Profile, 1)
+    if (
+        profile is not None
+        and profile.focus_lock_until is not None
+        and profile.focus_lock_until > datetime.utcnow()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Focus mode is active. Finish focus mode before signing out.",
+        )
+    token = request.cookies.get(COOKIE)
+    if token:
+        user = session_user(db, token)
+        db.execute(delete(AuthSession).where(AuthSession.token == token))
+        db.commit()
+        audit(
+            "auth.logout",
+            actor=user.email if user else None,
+            user_id=user.id if user else None,
+            client=request.client.host if request.client else None,
+        )
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}

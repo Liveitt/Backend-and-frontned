@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { Flame, ShieldCheck } from "lucide-react";
+import { useApi } from "../hooks";
+import type { FocusLockResponse } from "../types";
+
+function remainingText(endsAt: number | null, now: number): string {
+  if (!endsAt) return "until you stop";
+  const seconds = Math.max(0, Math.round((endsAt - now) / 1000));
+  if (seconds <= 0) return "ending…";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  if (hours > 0) {
+    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  }
+  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+export function FocusStatusBar() {
+  const location = useLocation();
+  const lock = useApi<FocusLockResponse>("/focus/lock");
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!lock.data?.active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [lock.data?.active]);
+
+  useEffect(() => {
+    if (!lock.data?.active) return;
+    const timer = window.setInterval(() => lock.reload(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [lock.data?.active, lock.reload]);
+
+  if (!lock.data?.active || location.pathname === "/app/focus") return null;
+
+  const apps = lock.data.allowed?.length ?? 0;
+  const sites = lock.data.allowed_domains?.length ?? 0;
+
+  return (
+    <div className="focus-status-bar" role="status">
+      <span className="focus-status-icon">
+        <ShieldCheck size={14} />
+      </span>
+      <div className="focus-status-copy">
+        <strong>
+          <Flame size={11} /> {lock.data.label || "Focus"} is active
+        </strong>
+        <span>
+          {remainingText(lock.data.ends_at_epoch_ms, now)} left · {apps} app
+          {apps === 1 ? "" : "s"} and {sites} site{sites === 1 ? "" : "s"}{" "}
+          exempt
+        </span>
+      </div>
+      <Link to="/app/focus" className="focus-status-link">
+        Open focus
+      </Link>
+    </div>
+  );
+}

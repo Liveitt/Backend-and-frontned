@@ -1,0 +1,203 @@
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..focus_split import (
+    focus_package_set,
+    is_focus_app,
+    manual_focus_minutes,
+)
+from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+
+router = APIRouter(prefix="/api", tags=["day"])
+
+
+def _category_rows(apps: list[dict], total_app_minutes: int) -> list[dict]:
+    buckets: dict[str, dict] = {}
+    for app in apps:
+        category = app["category"] or "Other"
+        bucket = buckets.setdefault(
+            category,
+            {
+                "category": category,
+                "total_minutes": 0,
+                "total_opens": 0,
+                "total_reels": 0,
+                "apps": [],
+            },
+        )
+        bucket["total_minutes"] += app["minutes"]
+        bucket["total_opens"] += app["opens"]
+        bucket["total_reels"] += app["reels"]
+        bucket["apps"].append(
+            {
+                "package": app["package"],
+                "app_name": app["app_name"],
+                "avg_minutes": app["minutes"],
+                "focus": app["focus"],
+            }
+        )
+
+    rows = []
+    for bucket in buckets.values():
+        rows.append(
+            {
+                "category": bucket["category"],
+                "total_minutes": bucket["total_minutes"],
+                "avg_minutes": bucket["total_minutes"],
+                "share_pct": round(
+                    bucket["total_minutes"] / max(1, total_app_minutes) * 100
+                ),
+                "total_opens": bucket["total_opens"],
+                "avg_opens": bucket["total_opens"],
+                "total_reels": bucket["total_reels"],
+                "avg_reels": bucket["total_reels"],
+                "apps": sorted(
+                    bucket["apps"],
+                    key=lambda item: item["avg_minutes"],
+                    reverse=True,
+                ),
+            }
+        )
+    rows.sort(key=lambda item: item["total_minutes"], reverse=True)
+    return rows
+
+
+@router.get("/day/{day}")
+def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
+    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
+    apps_rows = db.scalars(
+        select(AppUsage)
+        .where(AppUsage.day == day)
+        .order_by(AppUsage.minutes.desc())
+    ).all()
+    session_rows = db.scalars(
+        select(AppSession)
+        .where(AppSession.day == day)
+        .order_by(AppSession.start.desc())
+    ).all()
+    recent_sessions = session_rows[:12]
+    hour_rows = db.scalars(
+        select(HourlyStat).where(HourlyStat.day == day).order_by(HourlyStat.hour)
+    ).all()
+
+    profile = db.get(Profile, 1)
+    allowed = focus_package_set(profile)
+    total_app_minutes = sum(app.minutes for app in apps_rows)
+    computed_focus = sum(
+        app.minutes
+        for app in apps_rows
+        if is_focus_app(app.package, app.category, allowed)
+    )
+    manual = manual_focus_minutes(db, day)
+
+    raw = stat.raw_screen_minutes if stat else 0
+    if not raw:
+        raw = (stat.screen_minutes + stat.focus_app_minutes) if stat else 0
+    if not raw:
+        raw = total_app_minutes
+
+    focus_app = stat.focus_app_minutes if stat else computed_focus
+    focus = stat.focus_minutes if stat else computed_focus + manual
+    screen = stat.screen_minutes if stat else max(0, raw - computed_focus)
+
+    apps = [
+        {
+            "package": app.package,
+            "app_name": app.app_name,
+            "category": app.category,
+            "minutes": app.minutes,
+            "opens": app.opens,
+            "touches": app.touches,
+            "reels": app.reels,
+            "share_pct": round(
+                app.minutes / max(1, total_app_minutes) * 100
+            ),
+            "focus": is_focus_app(app.package, app.category, allowed),
+        }
+        for app in apps_rows
+    ]
+
+    hourly = [
+        {
+            "hour": row.hour,
+            "screen": row.screen_minutes,
+            "focus": row.focus_minutes,
+        }
+        for row in hour_rows
+    ]
+    by_hour = {row["hour"]: row for row in hourly}
+    hourly = [
+        by_hour.get(
+            hour,
+            {"hour": hour, "screen": 0, "focus": 0},
+        )
+        for hour in range(24)
+    ]
+
+    category_by_package = {app.package: app.category for app in apps_rows}
+    hour_focus = [0] * 24
+    for session in session_rows:
+        category = category_by_package.get(session.package, "Other")
+        if not is_focus_app(session.package, category, allowed):
+            continue
+        cursor = session.start
+        while cursor < session.end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(session.end, boundary)
+            hour_focus[cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
+    if session_rows:
+        hourly = [
+            {**row, "focus": hour_focus[row["hour"]]} for row in hourly
+        ]
+    return {
+        "date": day.isoformat(),
+        "label": day.strftime("%b %d"),
+        "weekday": day.strftime("%a"),
+        "has_data": bool(stat or apps_rows or session_rows),
+        "summary": {
+            "phone_minutes": raw,
+            "screen_minutes": screen,
+            "focus_minutes": focus,
+            "focus_app_minutes": focus_app,
+            "manual_focus_minutes": manual,
+            "reels": stat.reels if stat else sum(app.reels for app in apps_rows),
+            "opens": stat.opens if stat else sum(app.opens for app in apps_rows),
+            "touches": stat.touches if stat else sum(app.touches for app in apps_rows),
+            "score": stat.score if stat else 0,
+        },
+        "apps": apps,
+        "categories": _category_rows(apps, total_app_minutes),
+        "hourly": hourly,
+        "sessions": [
+            {
+                "package": session.package,
+                "app_name": session.app_name,
+                "start": session.start.isoformat(),
+                "end": session.end.isoformat(),
+                "minutes": session.minutes,
+                "focus": is_focus_app(
+                    session.package,
+                    next(
+                        (
+                            app.category
+                            for app in apps_rows
+                            if app.package == session.package
+                        ),
+                        "Other",
+                    ),
+                    allowed,
+                ),
+            }
+            for session in recent_sessions
+        ],
+    }

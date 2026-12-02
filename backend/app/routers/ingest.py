@@ -1,0 +1,172 @@
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..focus_split import (
+    focus_package_set,
+    is_focus_app,
+    manual_focus_minutes,
+)
+from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..scoring import focus_score
+
+router = APIRouter(prefix="/api", tags=["ingest"])
+
+PRIVATE_HINTS = (
+    "camera",
+    "recorder",
+    "voicerecord",
+    "dialer",
+    "phone",
+    "contacts",
+    "settings",
+    "systemui",
+    "keyguard",
+    "permissioncontroller",
+    "credential",
+)
+
+
+def _is_private(package: str) -> bool:
+    name = package.lower()
+    return name == "android" or any(hint in name for hint in PRIVATE_HINTS)
+
+
+class AppPayload(BaseModel):
+    package: str = Field(min_length=1, max_length=180)
+    app_name: str = Field(min_length=1, max_length=120)
+    category: str = Field(default="Other", max_length=60)
+    minutes: int = Field(default=0, ge=0, le=1440)
+    opens: int = Field(default=0, ge=0)
+    touches: int = Field(default=0, ge=0)
+    reels: int = Field(default=0, ge=0)
+
+
+class HourlyPayload(BaseModel):
+    hour: int = Field(ge=0, le=23)
+    focus_minutes: int = Field(default=0, ge=0, le=1440)
+    screen_minutes: int = Field(default=0, ge=0, le=1440)
+
+
+class SessionPayload(BaseModel):
+    package: str = Field(min_length=1, max_length=180)
+    app_name: str = Field(default="App", max_length=120)
+    start: datetime
+    end: datetime
+    minutes: int = Field(default=1, ge=1, le=1440)
+
+
+class UsagePayload(BaseModel):
+    day: date | None = None
+    screen_minutes: int | None = Field(default=None, ge=0, le=1440)
+    focus_minutes: int | None = Field(default=None, ge=0, le=1440)
+    apps: list[AppPayload] = []
+    hourly: list[HourlyPayload] | None = None
+    sessions: list[SessionPayload] | None = None
+
+
+@router.post("/ingest/usage")
+def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
+    day = payload.day or date.today()
+    safe_apps = [app for app in payload.apps if not _is_private(app.package)]
+    profile = db.get(Profile, 1)
+    allowed = focus_package_set(profile)
+    focus_apps = [
+        app
+        for app in safe_apps
+        if is_focus_app(app.package, app.category, allowed)
+    ]
+    focus_app_minutes = sum(app.minutes for app in focus_apps)
+    raw_screen = payload.screen_minutes
+    if raw_screen is None:
+        raw_screen = sum(app.minutes for app in safe_apps)
+    raw_screen = max(raw_screen, focus_app_minutes)
+    screen = max(0, raw_screen - focus_app_minutes)
+    manual = manual_focus_minutes(db, day)
+    focus = focus_app_minutes + manual
+
+    # The phone reports the full day's app list, so replace rather than merge.
+    db.execute(delete(AppUsage).where(AppUsage.day == day))
+    db.flush()
+
+    for app in safe_apps:
+        row = db.scalar(
+            select(AppUsage).where(AppUsage.day == day, AppUsage.package == app.package)
+        )
+        if row is None:
+            row = AppUsage(day=day, package=app.package, app_name=app.app_name)
+            db.add(row)
+        row.app_name = app.app_name
+        row.category = app.category
+        row.minutes = app.minutes
+        row.opens = app.opens
+        row.touches = app.touches
+        row.reels = app.reels
+
+    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
+    if stat is None:
+        stat = DailyStat(day=day)
+        db.add(stat)
+    stat.focus_minutes = focus
+    stat.focus_app_minutes = focus_app_minutes
+    stat.screen_minutes = screen
+    stat.raw_screen_minutes = raw_screen
+    stat.reels = sum(app.reels for app in safe_apps)
+    stat.touches = sum(app.touches for app in safe_apps)
+    stat.opens = sum(app.opens for app in safe_apps)
+    stat.distractions = sum(
+        app.opens
+        for app in safe_apps
+        if not is_focus_app(app.package, app.category, allowed)
+    )
+    stat.score = focus_score(stat.focus_minutes, stat.screen_minutes, stat.distractions)
+
+    if payload.hourly is not None:
+        # Replace the day's hour buckets with the phone's event-derived view.
+        db.execute(delete(HourlyStat).where(HourlyStat.day == day))
+        db.flush()
+        for bucket in payload.hourly:
+            db.add(
+                HourlyStat(
+                    day=day,
+                    hour=bucket.hour,
+                    focus_minutes=bucket.focus_minutes,
+                    screen_minutes=bucket.screen_minutes,
+                )
+            )
+
+    if payload.sessions is not None:
+        # Real open/close sessions replace any previous sessions for the day.
+        db.execute(delete(AppSession).where(AppSession.day == day))
+        db.flush()
+        for session in payload.sessions:
+            if session.end <= session.start or _is_private(session.package):
+                continue
+            db.add(
+                AppSession(
+                    day=day,
+                    package=session.package,
+                    app_name=session.app_name,
+                    start=session.start,
+                    end=session.end,
+                    minutes=session.minutes,
+                )
+            )
+
+    db.commit()
+    return {
+        "ok": True,
+        "day": day.isoformat(),
+        "apps": len(safe_apps),
+        "focus_minutes": focus,
+        "focus_app_minutes": focus_app_minutes,
+        "screen_minutes": screen,
+        "phone_minutes": raw_screen,
+        "hourly_buckets": len(payload.hourly or []),
+        "sessions": len(payload.sessions or []),
+        "score": stat.score,
+    }

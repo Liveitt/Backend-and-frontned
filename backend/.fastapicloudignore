@@ -1,0 +1,3 @@
+# The frontend build output is git-ignored but must be uploaded so the
+# single-service app can serve the UI.
+!dist/

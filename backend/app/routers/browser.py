@@ -1,0 +1,652 @@
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..database import gather, get_db
+from ..models import BrowserSession, BrowserUsage, Profile
+from ..patterns import build_patterns
+from ..scoring import current_streak, longest_streak
+
+router = APIRouter(prefix="/api", tags=["browser"])
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+DURATION_LABELS = ["<1m", "1–5m", "5–15m", "15–30m", "30–60m", "60m+"]
+PRIVATE_DOMAINS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+class BrowserSitePayload(BaseModel):
+    domain: str = Field(min_length=1, max_length=180)
+    label: str = Field(default="", max_length=120)
+    category: str = Field(default="Browsing", max_length=60)
+    minutes: int = Field(default=0, ge=0, le=1440)
+    opens: int = Field(default=0, ge=0)
+
+
+class BrowserSessionPayload(BaseModel):
+    domain: str = Field(min_length=1, max_length=180)
+    label: str = Field(default="", max_length=120)
+    start: datetime
+    end: datetime
+    minutes: int = Field(default=1, ge=1, le=1440)
+
+
+class BrowserIngestPayload(BaseModel):
+    day: date | None = None
+    browser: str = Field(default="Chrome", max_length=40)
+    sites: list[BrowserSitePayload] = []
+    sessions: list[BrowserSessionPayload] | None = None
+
+
+def _clean_domain(value: str) -> str:
+    domain = value.strip().lower()
+    if "://" in domain:
+        domain = domain.split("://", 1)[1]
+    domain = domain.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    domain = domain.removeprefix("www.")
+    return domain[:180]
+
+
+def _label(site: BrowserSitePayload) -> str:
+    value = (site.label or site.domain).strip()
+    return value[:120] or _clean_domain(site.domain)
+
+
+@router.post("/ingest/browser")
+def ingest_browser(
+    payload: BrowserIngestPayload,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Receive the extension's full-day browser aggregate.
+
+    The extension owns the day's aggregate, so a sync replaces that day's
+    rows. Phone app usage lives in separate tables and is never touched.
+    """
+    day = payload.day or date.today()
+    browser = payload.browser.strip()[:40] or "Chrome"
+
+    sites: list[tuple[str, str, str, int, int]] = []
+    for site in payload.sites:
+        domain = _clean_domain(site.domain)
+        if not domain or domain in PRIVATE_DOMAINS:
+            continue
+        sites.append(
+            (
+                domain,
+                _label(site),
+                (site.category or "Browsing")[:60],
+                min(1440, site.minutes),
+                max(0, site.opens),
+            )
+        )
+
+    if sites:
+        db.execute(
+            delete(BrowserUsage).where(
+                BrowserUsage.day == day,
+                BrowserUsage.browser == browser,
+            )
+        )
+        db.flush()
+        for domain, label, category, minutes, opens in sites:
+            db.add(
+                BrowserUsage(
+                    day=day,
+                    browser=browser,
+                    domain=domain,
+                    label=label,
+                    category=category,
+                    minutes=minutes,
+                    opens=opens,
+                )
+            )
+
+    session_count = 0
+    if payload.sessions is not None:
+        db.execute(
+            delete(BrowserSession).where(
+                BrowserSession.day == day,
+                BrowserSession.browser == browser,
+            )
+        )
+        db.flush()
+        for session in payload.sessions:
+            domain = _clean_domain(session.domain)
+            if (
+                not domain
+                or domain in PRIVATE_DOMAINS
+                or session.end <= session.start
+            ):
+                continue
+            db.add(
+                BrowserSession(
+                    day=day,
+                    browser=browser,
+                    domain=domain,
+                    label=(session.label or domain)[:120],
+                    start=session.start,
+                    end=session.end,
+                    minutes=min(1440, session.minutes),
+                )
+            )
+            session_count += 1
+
+    db.commit()
+    return {
+        "ok": True,
+        "day": day.isoformat(),
+        "browser": browser,
+        "sites": len(sites),
+        "sessions": session_count,
+    }
+
+
+def _minute_of_day(value: datetime, day: date, *, closing: bool = False) -> int:
+    if closing and value.date() > day:
+        return 1440
+    return min(1440, max(0, value.hour * 60 + value.minute))
+
+
+def _clock(minutes: int) -> str:
+    value = max(0, min(1439, minutes))
+    return f"{value // 60:02d}:{value % 60:02d}"
+
+
+def _empty_report(days: int, start: date, today: date) -> dict:
+    return {
+        "package": "all",
+        "app_name": "Browser",
+        "category": "Browser",
+        "days": days,
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "has_data": False,
+        "summary": {
+            "total_minutes": 0,
+            "daily_avg_minutes": 0,
+            "active_daily_avg_minutes": 0,
+            "share_of_screen_pct": 100,
+            "previous_total_minutes": 0,
+            "previous_daily_avg_minutes": 0,
+            "change_pct": None,
+            "best_day": None,
+            "opens": 0,
+            "touches": 0,
+            "reels": 0,
+            "avg_session_minutes": 0,
+            "longest_session_minutes": 0,
+            "session_count": 0,
+            "last_closed": None,
+            "first_opened": None,
+            "active_days": 0,
+            "sessions_per_day": 0,
+            "avg_first_open": None,
+            "avg_last_close": None,
+            "avg_first_open_minute": None,
+            "avg_last_close_minute": None,
+            "peak_hour": 0,
+            "apps": 0,
+        },
+        "daily": [
+            {
+                "date": (start + timedelta(days=offset)).isoformat(),
+                "label": (start + timedelta(days=offset)).strftime("%b %d"),
+                "minutes": 0,
+                "opens": 0,
+                "first_open": None,
+                "last_close": None,
+                "first_open_minute": None,
+                "last_close_minute": None,
+            }
+            for offset in range(days)
+        ],
+        "hourly": [
+            {"hour": hour, "minutes": 0, "opens": 0} for hour in range(24)
+        ],
+        "weekdays": [
+            {"day": label, "minutes": 0, "opens": 0} for label in WEEKDAYS
+        ],
+        "durations": [
+            {"label": label, "count": 0} for label in DURATION_LABELS
+        ],
+        "domains": [],
+        "categories": [],
+        "sessions": [],
+        "timeline": [],
+        "timeline_days": min(14, days),
+    }
+
+
+@router.get("/browser")
+def browser_report(
+    days: int = Query(30, ge=1, le=366),
+    domain: str | None = Query(default=None, max_length=180),
+    light: bool = Query(
+        default=False,
+        description="Skip the previous-period query for the home map.",
+    ),
+    db: Session = Depends(get_db),
+) -> dict:
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    previous_start = start - timedelta(days=days)
+    previous_end = start - timedelta(days=1)
+    profile = db.get(Profile, 1)
+
+    only_domain = _clean_domain(domain) if domain else None
+
+    usage_stmt = select(BrowserUsage).where(
+        BrowserUsage.day >= start,
+        BrowserUsage.day <= today,
+    )
+    sessions_stmt = select(BrowserSession).where(
+        BrowserSession.day >= start,
+        BrowserSession.day <= today,
+    )
+    previous_stmt = select(BrowserUsage).where(
+        BrowserUsage.day >= previous_start,
+        BrowserUsage.day <= previous_end,
+    )
+
+    if light:
+        usage, sessions = gather(
+            lambda session: session.scalars(usage_stmt).all(),
+            lambda session: session.scalars(sessions_stmt).all(),
+        )
+        previous_usage = []
+    else:
+        usage, sessions, previous_usage = gather(
+            lambda session: session.scalars(usage_stmt).all(),
+            lambda session: session.scalars(sessions_stmt).all(),
+            lambda session: session.scalars(previous_stmt).all(),
+        )
+
+    if only_domain:
+        usage = [row for row in usage if row.domain == only_domain]
+        sessions = [row for row in sessions if row.domain == only_domain]
+
+    if not usage and not sessions:
+        return _empty_report(days, start, today)
+
+    if only_domain:
+        previous_usage = [
+            row for row in previous_usage if row.domain == only_domain
+        ]
+
+    usage_by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "opens": 0})
+    for row in usage:
+        usage_by_day[row.day]["minutes"] += row.minutes
+        usage_by_day[row.day]["opens"] += row.opens
+
+    sessions_by_day: dict[date, list[BrowserSession]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_day[session.day].append(session)
+
+    daily = []
+    for offset in range(days):
+        day = start + timedelta(days=offset)
+        row = usage_by_day.get(day)
+        day_sessions = sessions_by_day.get(day, [])
+        first_open = min((item.start for item in day_sessions), default=None)
+        last_close = max((item.end for item in day_sessions), default=None)
+        daily.append(
+            {
+                "date": day.isoformat(),
+                "label": day.strftime("%b %d"),
+                "minutes": row["minutes"] if row else 0,
+                "opens": row["opens"] if row else 0,
+                "first_open": first_open.isoformat() if first_open else None,
+                "last_close": last_close.isoformat() if last_close else None,
+                "first_open_minute": (
+                    _minute_of_day(first_open, day) if first_open else None
+                ),
+                "last_close_minute": (
+                    _minute_of_day(last_close, day, closing=True)
+                    if last_close
+                    else None
+                ),
+            }
+        )
+
+    hourly_minutes = [0] * 24
+    hourly_opens = [0] * 24
+    for session in sessions:
+        hourly_opens[session.start.hour] += 1
+        cursor = session.start
+        while cursor < session.end:
+            boundary = cursor.replace(minute=0, second=0, microsecond=0) + timedelta(
+                hours=1
+            )
+            slice_end = min(session.end, boundary)
+            hourly_minutes[cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
+
+    hourly = [
+        {"hour": hour, "minutes": hourly_minutes[hour], "opens": hourly_opens[hour]}
+        for hour in range(24)
+    ]
+
+    weekday_minutes = [0] * 7
+    weekday_opens = [0] * 7
+    for row in usage:
+        weekday_minutes[row.day.weekday()] += row.minutes
+        weekday_opens[row.day.weekday()] += row.opens
+
+    weekdays = [
+        {
+            "day": WEEKDAYS[index],
+            "minutes": weekday_minutes[index],
+            "opens": weekday_opens[index],
+        }
+        for index in range(7)
+    ]
+
+    buckets = [0] * len(DURATION_LABELS)
+    for session in sessions:
+        minutes = session.minutes
+        if minutes < 1:
+            index = 0
+        elif minutes <= 5:
+            index = 1
+        elif minutes <= 15:
+            index = 2
+        elif minutes <= 30:
+            index = 3
+        elif minutes <= 60:
+            index = 4
+        else:
+            index = 5
+        buckets[index] += 1
+
+    durations = [
+        {"label": label, "count": buckets[index]}
+        for index, label in enumerate(DURATION_LABELS)
+    ]
+
+    domains_map: dict[str, dict] = {}
+    for row in usage:
+        bucket = domains_map.setdefault(
+            row.domain,
+            {
+                "domain": row.domain,
+                "label": row.label,
+                "category": row.category,
+                "minutes": 0,
+                "opens": 0,
+                "days": set(),
+            },
+        )
+        bucket["minutes"] += row.minutes
+        bucket["opens"] += row.opens
+        bucket["days"].add(row.day)
+        bucket["label"] = row.label
+        bucket["category"] = row.category
+
+    previous_domains: dict[str, int] = defaultdict(int)
+    for row in previous_usage:
+        previous_domains[row.domain] += row.minutes
+
+    sessions_by_domain: dict[str, list[BrowserSession]] = defaultdict(list)
+    for session in sessions:
+        sessions_by_domain[session.domain].append(session)
+
+    active_days = len({row.day for row in usage} | {row.day for row in sessions})
+    day_denom = max(1, active_days)
+    total_minutes = sum(row.minutes for row in usage)
+    total_opens = sum(row.opens for row in usage)
+
+    domains = []
+    for bucket in domains_map.values():
+        days_used = len(bucket["days"])
+        domain_sessions = sessions_by_domain.get(bucket["domain"], [])
+        session_minutes = [item.minutes for item in domain_sessions]
+        previous_minutes = previous_domains.get(bucket["domain"], 0)
+        last_used = max(bucket["days"]) if bucket["days"] else None
+        domains.append(
+            {
+                "domain": bucket["domain"],
+                "label": bucket["label"],
+                "category": bucket["category"],
+                "minutes": bucket["minutes"],
+                "previous_minutes": previous_minutes,
+                "change_pct": round(
+                    (bucket["minutes"] - previous_minutes)
+                    / max(1, previous_minutes)
+                    * 100
+                )
+                if previous_minutes > 0
+                else None,
+                "avg_minutes": round(bucket["minutes"] / day_denom),
+                "opens": bucket["opens"],
+                "avg_opens": round(bucket["opens"] / day_denom),
+                "active_days": days_used,
+                "share_pct": round(
+                    bucket["minutes"] / max(1, total_minutes) * 100
+                ),
+                "last_used": last_used.isoformat() if last_used else None,
+                "days_since_last": (today - last_used).days if last_used else None,
+                "active_streak": current_streak(bucket["days"], today),
+                "longest_streak": longest_streak(bucket["days"]),
+                "session_count": len(domain_sessions),
+                "avg_session_minutes": round(
+                    sum(session_minutes) / len(session_minutes)
+                )
+                if session_minutes
+                else 0,
+                "longest_session_minutes": max(session_minutes)
+                if session_minutes
+                else 0,
+                "sessions_per_active_day": round(
+                    len(domain_sessions) / max(1, days_used), 1
+                ),
+            }
+        )
+    domains.sort(key=lambda item: item["minutes"], reverse=True)
+
+    categories_map: dict[str, dict] = {}
+    for domain in domains:
+        category = domain["category"] or "Browsing"
+        bucket = categories_map.setdefault(
+            category,
+            {
+                "category": category,
+                "total_minutes": 0,
+                "total_opens": 0,
+                "domains": [],
+            },
+        )
+        bucket["total_minutes"] += domain["minutes"]
+        bucket["total_opens"] += domain["opens"]
+        bucket["domains"].append(domain)
+
+    categories = []
+    for bucket in categories_map.values():
+        categories.append(
+            {
+                "category": bucket["category"],
+                "total_minutes": bucket["total_minutes"],
+                "avg_minutes": round(bucket["total_minutes"] / day_denom),
+                "share_pct": round(
+                    bucket["total_minutes"] / max(1, total_minutes) * 100
+                ),
+                "total_opens": bucket["total_opens"],
+                "avg_opens": round(bucket["total_opens"] / day_denom),
+                "domains": bucket["domains"],
+            }
+        )
+    categories.sort(key=lambda item: item["total_minutes"], reverse=True)
+
+    session_minutes = [session.minutes for session in sessions]
+    peak_hour = (
+        max(range(24), key=lambda hour: hourly_minutes[hour]) if sessions else 0
+    )
+    first_opened = min((session.start for session in sessions), default=None)
+    last_closed = max((session.end for session in sessions), default=None)
+
+    day_first_opens = [
+        min(item.start.hour * 60 + item.start.minute for item in rows)
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    day_last_closes = [
+        max(
+            _minute_of_day(item.end, item.day, closing=True) for item in rows
+        )
+        for rows in sessions_by_day.values()
+        if rows
+    ]
+    avg_first_open = (
+        round(sum(day_first_opens) / len(day_first_opens))
+        if day_first_opens
+        else None
+    )
+    avg_last_close = (
+        round(sum(day_last_closes) / len(day_last_closes))
+        if day_last_closes
+        else None
+    )
+
+    previous_total = sum(row.minutes for row in previous_usage)
+    current_daily_avg = total_minutes / days if days else 0
+    previous_daily_avg = previous_total / days if days else 0
+    change_pct = (
+        round((current_daily_avg - previous_daily_avg) / max(1, previous_daily_avg) * 100)
+        if previous_total > 0
+        else None
+    )
+    best_day = max(daily, key=lambda item: item["minutes"], default=None)
+    if best_day is not None and best_day["minutes"] <= 0:
+        best_day = None
+
+    recent = sorted(sessions, key=lambda item: item.start, reverse=True)[:12]
+    timeline_days = min(14, days)
+    timeline_start = max(start, today - timedelta(days=timeline_days - 1))
+    timeline = []
+    cursor = today
+    while cursor >= timeline_start:
+        day_sessions = sorted(
+            sessions_by_day.get(cursor, []), key=lambda item: item.start
+        )
+        timeline.append(
+            {
+                "date": cursor.isoformat(),
+                "label": cursor.strftime("%b %d"),
+                "weekday": cursor.strftime("%a"),
+                "total_minutes": sum(item.minutes for item in day_sessions),
+                "sessions": [
+                    {
+                        "start": item.start.isoformat(),
+                        "end": item.end.isoformat(),
+                        "minutes": item.minutes,
+                        "app_name": item.domain,
+                        "package": f"web:{item.domain}",
+                        "start_minute": _minute_of_day(item.start, cursor),
+                        "end_minute": max(
+                            _minute_of_day(item.start, cursor) + 1,
+                            _minute_of_day(item.end, cursor, closing=True),
+                        ),
+                    }
+                    for item in day_sessions
+                ],
+            }
+        )
+        cursor -= timedelta(days=1)
+
+    patterns = build_patterns(
+        start=start,
+        today=today,
+        days=days,
+        daily_minutes={
+            date.fromisoformat(row["date"]): row["minutes"] for row in daily
+        },
+        sessions=[
+            (session.day, session.start, session.end, session.minutes)
+            for session in sessions
+        ],
+        late_start=profile.late_night_start if profile else 22,
+        late_end=profile.late_night_end if profile else 6,
+        week_start=profile.week_start if profile else 0,
+    )
+
+    return {
+        "package": f"web:{only_domain}" if only_domain else "all",
+        "app_name": (
+            domains[0]["label"]
+            if only_domain and domains
+            else ("Browser" if not only_domain else only_domain)
+        ),
+        "category": (
+            domains[0]["category"]
+            if only_domain and domains
+            else "Browser"
+        ),
+        "days": days,
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "has_data": True,
+        "summary": {
+            "total_minutes": total_minutes,
+            "daily_avg_minutes": round(total_minutes / days) if days else 0,
+            "active_daily_avg_minutes": round(total_minutes / day_denom),
+            "share_of_screen_pct": 100,
+            "previous_total_minutes": previous_total,
+            "previous_daily_avg_minutes": round(previous_daily_avg),
+            "change_pct": change_pct,
+            "best_day": {
+                "date": best_day["date"],
+                "label": best_day["label"],
+                "minutes": best_day["minutes"],
+            }
+            if best_day
+            else None,
+            "opens": total_opens,
+            "touches": 0,
+            "reels": 0,
+            "avg_session_minutes": round(
+                sum(session_minutes) / len(session_minutes)
+            )
+            if session_minutes
+            else 0,
+            "longest_session_minutes": max(session_minutes)
+            if session_minutes
+            else 0,
+            "session_count": len(sessions),
+            "last_closed": last_closed.isoformat() if last_closed else None,
+            "first_opened": first_opened.isoformat() if first_opened else None,
+            "active_days": active_days,
+            "sessions_per_day": round(len(sessions) / day_denom, 1),
+            "avg_first_open": _clock(avg_first_open)
+            if avg_first_open is not None
+            else None,
+            "avg_last_close": _clock(avg_last_close)
+            if avg_last_close is not None
+            else None,
+            "avg_first_open_minute": avg_first_open,
+            "avg_last_close_minute": avg_last_close,
+            "peak_hour": peak_hour,
+            "apps": len(domains),
+        },
+        "daily": daily,
+        "hourly": hourly,
+        "weekdays": weekdays,
+        "durations": durations,
+        "patterns": patterns,
+        "domains": domains,
+        "categories": categories,
+        "sessions": [
+            {
+                "start": session.start.isoformat(),
+                "end": session.end.isoformat(),
+                "minutes": session.minutes,
+                "app_name": session.domain,
+            }
+            for session in recent
+        ],
+        "timeline": timeline,
+        "timeline_days": timeline_days,
+    }

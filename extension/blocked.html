@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Focus mode · Liveit</title>
+    <link rel="stylesheet" href="blocked.css" />
+  </head>
+  <body>
+    <main class="focus-block">
+      <header class="focus-brand">
+        <span class="focus-mark"></span>
+        <span class="focus-word">liveit<span>.</span></span>
+        <em>focus mode</em>
+      </header>
+
+      <section class="focus-card">
+        <span class="focus-pill">Websites are paused</span>
+        <h1><span id="domain">This site</span> is on hold.</h1>
+        <p class="focus-lede">
+          A focus session is running. Liveit replaced this page so the site
+          cannot pull you away. Everything you explicitly exempted is still
+          reachable.
+        </p>
+
+        <div class="focus-session">
+          <div>
+            <span>Session</span>
+            <strong id="label">Focus</strong>
+          </div>
+          <div>
+            <span>Time left</span>
+            <strong id="countdown">Until you stop</strong>
+          </div>
+        </div>
+
+        <div class="focus-allowed">
+          <div class="focus-allowed-head">
+            <h2>Allowed right now</h2>
+            <span id="allowedCount">0 sites</span>
+          </div>
+          <ul id="allowed"></ul>
+        </div>
+
+        <div class="focus-actions">
+          <a id="dashboard" class="focus-primary" href="#">
+            Open focus dashboard
+          </a>
+          <button id="check" type="button">Check again</button>
+        </div>
+
+        <p class="focus-note">
+          To open this site during focus, add <strong id="domainNote"></strong>
+          to the allowed websites in Liveit Settings, or end the focus timer.
+        </p>
+      </section>
+
+      <p class="focus-foot">
+        Hostname only · no page content · this page does not track you.
+      </p>
+    </main>
+    <script src="blocked.js"></script>
+  </body>
+</html>

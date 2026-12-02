@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Liveit Browser Tracker</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-word">Liveit</span>
+        <em>browser tracker</em>
+      </header>
+
+      <section class="card">
+        <h2>Today</h2>
+        <div class="stats">
+          <div>
+            <span>Total</span>
+            <strong id="total">0m</strong>
+          </div>
+          <div>
+            <span>Current</span>
+            <strong id="current">—</strong>
+          </div>
+          <div>
+            <span>First → last</span>
+            <strong id="range">—</strong>
+          </div>
+          <div>
+            <span>Last sync</span>
+            <strong id="lastSync">never</strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="sync" type="button">Sync now</button>
+          <a id="dashboard" href="#" target="_blank" rel="noreferrer">Open dashboard</a>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>What it can see</h2>
+        <ul class="permissions">
+          <li><strong>Tabs</strong> — the active tab’s hostname only.</li>
+          <li><strong>Idle</strong> — pauses when you step away or lock the screen.</li>
+          <li><strong>Storage</strong> — today’s totals stay in this browser until synced.</li>
+        </ul>
+        <p class="hint">
+          No page content, full URLs, paths, queries or form data. A browser
+          extension cannot see native desktop apps; those need a desktop agent.
+        </p>
+      </section>
+
+      <footer>Liveit Browser Tracker · v0.3</footer>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

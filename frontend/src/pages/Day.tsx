@@ -1,0 +1,931 @@
+import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Film,
+  MousePointerClick,
+} from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { PageHeader } from "../components/PageHeader";
+import { Segmented } from "../components/Segmented";
+import { PatternPanel } from "../components/PatternPanel";
+import { AppIcon } from "../components/AppIcon";
+import { ForecastCard, trailingAverage } from "../components/Forecast";
+import { ClockDial, HourBars, ShareDonut, StatRing } from "../components/AvgView";
+import { CategoryBreakdown } from "../components/CategoryBreakdown";
+import { CountUp } from "../components/CountUp";
+import { PageSkeleton, ErrorState } from "../components/States";
+import { WaitingHero } from "./Setup";
+import { useApi } from "../hooks";
+import type { BrowserReport, ReportResponse } from "../types";
+import { formatMinutes, formatMinutesWords, formatNumber } from "../utils";
+
+const axisTick = { fill: "#938a7d", fontSize: 11 };
+
+function hourLabel(hour: number): string {
+  return String(hour).padStart(2, "0");
+}
+
+function ReportTip({ active, payload, label, hourChart }: any) {
+  if (!active || !payload?.length) return null;
+  const title =
+    hourChart && typeof label === "number"
+      ? `${hourLabel(label)}:00`
+      : String(label);
+  return (
+    <div className="chart-tip">
+      <strong>{title}</strong>
+      {payload.map((item: any) => (
+        <span key={item.dataKey}>
+          <i style={{ background: item.color ?? item.fill ?? "#938a7d" }} />
+          {item.name}:{" "}
+          {item.dataKey === "reels"
+            ? formatNumber(item.value)
+            : formatMinutes(item.value)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function DayPage() {
+  const [days, setDays] = useState("30");
+  const [showAll, setShowAll] = useState(false);
+  const report = useApi<ReportResponse>(`/report?days=${days}`);
+  const browserReport = useApi<BrowserReport>(`/browser?days=${days}`);
+  const reduceMotion = useReducedMotion();
+  const navigate = useNavigate();
+
+  if (report.error && !report.data) {
+    return <ErrorState message={report.error} onRetry={report.reload} />;
+  }
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+  const header = (
+    <PageHeader
+      eyebrow={`Average · last ${data.days} days`}
+      title="Average usage"
+      subtitle={
+        data.has_data
+          ? "Out of 24 hours, here is what your phone took — average app time, reels, opens and the hours you use most."
+          : "Out of 24 hours, here is what your laptop took — minutes and check-ins per site, hostnames only."
+      }
+      actions={
+        <Segmented
+          options={[
+            { value: "7", label: "7D" },
+            { value: "30", label: "30D" },
+            { value: "90", label: "90D" },
+          ]}
+          value={days}
+          onChange={setDays}
+          layoutId="report-range"
+          label="Report range"
+        />
+      }
+    />
+  );
+  const bdata = browserReport.data;
+  const bProjection = trailingAverage((bdata?.daily ?? []).map((d) => d.minutes));
+  const bTopSites = (bdata?.domains ?? []).slice(0, 5);
+  const bRows = (bdata?.domains ?? []).slice(0, 3).map((site) => ({
+    name: site.label || site.domain,
+    detail: `${site.active_days} active day${site.active_days === 1 ? "" : "s"}`,
+    predictedMinutes: site.avg_minutes,
+  }));
+  const bSummary = bdata?.summary;
+  const bPeakHour = (bdata?.hourly ?? []).reduce(
+    (best, h) => (h.minutes > best.minutes ? h : best),
+    { hour: 0, minutes: 0 },
+  );
+  const bPeakLabel =
+    bPeakHour.minutes > 0
+      ? `${String(bPeakHour.hour).padStart(2, "0")}:00`
+      : null;
+  const { summary, apps, daily, hours, weekdays } = data;
+  const visibleApps = showAll ? apps : apps.slice(0, 8);
+  const topApp = apps[0];
+  const heaviest = summary.heaviest_weekday;
+
+  const insights: { label: string; text: string }[] = [];
+  if (topApp) {
+    insights.push({
+      label: "Top app",
+      text: `${topApp.app_name} takes ${formatMinutes(topApp.avg_minutes)} of an average day — ${topApp.share_pct}% of your app time.`,
+    });
+  }
+  if (summary.top_category) {
+    insights.push({
+      label: "Categories",
+      text: `${summary.top_category.category} apps take ${formatMinutes(Math.round(summary.top_category.avg_minutes))} a day — ${summary.top_category.share_pct}% of app time.`,
+    });
+  }
+  if (summary.avg_reels > 0) {
+    insights.push({
+      label: "Reels",
+      text: `You scroll about ${formatNumber(summary.avg_reels)} reels a day, ${formatNumber(summary.total_reels)} in ${summary.period_days} days.${
+        summary.max_reels_day
+          ? ` The biggest day was ${summary.max_reels_day.label} with ${formatNumber(summary.max_reels_day.reels)}.`
+          : ""
+      }`,
+    });
+  }
+  if (summary.avg_opens > 0 && summary.top_open_app) {
+    insights.push({
+      label: "Opens",
+      text: `${summary.top_open_app.app_name} is your most opened app at ${formatNumber(summary.top_open_app.value)} times a day; across all apps you open something ${formatNumber(summary.avg_opens)} times a day.`,
+    });
+  }
+  if (
+    summary.heaviest_weekday &&
+    summary.lightest_weekday &&
+    summary.heaviest_weekday.day !== summary.lightest_weekday.day
+  ) {
+    insights.push({
+      label: "Rhythm",
+      text: `${summary.heaviest_weekday.day} is your heaviest day at ${formatMinutes(summary.heaviest_weekday.avg_minutes)}; ${summary.lightest_weekday.day} is lightest at ${formatMinutes(summary.lightest_weekday.avg_minutes)}.`,
+    });
+  }
+  if (summary.avg_focus_minutes > 0) {
+    insights.push({
+      label: "Focus",
+      text: `You log ${formatMinutes(summary.avg_focus_minutes)} of focus on an average day, including ${formatMinutes(summary.avg_focus_app_minutes)} in the apps you allow. Your longest single session was ${formatMinutes(summary.longest_session_minutes)}.`,
+    });
+  }
+
+  const phoneProjection = trailingAverage(daily.map((d) => d.phone));
+  const phoneShareTotal = apps.reduce((sum, app) => sum + app.total_minutes, 0);
+  const phoneShare = [
+    ...apps.slice(0, 7).map((app) => ({
+      name: app.app_name,
+      value: app.total_minutes,
+      share:
+        phoneShareTotal > 0
+          ? (app.total_minutes / phoneShareTotal) * 100
+          : 0,
+      detail: `${app.share_pct}%`,
+    })),
+    ...(apps.length > 7
+      ? [
+          {
+            name: "others",
+            value: apps
+              .slice(7)
+              .reduce((sum, app) => sum + app.total_minutes, 0),
+            share:
+              phoneShareTotal > 0
+                ? (apps
+                    .slice(7)
+                    .reduce((sum, app) => sum + app.total_minutes, 0) /
+                    phoneShareTotal) *
+                  100
+                : 0,
+            detail: "rest",
+          },
+        ]
+      : []),
+  ];
+  const peakHourVal = Math.max(0, ...hours.map((h) => h.avg_minutes));
+  const phoneRows = apps.slice(0, 3).map((app) => ({
+    name: app.app_name,
+    detail: `used ${app.active_days} of the last ${data.days} days`,
+    predictedMinutes: app.avg_minutes,
+  }));
+  const peakHourLabel =
+    summary.peak_hour != null
+      ? `${String(summary.peak_hour).padStart(2, "0")}:00`
+      : null;
+
+  if (!data.has_data && !browserReport.data?.has_data) {
+    return (
+      <motion.main className="page">
+        {header}
+
+        <div className="home-stack">
+          <WaitingHero
+            icon={<CalendarDays size={22} />}
+            eyebrow="WAITING FOR FIRST SYNC"
+            title="Your first day report is on its way"
+            body="This page stays quiet until the tracker syncs a day. Then it shows your average day at a glance — no setup beyond the tracker itself."
+            points={[
+              "Average split across 24 hours — focus, other screen, off screen",
+              "First-open and last-close rhythm, visits and apps per day",
+              "Per-app daily time, categories, reels and weekday rhythm",
+            ]}
+          />
+        </div>
+      </motion.main>
+    );
+  }
+
+  if (!data.has_data) {
+    const bTotal = bSummary?.total_minutes ?? 0;
+    const bShareDay = (bdata?.summary?.active_daily_avg_minutes ?? 0) / 14.4;
+    const bShare = bTotal > 0 ? (bdata?.domains ?? []).slice(0, 7).map((site) => ({
+      name: site.label || site.domain,
+      value: site.minutes,
+      share: (site.minutes / bTotal) * 100,
+      detail: `${Math.round((site.minutes / Math.max(1, bTotal)) * 100)}%`,
+    })) : [];
+    const bRest = (bdata?.domains ?? []).slice(7);
+    const bRestMinutes = bRest.reduce((sum, s) => sum + s.minutes, 0);
+    if (bRest.length > 0) {
+      bShare.push({
+        name: "others",
+        value: bRestMinutes,
+        share: (bRestMinutes / Math.max(1, bTotal)) * 100,
+        detail: "<1%",
+      });
+    }
+    return (
+      <motion.main className="page">
+        {header}
+        <div className="home-stack">
+          <div className="avg-hero-block">
+            <span className="avg-hero-eyebrow">Screen time · hostnames only</span>
+            <h1 className="avg-title">
+              Your laptop took <em>{formatMinutesWords(bSummary?.active_daily_avg_minutes ?? 0)}</em> of 24 hours.
+            </h1>
+            <p className="avg-sub">
+              Minutes and check-ins per site, averaged across your browsing days.
+            </p>
+          </div>
+          <div className="avg-stats">
+            <StatRing
+              value={`${bProjection.basis} / ${data.days}`}
+              label="active days"
+              fraction={bProjection.basis / Math.max(1, data.days)}
+            />
+            <StatRing
+              value={`${Math.round(bShareDay)}%`}
+              label="of your 24 hours"
+              fraction={bShareDay / 100}
+            />
+            <StatRing
+              value={formatNumber(bdata?.domains.length ?? 0)}
+              label="sites tracked"
+              fraction={1}
+              accent
+            />
+            <StatRing
+              value={bPeakLabel ?? "—"}
+              label="busiest hour"
+              fraction={bPeakLabel ? 0.85 : 0}
+            />
+          </div>
+          <div className="avg-trio">
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Share by site</h2>
+                  <p className="card-sub">Where the {formatMinutes(bTotal)} went</p>
+                </div>
+              </div>
+              <ShareDonut
+                items={bShare}
+                total={formatMinutes(bTotal)}
+                centerLabel="browser time"
+              />
+            </section>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Your 24-hour dial</h2>
+                  <p className="card-sub">Midnight at the top, clockwise</p>
+                </div>
+              </div>
+              <ClockDial
+                first={bSummary?.avg_first_open ?? null}
+                last={bSummary?.avg_last_close ?? null}
+                peak={bSummary?.peak_hour ?? null}
+                note="The dot marks your busiest hour. The arc covers your usual active window."
+              />
+            </section>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Minutes by hour</h2>
+                  <p className="card-sub">
+                    {bPeakLabel
+                      ? `Everything landed in the ${bPeakLabel} hour`
+                      : "No hourly pattern yet"}
+                  </p>
+                </div>
+              </div>
+              <HourBars
+                values={(bdata?.hourly ?? []).map((item) => item.minutes)}
+                caption={
+                  bPeakLabel && bPeakHour.minutes > 0
+                    ? `${bPeakLabel} · ${bPeakHour.minutes}m`
+                    : "Browse to fill the hours"
+                }
+              />
+            </section>
+          </div>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Laptop average</h2>
+                <p className="card-sub">
+                  Mean day from {bSummary?.active_days ?? 0} browsing{" "}
+                  {(bSummary?.active_days ?? 0) === 1 ? "day" : "days"}
+                </p>
+              </div>
+              <Link to="/app/browser" className="btn">
+                Full detail
+              </Link>
+            </div>
+            <div className="forecast-total">
+              <strong>{formatMinutes(bdata?.summary?.active_daily_avg_minutes ?? 0)}</strong>
+              <span>
+                a day · {formatMinutes(bTotal)} in {data.days} days
+              </span>
+            </div>
+            {bTopSites.length > 0 && (
+              <ul className="rich-rows">
+                {bTopSites.map((site, index) => {
+                  const max = Math.max(1, ...bTopSites.map((s) => s.minutes));
+                  const empty = site.minutes <= 0;
+                  return (
+                    <li
+                      key={site.domain}
+                      className={empty ? "rich-row is-empty" : "rich-row"}
+                    >
+                      <span className="rich-rank" aria-hidden="true">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div className="rich-body">
+                        <div className="rich-row-top">
+                          <span
+                            className="rich-name"
+                            title={site.label || site.domain}
+                          >
+                            {site.label || site.domain}
+                          </span>
+                          <span className="rich-meta">
+                            <span>
+                              {site.active_days} active day
+                              {site.active_days === 1 ? "" : "s"}
+                            </span>
+                            <span>{site.share_pct}%</span>
+                          </span>
+                          <span className="rich-value">
+                            {formatMinutes(site.minutes)}
+                          </span>
+                        </div>
+                        <div
+                          className="rich-bar"
+                          role="img"
+                          aria-label={`${site.label || site.domain} share`}
+                        >
+                          <i
+                            style={{
+                              transform: `scaleX(${
+                                empty
+                                  ? 0
+                                  : Math.max(0.02, site.minutes / max)
+                              })`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          {bdata?.patterns && (
+            <section className="card">
+              <PatternPanel
+                patterns={bdata.patterns}
+                title="Browser rhythm"
+                subtitle="When the laptop browser is usually open"
+              />
+            </section>
+          )}
+          <ForecastCard
+            title="Tomorrow, probably"
+            total={<CountUp value={bProjection.predicted} format={formatMinutes} />}
+            totalSub="expected browser time"
+            rows={bRows}
+            chips={[
+              ...(bSummary?.avg_first_open
+                ? [`First visit ~${bSummary.avg_first_open}`]
+                : []),
+              ...(bSummary?.avg_last_close
+                ? [`Last ~${bSummary.avg_last_close}`]
+                : []),
+              ...(bSummary?.peak_hour != null
+                ? [`Busiest ~${String(bSummary.peak_hour).padStart(2, "0")}:00`]
+                : []),
+            ]}
+            note={`Based on your last ${bProjection.basis} tracked day${bProjection.basis === 1 ? "" : "s"}.`}
+          />
+        </div>
+      </motion.main>
+    );
+  }
+
+  return (
+    <motion.main
+      className="page"
+    >
+      {header}
+
+      <div className="home-stack">
+        <div className="avg-hero-block">
+          <span className="eyebrow">Phone time · app split</span>
+          <h1 className="avg-title">
+            Your phone took{" "}
+            <em>{formatMinutesWords(summary.avg_phone_minutes)}</em> of 24 hours.
+          </h1>
+          <p className="avg-sub">
+            Minutes and check-ins per app, averaged across your tracked days.
+          </p>
+        </div>
+        <div className="avg-stats">
+          <StatRing
+            value={`${summary.tracked_days} / ${summary.period_days}`}
+            label="tracked days"
+            fraction={
+              summary.tracked_days / Math.max(1, summary.period_days)
+            }
+          />
+          <StatRing
+            value={`${summary.phone_share_pct}%`}
+            label="of your 24 hours"
+            fraction={summary.phone_share_pct / 100}
+          />
+          <StatRing
+            value={formatMinutes(summary.avg_focus_app_minutes)}
+            label="focus apps a day"
+            fraction={Math.min(1, summary.avg_focus_app_minutes / 1440)}
+            accent
+          />
+          <StatRing
+            value={peakHourLabel ?? "—"}
+            label="busiest hour"
+            fraction={peakHourVal > 0 ? 0.85 : 0}
+          />
+        </div>
+        <div className="avg-trio">
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Share by app</h2>
+                <p className="card-sub">Where the {formatMinutes(phoneShareTotal / Math.max(1, summary.tracked_days))} went</p>
+              </div>
+            </div>
+            <ShareDonut
+              items={phoneShare}
+              total={formatMinutes(
+                phoneShareTotal / Math.max(1, summary.tracked_days),
+              )}
+              centerLabel="app time / day"
+            />
+          </section>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Your 24-hour dial</h2>
+                <p className="card-sub">Midnight at the top, clockwise</p>
+              </div>
+            </div>
+            <ClockDial
+              first={summary.avg_first_open}
+              last={summary.avg_last_close}
+              peak={summary.peak_hour}
+              note="The dot marks your busiest hour. The arc covers your usual active window."
+            />
+          </section>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Minutes by hour</h2>
+                <p className="card-sub">
+                  {peakHourLabel
+                    ? `Everything peaks at ${peakHourLabel}`
+                    : "No hourly pattern yet"}
+                </p>
+              </div>
+            </div>
+            <HourBars
+              values={hours.map((h) => h.avg_minutes)}
+              caption={
+                peakHourLabel
+                  ? `${peakHourLabel} · ${Math.round(peakHourVal)}m`
+                  : "Sync a day to fill the hours"
+              }
+            />
+          </section>
+        </div>
+
+        {data.patterns && (
+          <section className="card">
+            <PatternPanel
+              patterns={data.patterns}
+              title="Your typical week"
+              subtitle="Average weekday and hour, with consistency and streaks"
+            />
+          </section>
+        )}
+
+        <ForecastCard
+          title="Tomorrow, probably"
+          total={<CountUp value={phoneProjection.predicted} format={formatMinutes} />}
+          totalSub="expected screen time"
+          rows={phoneRows}
+          chips={[
+            ...(summary.avg_first_open
+              ? [`First use ~${summary.avg_first_open}`]
+              : []),
+            ...(summary.avg_last_close
+              ? [`Last ~${summary.avg_last_close}`]
+              : []),
+            ...(peakHourLabel ? [`Busiest ~${peakHourLabel}`] : []),
+          ]}
+          note={`Based on your last ${phoneProjection.basis} tracked day${phoneProjection.basis === 1 ? "" : "s"}.`}
+        />
+
+          <motion.section
+            className="card report-insights"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: 0.45,
+              delay: 0.05,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+          >
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">The short version</h2>
+                <p className="card-sub">What stands out across this period</p>
+              </div>
+            </div>
+            {insights.length === 0 ? (
+              <p className="empty-note">
+                No patterns yet. Sync a day and this section fills itself.
+              </p>
+            ) : (
+              <ul className="report-insight-list">
+                {insights.map((insight, index) => (
+                  <li key={insight.label}>
+                    <span className="report-insight-index">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div>
+                      <strong>{insight.label}</strong>
+                      <p>{insight.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.section>
+
+          <motion.section
+            className="card report-apps-card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: 0.45,
+              delay: 0.1,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+          >
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Where the time goes</h2>
+                <p className="card-sub">
+                  Average per tracked day · tap an app for its full history
+                </p>
+              </div>
+              <span className="badge">{apps.length} apps</span>
+            </div>
+
+            <div className="report-app-list">
+              {visibleApps.map((app) => (
+                <button
+                  type="button"
+                  key={app.package}
+                  className="report-app-row"
+                  onClick={() =>
+                    navigate(`/app/activity/${encodeURIComponent(app.package)}`)
+                  }
+                >
+                  <AppIcon pkg={app.package} size={32} />
+                  <span className="report-app-body">
+                    <span className="report-app-top">
+                      <strong>
+                        {app.app_name}
+                        {app.focus && <em className="focus-tag">focus</em>}
+                      </strong>
+                      <span>
+                        {formatMinutes(app.avg_minutes)}
+                        <em> / day</em>
+                      </span>
+                    </span>
+                    <span className="report-app-bar">
+                      <span
+                        style={{
+                          transform: `scaleX(${Math.min(1, Math.max(0.02, app.share_pct / 100))})`,
+                        }}
+                      />
+                    </span>
+                    <span className="report-app-meta">
+                      <span>{app.share_pct}% of app time</span>
+                      <span>{formatNumber(app.avg_opens)} opens/day</span>
+                      {app.avg_reels > 0 && (
+                        <span>{formatNumber(app.avg_reels)} reels/day</span>
+                      )}
+                      {app.avg_session_minutes > 0 && (
+                        <span>{formatMinutes(app.avg_session_minutes)} avg visit</span>
+                      )}
+                    </span>
+                  </span>
+                  <ChevronRight size={15} className="report-app-arrow" />
+                </button>
+              ))}
+            </div>
+
+            {apps.length === 0 && (
+              <p className="empty-note">
+                No app rows yet. Once the phone syncs, this list fills itself.
+              </p>
+            )}
+            {apps.length > 8 && (
+              <div className="show-all-row">
+                <button
+                  type="button"
+                  className="show-all"
+                  aria-expanded={showAll}
+                  onClick={() => setShowAll((value) => !value)}
+                >
+                  {showAll ? "Show top 8" : `Show all ${apps.length} apps`}
+                  <ChevronDown
+                    size={14}
+                    className={showAll ? "flip" : ""}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            )}
+          </motion.section>
+
+          <motion.section
+            className="card report-category-card"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: 0.45,
+              delay: 0.13,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+          >
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">By category</h2>
+                <p className="card-sub">
+                  Social, productivity, entertainment and the rest
+                </p>
+              </div>
+            </div>
+            <CategoryBreakdown categories={data.categories} />
+          </motion.section>
+
+          <div className="report-habits">
+            <motion.section
+              className="card report-habit"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: 0.45,
+                delay: 0.14,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+            >
+              <div className="report-habit-head">
+                <span className="report-habit-icon">
+                  <Film size={17} />
+                </span>
+                <div>
+                  <h2>Reels</h2>
+                  <p>Short-video scrolls</p>
+                </div>
+              </div>
+              <div className="report-habit-number">
+                <CountUp value={summary.avg_reels} />
+                <span>a day</span>
+              </div>
+              <p className="report-habit-unit">
+                {formatNumber(summary.total_reels)} in {summary.period_days} days
+              </p>
+              {summary.top_reel_app && (
+                <div className="report-habit-app">
+                  <AppIcon pkg={summary.top_reel_app.package} size={26} />
+                  <span>{summary.top_reel_app.app_name}</span>
+                  <strong>
+                    {formatNumber(summary.top_reel_app.value)}
+                    <em> / day</em>
+                  </strong>
+                </div>
+              )}
+              {summary.max_reels_day && (
+                <p className="report-habit-note">
+                  Biggest day: {summary.max_reels_day.label} ·{" "}
+                  {formatNumber(summary.max_reels_day.reels)}
+                </p>
+              )}
+            </motion.section>
+
+            <motion.section
+              className="card report-habit"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: 0.45,
+                delay: 0.18,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+            >
+              <div className="report-habit-head">
+                <span className="report-habit-icon">
+                  <MousePointerClick size={17} />
+                </span>
+                <div>
+                  <h2>Opens</h2>
+                  <p>How often an app comes forward</p>
+                </div>
+              </div>
+              <div className="report-habit-number">
+                <CountUp value={summary.avg_opens} />
+                <span>a day</span>
+              </div>
+              <p className="report-habit-unit">
+                {formatNumber(summary.total_opens)} in {summary.period_days} days
+              </p>
+              {summary.top_open_app && (
+                <div className="report-habit-app">
+                  <AppIcon pkg={summary.top_open_app.package} size={26} />
+                  <span>{summary.top_open_app.app_name}</span>
+                  <strong>
+                    {formatNumber(summary.top_open_app.value)}
+                    <em> / day</em>
+                  </strong>
+                </div>
+              )}
+              <p className="report-habit-note">
+                {formatNumber(summary.avg_touches)} touches a day
+              </p>
+            </motion.section>
+          </div>
+
+          <div className="report-charts">
+            <motion.section
+              className="card report-chart-card"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: 0.45,
+                delay: 0.22,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+            >
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Day by day</h2>
+                  <p className="card-sub">Phone time and reels</p>
+                </div>
+              </div>
+              <div className="report-chart-body">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={daily}
+                    margin={{ top: 6, right: 4, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="2 7"
+                      vertical={false}
+                      stroke="rgba(255,245,232,0.05)"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={axisTick}
+                      tickLine={false}
+                      axisLine={false}
+                      minTickGap={28}
+                      dy={6}
+                    />
+                    <YAxis yAxisId="screen" hide />
+                    <YAxis yAxisId="reels" orientation="right" hide />
+                    <Tooltip content={<ReportTip />} />
+                    <Bar
+                      yAxisId="screen"
+                      dataKey="phone"
+                      name="Phone"
+                      fill="#b7ad9e"
+                      radius={[3, 3, 1, 1]}
+                      isAnimationActive={!reduceMotion}
+                      animationDuration={600}
+                    />
+                    <Line
+                      yAxisId="reels"
+                      type="monotone"
+                      dataKey="reels"
+                      name="Reels"
+                      stroke="#938a7d"
+                      strokeWidth={1.4}
+                      strokeDasharray="4 4"
+                      dot={false}
+                      isAnimationActive={!reduceMotion}
+                      animationDuration={600}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </motion.section>
+
+            <motion.section
+              className="card report-chart-card"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                duration: 0.45,
+                delay: 0.26,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+            >
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">Your week</h2>
+                  <p className="card-sub">Average phone time by weekday</p>
+                </div>
+              </div>
+              <div className="report-chart-body">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={weekdays}
+                    margin={{ top: 6, right: 4, left: 0, bottom: 0 }}
+                    barCategoryGap="30%"
+                  >
+                    <CartesianGrid
+                      strokeDasharray="2 7"
+                      vertical={false}
+                      stroke="rgba(255,245,232,0.05)"
+                    />
+                    <XAxis
+                      dataKey="day"
+                      tick={axisTick}
+                      tickLine={false}
+                      axisLine={false}
+                      dy={6}
+                    />
+                    <YAxis hide />
+                    <Tooltip
+                      content={<ReportTip />}
+                      cursor={{ fill: "rgba(255,245,232,0.04)" }}
+                    />
+                    <Bar
+                      dataKey="avg_phone"
+                      name="Phone"
+                      radius={[4, 4, 1, 1]}
+                      isAnimationActive={!reduceMotion}
+                      animationDuration={600}
+                    >
+                      {weekdays.map((day) => (
+                        <Cell
+                          key={day.day}
+                          fill={
+                            day.day === heaviest?.day ? "#efe8dc" : "#4f483f"
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </motion.section>
+          </div>
+      </div>
+    </motion.main>
+  );
+}

@@ -1,0 +1,348 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { motion } from "framer-motion";
+import { ArrowLeft, Download, Globe2, Puzzle } from "lucide-react";
+import { PageHeader } from "../components/PageHeader";
+import { Segmented } from "../components/Segmented";
+import { AnalysisBlock } from "../components/AnalysisBlock";
+import { PageSkeleton, ErrorState } from "../components/States";
+import { useApi } from "../hooks";
+import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
+import type { BrowserReport } from "../types";
+
+function useExtensionSync(reload: () => void) {
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.data?.type === "liveit-sync-done") reload();
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "liveit-sync-now" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, [reload]);
+}
+
+function BrowserSetup() {
+  const platform = useMemo(clientPlatform, []);
+  return (
+    <>
+      <section className="setup-banner browser-setup-banner">
+        <span className="setup-banner-icon">
+          <Globe2 size={18} />
+        </span>
+        <div className="setup-banner-copy">
+          <strong>No browser records yet</strong>
+          <p>
+            {platform.isFirefox
+              ? "Install the Firefox build to fill this page. It records minutes and visits per site — hostnames only."
+              : "Install the browser extension to fill this page. It records minutes and visits per site — hostnames only."}
+          </p>
+        </div>
+        <div className="setup-actions">
+          {platform.isFirefox ? (
+            <>
+              <a
+                className="btn btn-primary"
+                href="/liveit-firefox.zip"
+                download
+              >
+                <Download size={14} /> Download for Firefox
+              </a>
+              <a
+                className="btn"
+                href="/liveit-browser-extension.zip"
+                download
+              >
+                <Download size={14} /> Chrome / Edge build
+              </a>
+            </>
+          ) : (
+            <>
+              <a
+                className="btn btn-primary"
+                href="/liveit-browser-extension.zip"
+                download
+              >
+                <Download size={14} /> Download extension
+              </a>
+              <a className="btn" href="/liveit-firefox.zip" download>
+                <Download size={14} /> Firefox build
+              </a>
+            </>
+          )}
+        </div>
+      </section>
+
+      <details className="browser-setup-details">
+        <summary>How to install the browser tracker</summary>
+        <ol className="browser-steps">
+          <li>
+            <span>01</span>
+            <div>
+              <strong>Download and load the extension</strong>
+              <p>
+                Download the zip and unzip it. In Chrome/Edge open{" "}
+                <code>chrome://extensions</code>, turn on Developer mode, choose{" "}
+                <em>Load unpacked</em> and select the unzipped folder. In Firefox open{" "}
+                <code>about:debugging#/runtime/this-firefox</code>, choose{" "}
+                <em>Load Temporary Add-on</em> and pick{" "}
+                <code>manifest.json</code> inside the folder (Firefox removes it on restart until it is store-signed).
+              </p>
+            </div>
+          </li>
+          <li>
+            <span>02</span>
+            <div>
+              <strong>It connects by itself</strong>
+              <p>
+                The extension is pre-pointed at hosted Liveit. Only open
+                the extension options if you run your own backend.
+              </p>
+            </div>
+          </li>
+          <li>
+            <span>03</span>
+            <div>
+              <strong>Use the browser normally</strong>
+              <p>
+                The extension stores today’s totals and syncs every five
+                minutes. Open a few sites, then come back here.
+              </p>
+            </div>
+          </li>
+        </ol>
+        <div className="browser-limit">
+          <Puzzle size={15} />
+          <p>
+            A browser extension can only see browser tabs. Native laptop apps
+            require a desktop agent with operating-system permissions; the
+            extension cannot see them.
+          </p>
+        </div>
+      </details>
+    </>
+  );
+}
+
+export function BrowserPage() {
+  const [days, setDays] = useState("30");
+  const report = useApi<BrowserReport>(`/browser?days=${days}`);
+  const navigate = useNavigate();
+  useExtensionSync(report.reload);
+
+  if (report.error && !report.data) {
+    return <ErrorState message={report.error} onRetry={report.reload} />;
+  }
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+
+  return (
+    <motion.main className="page">
+      <PageHeader
+        eyebrow={`Browser · last ${data.days} days`}
+        title="Browser"
+        subtitle="What the laptop’s browser tracked, by domain. Sites only — never full URLs, paths or page content."
+        actions={
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={days}
+            onChange={setDays}
+            layoutId="browser-range"
+            label="Browser analysis range"
+          />
+        }
+      />
+
+      {!data.has_data && <BrowserSetup />}
+
+      {data.has_data && (
+        <>
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Browser analysis</h2>
+                <p className="card-sub">
+                  Active-tab time, opens, visits and the sites behind them.
+                </p>
+              </div>
+              <span className="badge">
+                {data.summary.apps} {data.summary.apps === 1 ? "site" : "sites"}
+              </span>
+            </div>
+            <AnalysisBlock data={data} mode="sites" />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <h2 className="card-title">Every site, in context</h2>
+                <p className="card-sub">
+                  Last used, period change, visit rhythm and streak · tap a row
+                  for the deep site analysis
+                </p>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="usage-table">
+                <thead>
+                  <tr>
+                    <th>Site</th>
+                    <th>Time</th>
+                    <th>Change</th>
+                    <th>Visits</th>
+                    <th>Avg day</th>
+                    <th>Active days</th>
+                    <th>Last used</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.domains.map((site) => {
+                    const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                    return (
+                      <tr
+                        key={site.domain}
+                        className="clickable"
+                        onClick={() => navigate(to)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="app-cell"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(to);
+                            }}
+                          >
+                            <span>
+                              <strong>{site.label}</strong>
+                              <em>{site.category}</em>
+                            </span>
+                          </button>
+                        </td>
+                        <td data-label="Time">
+                          {formatMinutes(site.minutes)}
+                        </td>
+                        <td data-label="Change">
+                          {site.change_pct === null ? (
+                            <span className="insight-delta new">new</span>
+                          ) : (
+                            <span
+                              className={`insight-delta ${
+                                site.change_pct > 0 ? "bad" : "good"
+                              }`}
+                            >
+                              {site.change_pct > 0 ? "+" : ""}
+                              {site.change_pct}%
+                            </span>
+                          )}
+                        </td>
+                        <td data-label="Visits">
+                          {formatNumber(site.opens)}
+                        </td>
+                        <td data-label="Avg day">
+                          {formatMinutes(site.avg_minutes)}
+                        </td>
+                        <td data-label="Active days">
+                          {site.active_days}
+                        </td>
+                        <td data-label="Last used">
+                          {site.last_used ? shortDate(site.last_used) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+    </motion.main>
+  );
+}
+
+export function BrowserSitePage() {
+  const params = useParams<{ domain?: string }>();
+  const [days, setDays] = useState("30");
+
+  let domain = params.domain ?? "";
+  try {
+    domain = decodeURIComponent(domain);
+  } catch {
+    /* keep the raw segment */
+  }
+
+  const report = useApi<BrowserReport>(
+    domain ? `/browser?days=${days}&domain=${encodeURIComponent(domain)}` : null,
+  );
+  useExtensionSync(report.reload);
+
+  const back = (
+    <Link to="/app/browser" className="back-link">
+      <ArrowLeft size={14} />
+      Browser
+    </Link>
+  );
+
+  if (report.error && !report.data) {
+    return (
+      <motion.main className="page">
+        {back}
+        <PageHeader
+          eyebrow="Site analysis"
+          title={domain || "Site"}
+          subtitle="No records for this site in this range."
+        />
+        <p className="empty-note">{report.error}</p>
+      </motion.main>
+    );
+  }
+
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+  const site = data.domains[0];
+
+  return (
+    <motion.main className="page">
+      {back}
+      <PageHeader
+        eyebrow={`Site · last ${data.days} days`}
+        title={site?.label || domain}
+        subtitle="Every open, close and minute on this site — hostnames only, never page content."
+        actions={
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={days}
+            onChange={setDays}
+            layoutId="browser-site-range"
+            label="Site analysis range"
+          />
+        }
+      />
+
+      {!data.has_data ? (
+        <p className="empty-note">
+          No records for this site in the last {data.days} days.
+        </p>
+      ) : (
+        <div className="home-stack">
+          <AnalysisBlock data={data} mode="sites" />
+        </div>
+      )}
+    </motion.main>
+  );
+}

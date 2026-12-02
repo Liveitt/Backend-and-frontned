@@ -1,0 +1,129 @@
+import { useLayoutEffect, type ReactNode } from "react";
+import { MotionConfig } from "framer-motion";
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import { AuthProvider, useAuth } from "./auth";
+import { Sidebar } from "./components/Sidebar";
+import { FocusStatusBar } from "./components/FocusStatusBar";
+import { CookieNotice } from "./components/CookieNotice";
+import { ToastProvider } from "./components/Toast";
+import { LandingPage } from "./pages/Landing";
+import { DemoPage } from "./pages/Demo";
+import { HomePage } from "./pages/Home";
+import { InsightsPage } from "./pages/Insights";
+import { DayPage } from "./pages/Day";
+import { ActivityPage } from "./pages/Activity";
+import { AppDetailPage } from "./pages/AppDetail";
+import { BrowserPage, BrowserSitePage } from "./pages/Browser";
+import { FocusPage } from "./pages/Focus";
+import { SettingsPage } from "./pages/Settings";
+import { SetupPage } from "./pages/Setup";
+import {
+  AccessibilityPage,
+  ContactPage,
+  CookiePolicyPage,
+  DataDeletionPage,
+  PrivacyPage,
+  TermsPage,
+} from "./pages/Legal";
+
+function AuthSplash() {
+  return (
+    <div className="auth-splash">
+      <span className="brand-mark">
+        <span className="brand-pulse" />
+      </span>
+      <p>Opening your workspace…</p>
+    </div>
+  );
+}
+
+function Protected({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <AuthSplash />;
+  if (!user) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function ScrollToTop() {
+  const location = useLocation();
+
+  useLayoutEffect(() => {
+    // `html { scroll-behavior: smooth }` is for landing anchors. On a route
+    // change it would animate the new page from the old offset to the top,
+    // which reads as a jump/glitch. Force an instant reset before paint.
+    const root = document.documentElement;
+    const previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, 0);
+    root.style.scrollBehavior = previous;
+  }, [location.pathname]);
+
+  return null;
+}
+
+function Shell() {
+  return (
+    <div className="shell">
+      <Sidebar />
+      <div className="content">
+        <div className="content-inner">
+          <FocusStatusBar />
+          <Outlet />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <ToastProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/demo" element={<DemoPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/cookies" element={<CookiePolicyPage />} />
+              <Route path="/data-deletion" element={<DataDeletionPage />} />
+              <Route path="/accessibility" element={<AccessibilityPage />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route
+                path="/app"
+                element={
+                  <Protected>
+                    <Shell />
+                  </Protected>
+                }
+              >
+                <Route index element={<HomePage />} />
+                <Route path="insights" element={<InsightsPage />} />
+                <Route path="day" element={<DayPage />} />
+                <Route path="activity" element={<ActivityPage />} />
+                <Route path="activity/:package" element={<AppDetailPage />} />
+                <Route path="browser" element={<BrowserPage />} />
+                <Route path="browser/:domain" element={<BrowserSitePage />} />
+                <Route path="focus" element={<FocusPage />} />
+                <Route path="setup" element={<SetupPage />} />
+                <Route path="settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/app" replace />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+            <CookieNotice />
+          </BrowserRouter>
+        </ToastProvider>
+      </AuthProvider>
+    </MotionConfig>
+  );
+}
