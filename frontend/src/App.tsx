@@ -12,6 +12,7 @@ import { AuthProvider, useAuth } from "./auth";
 import { Sidebar } from "./components/Sidebar";
 import { FocusStatusBar } from "./components/FocusStatusBar";
 import { CookieNotice } from "./components/CookieNotice";
+import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
 import { LandingPage } from "./pages/Landing";
 import { DemoPage } from "./pages/Demo";
@@ -78,6 +79,7 @@ function Shell() {
           <Outlet />
         </div>
       </div>
+      <CommandPalette />
     </div>
   );
 }

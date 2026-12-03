@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Cell,
@@ -18,6 +18,8 @@ import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { DayDetail } from "../components/DayDetail";
 import { AverageDay } from "../components/AverageDay";
+import { DailyPlan } from "../components/DailyPlan";
+import { TodayBalance } from "../components/TodayBalance";
 import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
@@ -76,8 +78,23 @@ export function HomePage() {
   const [showAll, setShowAll] = useState(false);
   const [activeSlice, setActiveSlice] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [simple, setSimple] = useState(() => {
+    try {
+      return window.localStorage.getItem("liveit.home.simple") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const closeDay = useCallback(() => setSelectedDay(null), []);
   const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("liveit.home.simple", simple ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  }, [simple]);
 
   const now = new Date();
   const fourMonthsStart = new Date(
@@ -110,7 +127,9 @@ export function HomePage() {
 
   const activity = useApi<ActivityResponse>(`/activity?range=${range}`);
   const analytics = useApi<AnalyticsResponse>(`/analytics?days=${days}`);
-  const patterns = useApi<PatternsResponse>("/patterns?days=7");
+  // The rhythm panel only exists in the detailed view, so skip its read in
+  // simple mode and save a roundtrip on the default page.
+  const patterns = useApi<PatternsResponse>(simple ? null : "/patterns?days=7");
   const [bRange, setBRange] = useState<"four" | "year" | "month">("four");
   const bNow = new Date();
   const bTodayUtc = Date.UTC(
@@ -159,9 +178,18 @@ export function HomePage() {
       : bRange === "month"
         ? bNow.toLocaleDateString("en-US", { month: "long" })
         : "last 4 months";
-  const browser = useApi<BrowserReport>(`/browser?days=${bDays}&light=1`);
-
   const phoneReady = !!activity.data && !!analytics.data;
+  const phoneHasData =
+    !!activity.data &&
+    !!analytics.data &&
+    (activity.data.stats.focus_minutes > 0 ||
+      activity.data.today.focus_minutes > 0 ||
+      analytics.data.apps.length > 0);
+  // Only ask for laptop browser data when the phone has nothing to show.
+  const browser = useApi<BrowserReport>(
+    phoneReady && phoneHasData ? null : `/browser?days=${bDays}&light=1`,
+  );
+
   const browserHasData = !!browser.data?.has_data;
   const error =
     (activity.error && !activity.data) || (analytics.error && !analytics.data);
@@ -177,15 +205,8 @@ export function HomePage() {
       />
     );
   }
-  const phoneHasData =
-    !!activity.data &&
-    !!analytics.data &&
-    (activity.data.stats.focus_minutes > 0 ||
-      activity.data.today.focus_minutes > 0 ||
-      analytics.data.apps.length > 0);
-
-  // The laptop view only needs /browser, so don't make it wait for the two
-  // phone endpoints (they can be several seconds behind on a remote database).
+  // The laptop view only needs /browser, so it can render while the phone
+  // endpoints are still loading or when the phone has no data at all.
   if (!phoneReady && !browserHasData) {
     return <PageSkeleton />;
   }
@@ -281,6 +302,8 @@ export function HomePage() {
           />
 
           <div className="home-stack">
+            <DailyPlan />
+
             <motion.section
               className="card"
               custom={0}
@@ -475,6 +498,8 @@ export function HomePage() {
         />
 
         <div className="home-stack">
+          <DailyPlan />
+
           <WaitingHero
             icon={<LayoutDashboard size={22} />}
             eyebrow="WAITING FOR FIRST SYNC"
@@ -550,59 +575,36 @@ export function HomePage() {
         title="Overview"
         subtitle="Where the day actually goes — focus, other screen, and the apps in between."
         actions={
-          <Segmented
-            options={RANGE_OPTIONS}
-            value={range}
-            onChange={(value) => setRange(value as Range)}
-            layoutId="home-range"
-            label="Overview range"
-          />
+          <div className="page-actions-group">
+            <Segmented
+              options={RANGE_OPTIONS}
+              value={range}
+              onChange={(value) => setRange(value as Range)}
+              layoutId="home-range"
+              label="Overview range"
+            />
+            <button
+              type="button"
+              className="btn home-view-btn"
+              onClick={() => setSimple((value) => !value)}
+              aria-pressed={simple}
+              title={
+                simple
+                  ? "Show every chart on this page"
+                  : "Hide the deeper charts and keep the essentials"
+              }
+            >
+              {simple ? "Detailed view" : "Simple view"}
+            </button>
+          </div>
         }
       />
 
       <div className="home-stack">
-        <motion.section
-          className="card home-today"
-          custom={0}
-          variants={rise}
-          initial="hidden"
-          animate="show"
-        >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Today so far</h2>
-              <p className="card-sub">
-                {longDate(activity.data.today.date)} · live snapshot
-              </p>
-            </div>
-            <Link to="/app/activity" className="btn">
-              Open activity
-              <ArrowRight size={14} />
-            </Link>
-          </div>
-          <div className="home-today-grid">
-            <div>
-              <Target size={13} aria-hidden="true" />
-              <span>Focus</span>
-              <strong>{formatMinutes(activity.data.today.focus_minutes)}</strong>
-            </div>
-            <div>
-              <Clock3 size={13} aria-hidden="true" />
-              <span>Phone</span>
-              <strong>{formatMinutes(activity.data.today.phone_minutes)}</strong>
-            </div>
-            <div>
-              <MousePointerClick size={13} aria-hidden="true" />
-              <span>Opens</span>
-              <strong>{formatNumber(activity.data.today.opens)}</strong>
-            </div>
-            <div>
-              <Film size={13} aria-hidden="true" />
-              <span>Reels</span>
-              <strong>{formatNumber(activity.data.today.reels)}</strong>
-            </div>
-          </div>
-        </motion.section>
+        <div className="today-grid">
+          <DailyPlan />
+          <TodayBalance data={activity.data} />
+        </div>
 
         <motion.section
           className="card"
@@ -705,7 +707,7 @@ export function HomePage() {
           </div>
         </motion.div>
 
-        {patterns.data?.patterns && (
+        {!simple && patterns.data?.patterns && (
           <motion.section
             className="card"
             custom={2}
@@ -733,19 +735,22 @@ export function HomePage() {
             <div>
               <h2 className="card-title">Where the time went</h2>
               <p className="card-sub">
-                {showAll ? "All recorded apps" : "Top apps"} · {periodLabel}
+                {showAll && !simple ? "All recorded apps" : "Top apps"} ·{" "}
+                {periodLabel}
               </p>
             </div>
-            <Segmented
-              options={[
-                { value: "circle", label: "Circle" },
-                { value: "bars", label: "Bars" },
-              ]}
-              value={view}
-              onChange={(value) => setView(value as "bars" | "circle")}
-              layoutId="home-view"
-              label="App chart style"
-            />
+            {!simple && (
+              <Segmented
+                options={[
+                  { value: "circle", label: "Circle" },
+                  { value: "bars", label: "Bars" },
+                ]}
+                value={view}
+                onChange={(value) => setView(value as "bars" | "circle")}
+                layoutId="home-view"
+                label="App chart style"
+              />
+            )}
           </div>
 
           {apps.length === 0 ? (
@@ -758,7 +763,7 @@ export function HomePage() {
                 Set up tracking
               </Link>
             </div>
-          ) : view === "circle" ? (
+          ) : !simple && view === "circle" ? (
             <div
               className="donut-layout"
               role="img"
@@ -825,7 +830,7 @@ export function HomePage() {
             </div>
           ) : (
             <ul className="usage-list usage-list-wide">
-              {barApps.map((app, index) => (
+              {(simple ? apps.slice(0, 5) : barApps).map((app, index) => (
                 <li className="usage-item" key={app.app_name}>
                   <AppIcon pkg={app.package} size={36} />
                   <div className="usage-main">
@@ -852,7 +857,7 @@ export function HomePage() {
             </ul>
           )}
 
-          {apps.length > 8 && (
+          {!simple && apps.length > 8 && (
             <div className="show-all-row">
               <button
                 type="button"
@@ -869,14 +874,31 @@ export function HomePage() {
               </button>
             </div>
           )}
-          <p className="chart-period-note">
-            Averaged over every calendar day in the selected period, including
-            days with no sync. The average-day panel below uses days with phone
-            use.
-          </p>
+          {!simple && (
+            <p className="chart-period-note">
+              Averaged over every calendar day in the selected period, including
+              days with no sync. The average-day panel below uses days with phone
+              use.
+            </p>
+          )}
         </motion.section>
 
-        <AverageDay />
+        {!simple && <AverageDay />}
+
+        <div className="home-view-toggle">
+          <button
+            type="button"
+            className="show-all"
+            onClick={() => setSimple((value) => !value)}
+          >
+            {simple ? "Show the detailed dashboard" : "Simplify this page"}
+            <ChevronDown
+              size={14}
+              className={simple ? "" : "flip"}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
 
       </div>
 

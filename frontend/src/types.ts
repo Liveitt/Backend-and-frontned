@@ -96,6 +96,11 @@ export interface GoalsResponse {
   reels: number;
 }
 
+export interface CarryOverResponse extends GoalsResponse {
+  copied: number;
+  source_day: string | null;
+}
+
 export interface AnalyticsPoint {
   date: string;
   label: string;

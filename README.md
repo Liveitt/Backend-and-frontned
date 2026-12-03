@@ -30,7 +30,7 @@ Liveit is made of two clients that talk to one local backend:
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
 | **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real workspace. |
-| **Home** `/app` | A 4-month block heatmap by default (current month plus the previous three), with a `>` control that expands it to the full year. A live **Today so far** snapshot, summary strip, a weekday/hour **This week's rhythm** grid with consistency/streak metrics, Where the time went as a circular dial with a bar view and “show all”, a complete **Average day** section and a clickable day report. |
+| **Home** `/app` | A simple view by default: **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's balance** (focus goal and screen budget with a plain-language nudge), the 4-month focus heatmap, summary strip and top apps. **Detailed view** restores the weekday/hour rhythm, the circular breakdown and the complete Average day. A `>` control expands the heatmap to the full year, and any day opens its report. |
 | **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a period weekday/hour rhythm grid, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
 | **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, a weekday/hour pattern with consistency and streaks, average daily time per app, category totals, reels, opens and daily/weekly charts. |
 | **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, weekday/hour rhythm, daily log, app-lane timeline, plain-language notes and a "By category" breakdown. Selecting a row opens that app's own deep screen. |
@@ -287,6 +287,7 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `DELETE` | `/api/goals/{id}` | Remove a goal |
 | `PUT` | `/api/intention` | Set the day's intention |
 | `POST` | `/api/focus-sessions` | Log a focus session from the Focus timer |
+| `POST` | `/api/goals/carry-over` | Copy unfinished goals from the most recent planned day (last 7 days) into today |
 | `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
 | `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
 | `POST` | `/api/ingest/usage` | Android daily aggregate |
@@ -313,7 +314,7 @@ Liveit/
 │   └── src/
 │       ├── auth.tsx         # session context, /api/auth/me
 │       ├── legal.ts         # operator, contact and jurisdiction details
-│       ├── components/      # heatmap, sidebar, legal layout, cookie notice…
+│       ├── components/      # heatmap, sidebar, daily plan, balance, command palette, legal layout…
 │       ├── pages/           # Landing, Demo, Home, Insights, Day, Activity, Browser, AppDetail, Focus, Setup, Settings, Legal
 │       ├── styles.css       # the warm ink matte design system
 │       └── types.ts
@@ -366,9 +367,14 @@ and accessibility. The full token system and do/don't rules are in [`DESIGN.md`]
   modal.
 - **Safe areas and touch targets.** The sidebar respects safe areas and collapses to a bottom
   tab bar below 900px; controls remain keyboard reachable.
-- **A sidebar that gets out of the way.** The footer toggle collapses the 248px rail to a
-  76px icon rail, remembers the choice in local storage, and keeps every item keyboard reachable
-  with an accessible label.
+- **A sidebar that gets out of the way.** Daily destinations sit first, deeper analysis lives under
+  **More**, and a **Search** entry opens the command palette. The footer toggle collapses the 248px
+  rail to a 76px icon rail, remembers the choice in local storage, and keeps every item keyboard
+  reachable with an accessible label. On mobile the bar keeps only Home, Activity, Focus, Search
+  and Settings.
+- **Keyboard-first shortcuts.** `⌘K` / `Ctrl+K` opens quick search for pages, apps, sites and
+  actions (write today's plan, start a focus block, export), remembers recent pages, and closes
+  with `Esc`.
 - **Charts as data, not ornament.** The heatmap aggregates by month or day and is the only green
   signal; the Your day report and Activity charts stay monochrome and carry text alternatives
   for screen readers.

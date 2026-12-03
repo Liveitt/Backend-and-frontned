@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -121,6 +121,55 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
         raise HTTPException(status_code=404, detail="Goal not found")
     db.delete(goal)
     db.commit()
+
+
+@router.post("/goals/carry-over")
+def carry_over_goals(db: Session = Depends(get_db)) -> dict:
+    """Copy unfinished goals from the most recent planned day into today.
+
+    This is the one-tap way to bring forward the work you did not finish,
+    without deleting or re-typing anything. Titles already on today's list
+    are skipped so repeated taps stay safe.
+    """
+    today = date.today()
+    earliest = today - timedelta(days=7)
+    previous_day = db.scalar(
+        select(Goal.day)
+        .where(Goal.day < today, Goal.day >= earliest, Goal.done.is_(False))
+        .order_by(Goal.day.desc())
+        .limit(1)
+    )
+    copied = 0
+    if previous_day is not None:
+        today_goals = _goals_for(db, today)
+        existing = {goal.title.strip().lower() for goal in today_goals}
+        unfinished = db.scalars(
+            select(Goal)
+            .where(Goal.day == previous_day, Goal.done.is_(False))
+            .order_by(Goal.position, Goal.id)
+        ).all()
+        position = len(today_goals)
+        for goal in unfinished:
+            key = goal.title.strip().lower()
+            if not key or key in existing:
+                continue
+            db.add(
+                Goal(
+                    day=today,
+                    title=goal.title,
+                    category=goal.category,
+                    position=position,
+                )
+            )
+            existing.add(key)
+            position += 1
+            copied += 1
+        db.commit()
+
+    payload = _bundle(db, today)
+    payload["copied"] = copied
+    payload["source_day"] = previous_day.isoformat() if previous_day else None
+    return payload
 
 
 @router.put("/intention")

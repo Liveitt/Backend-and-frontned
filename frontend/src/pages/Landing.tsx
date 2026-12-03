@@ -9,11 +9,11 @@ import {
   Clock3,
   Database,
   Globe2,
-  LayoutDashboard,
   LineChart,
+  ListChecks,
   LockKeyhole,
+  Search,
   Settings2,
-  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -386,7 +386,6 @@ export function LandingPage() {
         <nav className="landing-menu" aria-label="Product">
           <a href="#features">Features</a>
           <a href="#interface">Interface</a>
-          <a href="#how">How it fits</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -592,6 +591,20 @@ export function LandingPage() {
               <h3>Do the work</h3>
             </div>
             <div className="feature-list">
+              <div className="feature-item">
+                <span className="feature-icon"><ListChecks size={14} /></span>
+                <div className="feature-copy">
+                  <div className="feature-title"><strong>Today's plan</strong><em>Home</em></div>
+                  <p>One intention and a short goal list. Unfinished goals carry over in a single tap.</p>
+                </div>
+              </div>
+              <div className="feature-item">
+                <span className="feature-icon"><Search size={14} /></span>
+                <div className="feature-copy">
+                  <div className="feature-title"><strong>Quick search</strong><em>⌘K</em></div>
+                  <p>Jump to any page, app or site, or start a focus block without leaving the keyboard.</p>
+                </div>
+              </div>
               <div className="feature-item">
                 <span className="feature-icon"><Timer size={14} /></span>
                 <div className="feature-copy">
@@ -839,59 +852,6 @@ export function LandingPage() {
             </div>
           </article>
         </RevealGroup>
-      </section>
-
-      <section className="landing-section" id="how">
-        <div className="landing-section-head">
-          <span className="landing-kicker">How it fits</span>
-          <h2>One phone. One backend. One dashboard.</h2>
-          <p className="landing-lede">
-            The tracker records. The backend stores. The dashboard reads. Google
-            is used for sign-in; the rest stays on the backend you run.
-          </p>
-        </div>
-
-        <RevealGroup className="landing-flow">
-          <div className="flow-node">
-            <span className="flow-icon">
-              <Smartphone size={18} />
-            </span>
-            <strong>Android tracker</strong>
-            <p>App time, opens, touches, reels and focus mode.</p>
-            <em>Usage access + Accessibility</em>
-          </div>
-          <span className="flow-arrow">
-            <ArrowRight size={16} />
-          </span>
-          <div className="flow-node">
-            <span className="flow-icon">
-              <Database size={18} />
-            </span>
-            <strong>Your backend</strong>
-            <p>FastAPI on FastAPI Cloud and Postgres on Neon.</p>
-            <em>One workspace · always on</em>
-          </div>
-          <span className="flow-arrow">
-            <ArrowRight size={16} />
-          </span>
-          <div className="flow-node">
-            <span className="flow-icon">
-              <LayoutDashboard size={18} />
-            </span>
-            <strong>Web dashboard</strong>
-            <p>Heatmap, day report, activity, app analysis and focus.</p>
-            <em>Gated by Google sign-in</em>
-          </div>
-        </RevealGroup>
-
-        <div className="landing-flow-note">
-          <ShieldCheck size={15} />
-          <p>
-            No ads or analytics. The Android sync and the
-            browser extension both post to your hosted backend; phone app
-            time and browser site time stay in separate records.
-          </p>
-        </div>
       </section>
 
       <section className="landing-section" id="privacy">
