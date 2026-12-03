@@ -12792,3 +12792,29 @@ samp {
   letter-spacing: -0.012em;
   line-height: 1.2;
 }
+
+/* ---------- site explorer window ---------- */
+
+.sites-window {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px clamp(18px, 4vw, 48px) 64px;
+}
+
+.sites-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.sites-window .page-head {
+  padding-top: 30px;
+}
+
+@media (max-width: 680px) {
+  .sites-window {
+    padding: 16px 16px 48px;
+  }
+}

@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowLeft, Download, Globe2, Puzzle } from "lucide-react";
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Globe2,
+  Puzzle,
+  X,
+} from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
@@ -139,6 +151,16 @@ export function BrowserPage() {
 
   const data = report.data;
 
+  const openExplorer = () => {
+    const url = `/sites?days=${days}`;
+    const opened = window.open(
+      url,
+      "liveit-site-explorer",
+      "popup=yes,width=1280,height=900",
+    );
+    if (!opened) navigate(url);
+  };
+
   return (
     <motion.main className="page">
       <PageHeader
@@ -146,17 +168,27 @@ export function BrowserPage() {
         title="Browser"
         subtitle="What the laptop’s browser tracked, by domain. Sites only — never full URLs, paths or page content."
         actions={
-          <Segmented
-            options={[
-              { value: "7", label: "7D" },
-              { value: "30", label: "30D" },
-              { value: "90", label: "90D" },
-            ]}
-            value={days}
-            onChange={setDays}
-            layoutId="browser-range"
-            label="Browser analysis range"
-          />
+          <div className="page-actions-group">
+            <Segmented
+              options={[
+                { value: "7", label: "7D" },
+                { value: "30", label: "30D" },
+                { value: "90", label: "90D" },
+              ]}
+              value={days}
+              onChange={setDays}
+              layoutId="browser-range"
+              label="Browser analysis range"
+            />
+            <button
+              type="button"
+              className="btn"
+              onClick={openExplorer}
+              title="Open the complete site table in a new window"
+            >
+              <ExternalLink size={14} /> All sites
+            </button>
+          </div>
         }
       />
 
@@ -179,92 +211,152 @@ export function BrowserPage() {
             <AnalysisBlock data={data} mode="sites" />
           </section>
 
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">Every site, in context</h2>
-                <p className="card-sub">
-                  Last used, period change, visit rhythm and streak · tap a row
-                  for the deep site analysis
-                </p>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table className="usage-table">
-                <thead>
-                  <tr>
-                    <th>Site</th>
-                    <th>Time</th>
-                    <th>Change</th>
-                    <th>Visits</th>
-                    <th>Avg day</th>
-                    <th>Active days</th>
-                    <th>Last used</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.domains.map((site) => {
-                    const to = `/app/browser/${encodeURIComponent(site.domain)}`;
-                    return (
-                      <tr
-                        key={site.domain}
-                        className="clickable"
-                        onClick={() => navigate(to)}
-                      >
-                        <td>
-                          <button
-                            type="button"
-                            className="app-cell"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              navigate(to);
-                            }}
-                          >
-                            <span>
-                              <strong>{site.label}</strong>
-                              <em>{site.category}</em>
-                            </span>
-                          </button>
-                        </td>
-                        <td data-label="Time">
-                          {formatMinutes(site.minutes)}
-                        </td>
-                        <td data-label="Change">
-                          {site.change_pct === null ? (
-                            <span className="insight-delta new">new</span>
-                          ) : (
-                            <span
-                              className={`insight-delta ${
-                                site.change_pct > 0 ? "bad" : "good"
-                              }`}
-                            >
-                              {site.change_pct > 0 ? "+" : ""}
-                              {site.change_pct}%
-                            </span>
-                          )}
-                        </td>
-                        <td data-label="Visits">
-                          {formatNumber(site.opens)}
-                        </td>
-                        <td data-label="Avg day">
-                          {formatMinutes(site.avg_minutes)}
-                        </td>
-                        <td data-label="Active days">
-                          {site.active_days}
-                        </td>
-                        <td data-label="Last used">
-                          {site.last_used ? shortDate(site.last_used) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+
         </>
       )}
     </motion.main>
+  );
+}
+
+export function BrowserSitesPage() {
+  const [params] = useSearchParams();
+  const requested = params.get("days") ?? "30";
+  const [days, setDays] = useState(
+    ["7", "30", "90"].includes(requested) ? requested : "30",
+  );
+  const report = useApi<BrowserReport>(`/browser?days=${days}`);
+  const navigate = useNavigate();
+
+  if (report.error && !report.data) {
+    return <ErrorState message={report.error} onRetry={report.reload} />;
+  }
+  if (!report.data) {
+    return <PageSkeleton />;
+  }
+
+  const data = report.data;
+  const close = () => {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) navigate("/app/browser");
+    }, 150);
+  };
+
+  return (
+    <div className="sites-window">
+      <div className="sites-window-bar">
+        <Link to="/app/browser" className="btn">
+          <ArrowLeft size={14} /> Back to browser
+        </Link>
+        <button type="button" className="btn" onClick={close}>
+          <X size={14} /> Close window
+        </button>
+      </div>
+
+      <PageHeader
+        eyebrow={`Site explorer · last ${data.days} days`}
+        title="Every site, in context"
+        subtitle="Last used, period change, visit rhythm and streak. Tap a row for the deep site analysis."
+        actions={
+          <Segmented
+            options={[
+              { value: "7", label: "7D" },
+              { value: "30", label: "30D" },
+              { value: "90", label: "90D" },
+            ]}
+            value={days}
+            onChange={setDays}
+            layoutId="sites-range"
+            label="Site explorer range"
+          />
+        }
+      />
+
+      {!data.has_data ? (
+        <p className="empty-note">No browser records in this range yet.</p>
+      ) : (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">All sites</h2>
+              <p className="card-sub">
+                Every domain the extension recorded in this period.
+              </p>
+            </div>
+            <span className="badge">
+              {data.domains.length}{" "}
+              {data.domains.length === 1 ? "site" : "sites"}
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table className="usage-table">
+              <thead>
+                <tr>
+                  <th>Site</th>
+                  <th>Time</th>
+                  <th>Change</th>
+                  <th>Visits</th>
+                  <th>Avg day</th>
+                  <th>Active days</th>
+                  <th>Last used</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.domains.map((site) => {
+                  const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                  return (
+                    <tr
+                      key={site.domain}
+                      className="clickable"
+                      onClick={() => navigate(to)}
+                    >
+                      <td>
+                        <button
+                          type="button"
+                          className="app-cell"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(to);
+                          }}
+                        >
+                          <span>
+                            <strong>{site.label}</strong>
+                            <em>{site.category}</em>
+                          </span>
+                        </button>
+                      </td>
+                      <td data-label="Time">{formatMinutes(site.minutes)}</td>
+                      <td data-label="Change">
+                        {site.change_pct === null ? (
+                          <span className="insight-delta new">new</span>
+                        ) : (
+                          <span
+                            className={`insight-delta ${
+                              site.change_pct > 0 ? "bad" : "good"
+                            }`}
+                          >
+                            {site.change_pct > 0 ? "+" : ""}
+                            {site.change_pct}%
+                          </span>
+                        )}
+                      </td>
+                      <td data-label="Visits">{formatNumber(site.opens)}</td>
+                      <td data-label="Avg day">
+                        {formatMinutes(site.avg_minutes)}
+                      </td>
+                      <td data-label="Active days">{site.active_days}</td>
+                      <td data-label="Last used">
+                        {site.last_used ? shortDate(site.last_used) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 

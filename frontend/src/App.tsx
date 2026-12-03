@@ -21,7 +21,11 @@ import { InsightsPage } from "./pages/Insights";
 import { DayPage } from "./pages/Day";
 import { ActivityPage } from "./pages/Activity";
 import { AppDetailPage } from "./pages/AppDetail";
-import { BrowserPage, BrowserSitePage } from "./pages/Browser";
+import {
+  BrowserPage,
+  BrowserSitesPage,
+  BrowserSitePage,
+} from "./pages/Browser";
 import { FocusPage } from "./pages/Focus";
 import { SettingsPage } from "./pages/Settings";
 import { SetupPage } from "./pages/Setup";
@@ -94,6 +98,14 @@ export default function App() {
             <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/demo" element={<DemoPage />} />
+              <Route
+                path="/sites"
+                element={
+                  <Protected>
+                    <BrowserSitesPage />
+                  </Protected>
+                }
+              />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/cookies" element={<CookiePolicyPage />} />
