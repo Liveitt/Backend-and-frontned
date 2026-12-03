@@ -653,7 +653,7 @@ export function LandingPage() {
                 <span className="feature-icon"><Settings2 size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Setup</strong><em>Web</em></div>
-                  <p>Usage access, Accessibility, backend URL and a check-for-data step.</p>
+                  <p>Permissions, device pairing and a connection check, all from one guided page.</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -666,8 +666,8 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><Database size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Hosted backend</strong><em>Cloud</em></div>
-                  <p>FastAPI on FastAPI Cloud with a Postgres database. Google sign-in gates the dashboard.</p>
+                  <div className="feature-title"><strong>Private sync</strong><em>Secure</em></div>
+                  <p>Your workspace is isolated per account and encrypted in transit, ready on any browser.</p>
                 </div>
               </div>
             </div>
