@@ -896,30 +896,6 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-final">
-        <span className="landing-kicker">Get started</span>
-        <h2>Keep a record of one week.</h2>
-        <p>
-          Run the backend, install the tracker, and look at the result. Sign-in
-          is with Google.
-        </p>
-        <div className="landing-final-actions">
-          {user ? (
-            <a className="google-btn" href="/app">
-              Open dashboard <ArrowRight size={16} />
-            </a>
-          ) : (
-            <a className="google-btn" href="#join">
-              Get started <ArrowRight size={16} />
-            </a>
-          )}
-        </div>
-        <p className="landing-final-note">
-          Android 8.0 or later for tracking · any current browser for the
-          dashboard
-        </p>
-      </section>
-
       <footer className="landing-footer">
         <span>Liveit</span>
         <nav className="landing-legal" aria-label="Legal">
