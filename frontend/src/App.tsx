@@ -102,6 +102,14 @@ export default function App() {
                 path="/sites"
                 element={<Navigate to="/app/browser/all-sites" replace />}
               />
+              <Route
+                path="/browser/all-sites"
+                element={<Navigate to="/app/browser/all-sites" replace />}
+              />
+              <Route
+                path="/browser/all_site"
+                element={<Navigate to="/app/browser/all-sites" replace />}
+              />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/cookies" element={<CookiePolicyPage />} />
@@ -124,6 +132,14 @@ export default function App() {
                 <Route path="activity/:package" element={<AppDetailPage />} />
                 <Route path="browser" element={<BrowserPage />} />
                 <Route path="browser/all-sites" element={<BrowserSitesPage />} />
+                <Route
+                  path="browser/all_site"
+                  element={<Navigate to="/app/browser/all-sites" replace />}
+                />
+                <Route
+                  path="browser/sites"
+                  element={<Navigate to="/app/browser/all-sites" replace />}
+                />
                 <Route path="browser/:domain" element={<BrowserSitePage />} />
                 <Route path="focus" element={<FocusPage />} />
                 <Route path="setup" element={<SetupPage />} />
