@@ -56,7 +56,40 @@ jobs:
         run: pip install --disable-pip-version-check "fastapi[standard]"
 
       - name: Deploy to FastAPI Cloud
+        id: deploy
         env:
           FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
           FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
-        run: fastapi deploy .
+        run: |
+          set -euo pipefail
+          fastapi deploy . --no-wait --json | tee /tmp/deploy.json
+          echo "deployment_id=$(jq -r '.data.deployment_id' /tmp/deploy.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the deployment to go live
+        env:
+          FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
+          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
+        run: |
+          set -euo pipefail
+          deployment_id="${{ steps.deploy.outputs.deployment_id }}"
+          for attempt in $(seq 1 60); do
+            deployment=$(fastapi cloud deployments get "$deployment_id" \
+              --app-id "$FASTAPI_CLOUD_APP_ID" \
+              --json)
+            status=$(printf '%s' "$deployment" | jq -r '.data.deployment.status // empty')
+            url=$(printf '%s' "$deployment" | jq -r '.data.deployment.url // empty')
+            echo "Deployment $deployment_id: ${status:-unknown}"
+            case "$status" in
+              success)
+                echo "Live at ${url:-https://liveit.fastapicloud.dev}"
+                exit 0
+                ;;
+              failed|cancelled)
+                echo "Deployment did not succeed."
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for the deployment."
+          exit 1

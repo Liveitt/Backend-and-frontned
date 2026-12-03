@@ -61,6 +61,12 @@ if [ ! -f .fastapicloud/cloud.json ] && [ -z "${FASTAPI_CLOUD_APP_ID:-}" ]; then
   exit 1
 fi
 
+APP_ID="${FASTAPI_CLOUD_APP_ID:-}"
+if [ -z "$APP_ID" ] && [ -f .fastapicloud/cloud.json ]; then
+  APP_ID="$(python3 -c 'import json; print(json.load(open(".fastapicloud/cloud.json"))["app_id"])')"
+fi
+export FASTAPI_CLOUD_APP_ID="$APP_ID"
+
 if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then
   echo "Note: the working tree has uncommitted changes. They will be deployed."
 fi
@@ -104,6 +110,54 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 step "Deploying to FastAPI Cloud"
-"$FASTAPI_BIN" deploy .
+DEPLOY_JSON="$(mktemp)"
+trap 'rm -f "$DEPLOY_JSON"' EXIT
+"$FASTAPI_BIN" deploy . --no-wait --json | tee "$DEPLOY_JSON"
 
-printf '\n\033[32m✓ Liveit is live.\033[0m\n'
+DEP_ID="$(python3 - "$DEPLOY_JSON" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    print(json.load(handle)["data"]["deployment_id"])
+PY
+)"
+rm -f "$DEPLOY_JSON"
+
+if [ -z "$DEP_ID" ]; then
+  echo "Could not read the deployment id from the FastAPI Cloud response." >&2
+  exit 1
+fi
+
+step "Waiting for the deployment to go live"
+LIVE_URL=""
+for attempt in $(seq 1 60); do
+  deployment="$("$FASTAPI_BIN" cloud deployments get "$DEP_ID" \
+    --app-id "$APP_ID" --json)"
+  IFS=$'\t' read -r DEP_STATUS DEP_URL < <(
+    printf '%s' "$deployment" | python3 -c '
+import json, sys
+item = json.load(sys.stdin)["data"]["deployment"]
+print(item.get("status", ""), item.get("url", ""), sep="\t")
+'
+  )
+  printf '  %s… %s\n' "$DEP_ID" "${DEP_STATUS:-unknown}"
+  case "$DEP_STATUS" in
+    success)
+      LIVE_URL="${DEP_URL:-https://liveit.fastapicloud.dev}"
+      break
+      ;;
+    failed|cancelled)
+      echo "The deployment did not succeed. Check the FastAPI Cloud dashboard." >&2
+      exit 1
+      ;;
+  esac
+  sleep 10
+done
+
+if [ -z "$LIVE_URL" ]; then
+  echo "Timed out waiting for the deployment. Check the FastAPI Cloud dashboard." >&2
+  exit 1
+fi
+
+printf '\n\033[32m✓ Liveit is live at %s\033[0m\n' "$LIVE_URL"
