@@ -5,7 +5,10 @@ import {
   ChevronRight,
   Clock3,
   Film,
+  Globe2,
   MousePointerClick,
+  RefreshCw,
+  Smartphone,
   Target,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -15,7 +18,7 @@ import { AppIcon } from "../components/AppIcon";
 import { CategoryBreakdown } from "../components/CategoryBreakdown";
 import { CountUp } from "../components/CountUp";
 import { AnalysisBlock } from "../components/AnalysisBlock";
-import { WaitingHero } from "./Setup";
+import { SetupBanner, WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import type {
@@ -23,8 +26,9 @@ import type {
   AppsOverview,
   BrowserReport,
   ReportResponse,
+  SetupStatus,
 } from "../types";
-import { formatMinutes, formatNumber, longDate } from "../utils";
+import { formatMinutes, formatNumber, longDate, shortDate } from "../utils";
 
 export function ActivityPage() {
   const navigate = useNavigate();
@@ -36,6 +40,7 @@ export function ActivityPage() {
   const browserReport = useApi<BrowserReport>(
     `/browser?days=${analysisDays}`,
   );
+  const setupStatus = useApi<SetupStatus>("/setup/status");
 
   if (overview.error && !overview.data) {
     return <ErrorState message={overview.error} onRetry={overview.reload} />;
@@ -54,8 +59,25 @@ export function ActivityPage() {
   const todayOpens = today.reduce((sum, app) => sum + app.opens, 0);
   const todayReels = today.reduce((sum, app) => sum + app.reels, 0);
   const todayLabel = longDate(new Date().toISOString().slice(0, 10));
+  // Any phone row in the 90-day window counts, even if today is empty or the
+  // only recorded values are opens/touches with zero minutes.
   const phoneHasData =
-    overview.data.totals.minutes > 0 || overview.data.today.length > 0;
+    overview.data.range.length > 0 || overview.data.today.length > 0;
+
+  const phoneStatus = setupStatus.data?.phone;
+  const browserStatus = setupStatus.data?.browser;
+  const syncLabel = (iso: string | null | undefined) => {
+    if (!iso) return "never";
+    const today = new Date().toISOString().slice(0, 10);
+    return iso === today ? "today" : shortDate(iso);
+  };
+  const refreshAll = () => {
+    overview.reload();
+    overall.reload();
+    categories.reload();
+    browserReport.reload();
+    setupStatus.reload();
+  };
 
   const phoneWaiting = (
     <WaitingHero
@@ -86,6 +108,39 @@ export function ActivityPage() {
       />
 
       <div className="home-stack">
+        <div className="tracker-strip" role="status" aria-live="polite">
+          <div className={`tracker-chip${phoneStatus?.connected ? " on" : ""}`}>
+            <Smartphone size={14} aria-hidden="true" />
+            <span>Phone</span>
+            <strong>
+              {!setupStatus.data
+                ? "checking…"
+                : phoneStatus?.connected
+                  ? `synced ${syncLabel(phoneStatus.last_day)}`
+                  : "not connected"}
+            </strong>
+          </div>
+          <div className={`tracker-chip${browserStatus?.connected ? " on" : ""}`}>
+            <Globe2 size={14} aria-hidden="true" />
+            <span>Browser</span>
+            <strong>
+              {!setupStatus.data
+                ? "checking…"
+                : browserStatus?.connected
+                  ? `synced ${syncLabel(browserStatus.last_day)}`
+                  : "not connected"}
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="btn tracker-refresh"
+            onClick={refreshAll}
+            disabled={overview.loading || browserReport.loading}
+          >
+            <RefreshCw size={13} /> Refresh
+          </button>
+        </div>
+
         {phoneHasData && (
           <>
           <div className="activity-top">
@@ -420,7 +475,21 @@ export function ActivityPage() {
             </div>
           </motion.section>
         )}
-        {!phoneHasData && phoneWaiting}
+        {!phoneHasData &&
+          (browserReport.data?.has_data ? (
+            <SetupBanner
+              title="Phone tracker hasn't synced yet"
+              body={`Laptop browsing is connected${
+                browserStatus?.last_day
+                  ? ` (last used ${syncLabel(browserStatus.last_day)})`
+                  : ""
+              }. To fill app time, focus and reels, open the Android app, set the backend URL to ${window.location.origin}, and tap Sync now.`}
+              actionLabel="Connect the phone"
+              to="/app/setup"
+            />
+          ) : (
+            phoneWaiting
+          ))}
         </div>
     </motion.main>
   );

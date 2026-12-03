@@ -176,7 +176,11 @@ export function SetupPage() {
         return;
       }
       const data = await response.json();
-      if (data.totals?.minutes > 0 || (data.today?.length ?? 0) > 0) {
+      if (
+        data.totals?.minutes > 0 ||
+        (data.today?.length ?? 0) > 0 ||
+        (data.range?.length ?? 0) > 0
+      ) {
         navigate("/app");
         return;
       }

@@ -149,7 +149,8 @@ internal fun SettingsScreen(
                 }
             }
             Text(
-                text = health ?: "Emulator: 10.0.2.2:8180. A phone needs your computer's LAN address.",
+                text = health
+                    ?: "Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180 · Same Wi-Fi: your computer's LAN address.",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = if (health?.startsWith("Connected") == true) Green else Faint,

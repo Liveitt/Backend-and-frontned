@@ -12189,3 +12189,57 @@ samp {
     animation: none;
   }
 }
+
+/* ---------- tracker status strip ---------- */
+
+.tracker-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tracker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid #322d27;
+  border-radius: 999px;
+  background: #1e1c18;
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.tracker-chip svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.tracker-chip span {
+  color: var(--dim);
+}
+
+.tracker-chip strong {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tracker-chip.on strong,
+.tracker-chip.on svg {
+  color: #8ee0a5;
+}
+
+.tracker-refresh {
+  height: 32px;
+  padding: 0 12px;
+  margin-left: auto;
+  font-size: 11px;
+}
+
+@media (max-width: 680px) {
+  .tracker-refresh {
+    margin-left: 0;
+  }
+}
