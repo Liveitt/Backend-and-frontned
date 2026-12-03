@@ -735,6 +735,11 @@ export function DataDeletionPage() {
           records; it does not remove another account&apos;s data. Ask the
           operator if you need a copy of the records before deletion.
         </p>
+        <p>
+          Rows from the pre-isolation shared workspace cannot be attributed to a
+          specific person. They are quarantined under a non-account owner, are
+          not shown to any signed-in user, and can be deleted by the operator.
+        </p>
       </LegalSection>
 
       <LegalSection title="3. Delete a self-hosted instance">
