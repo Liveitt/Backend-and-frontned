@@ -451,9 +451,6 @@ export function LandingPage() {
                   Sign-in is temporarily unavailable
                 </span>
               )}
-              <a href="#features" className="landing-cta-link">
-                Explore the product
-              </a>
             </>
           )}
         </div>
