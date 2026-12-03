@@ -5,9 +5,14 @@ import { RefreshCw } from "lucide-react";
  * GitHub Actions deploys a new build while tabs can stay open for days.
  * Poll the public health endpoint and offer a refresh when the build changes.
  */
+const EMBEDDED_BUILD =
+  (import.meta.env.VITE_BUILD_SHA as string | undefined) || null;
+
 export function UpdateBanner() {
   const [available, setAvailable] = useState(false);
-  const loadedBuild = useRef<string | null>(null);
+  // The build this JavaScript bundle was created from. Comparing it with the
+  // server build catches tabs opened from an old cached bundle too.
+  const loadedBuild = useRef<string | null>(EMBEDDED_BUILD);
 
   useEffect(() => {
     let alive = true;
