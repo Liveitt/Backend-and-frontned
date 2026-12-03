@@ -352,6 +352,105 @@ def _ensure_token_hashing() -> None:
             )
 
 
+def _quarantine_legacy_data() -> None:
+    """Move the old mixed shared-workspace rows out of every real account.
+
+    The pre-isolation app had one workspace, so its rows cannot be attributed
+    to a specific person. Assigning them to any real account would expose one
+    person's history to another. They are moved to user_id = -1, which no login
+    can match, and left in place for the database owner to export or delete.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if not tables:
+        return
+    data_tables = [
+        "daily_stats",
+        "app_usage",
+        "hourly_stats",
+        "goals",
+        "day_plans",
+        "focus_sessions",
+        "app_sessions",
+        "browser_usage",
+        "browser_sessions",
+    ]
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_meta ("
+                "key VARCHAR(80) PRIMARY KEY, value VARCHAR(200))"
+            )
+        )
+        done = connection.execute(
+            text(
+                "SELECT value FROM schema_meta "
+                "WHERE key = 'legacy_quarantine_v1'"
+            )
+        ).scalar()
+        if done:
+            return
+
+        legacy_owner = None
+        if "profile" in tables:
+            legacy_owner = connection.execute(
+                text("SELECT user_id FROM profile ORDER BY id ASC LIMIT 1")
+            ).scalar()
+        if legacy_owner is None and "daily_stats" in tables:
+            legacy_owner = connection.execute(
+                text(
+                    "SELECT user_id FROM daily_stats "
+                    "WHERE user_id IS NOT NULL GROUP BY user_id "
+                    "ORDER BY COUNT(*) DESC LIMIT 1"
+                )
+            ).scalar()
+        if legacy_owner is None and "browser_usage" in tables:
+            legacy_owner = connection.execute(
+                text(
+                    "SELECT user_id FROM browser_usage "
+                    "WHERE user_id IS NOT NULL GROUP BY user_id "
+                    "ORDER BY COUNT(*) DESC LIMIT 1"
+                )
+            ).scalar()
+
+        if legacy_owner is not None and legacy_owner > 0:
+            for table in data_tables:
+                if table in tables:
+                    connection.execute(
+                        text(
+                            f"UPDATE {table} SET user_id = -1 "
+                            "WHERE user_id = :legacy_owner"
+                        ),
+                        {"legacy_owner": legacy_owner},
+                    )
+            if "profile" in tables:
+                quarantine_profile = connection.execute(
+                    text("SELECT id FROM profile WHERE user_id = -1 LIMIT 1")
+                ).scalar()
+                if quarantine_profile is None:
+                    connection.execute(
+                        text(
+                            "UPDATE profile SET user_id = -1 "
+                            "WHERE user_id = :legacy_owner"
+                        ),
+                        {"legacy_owner": legacy_owner},
+                    )
+                else:
+                    connection.execute(
+                        text(
+                            "DELETE FROM profile WHERE user_id = :legacy_owner"
+                        ),
+                        {"legacy_owner": legacy_owner},
+                    )
+
+        connection.execute(
+            text(
+                "INSERT INTO schema_meta (key, value) "
+                "VALUES ('legacy_quarantine_v1', '1')"
+            )
+        )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info(
@@ -364,6 +463,7 @@ async def lifespan(_: FastAPI):
     _ensure_profile_columns()
     _ensure_user_isolation()
     _ensure_token_hashing()
+    _quarantine_legacy_data()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield

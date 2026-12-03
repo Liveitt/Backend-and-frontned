@@ -144,6 +144,11 @@ that day's rows for the sending browser. Focus blocks append to their own table.
 `daily_stats` is the derived phone aggregate; browser time is never mixed into
 it. Run `make check-storage` to execute the isolation test.
 
+The one-time migration from the pre-isolation shared workspace **quarantines**
+the old mixed rows under `user_id = -1`. No signed-in account can query them.
+The database owner can export or delete those rows directly; they are never
+shown in the dashboard, API export or setup status.
+
 ### Sign in
 
 Open <http://localhost:8180> for the landing page. The dashboard lives at `/app`.
