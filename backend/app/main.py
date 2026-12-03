@@ -28,6 +28,7 @@ from .routers import (
     auth,
     browser,
     day,
+    devices,
     export,
     focus,
     goals,
@@ -451,6 +452,84 @@ def _quarantine_legacy_data() -> None:
         )
 
 
+def _migrate_legacy_device_tokens() -> None:
+    """Move the old one-token-per-account value into the devices table.
+
+    Before per-device tokens, each account had a single ingest token stored on
+    its profile. Those hashes are copied into ``devices`` (unbound, so the next
+    client to use one binds it) and then removed from ``profile`` so credentials
+    live in exactly one place.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "profile" not in tables or "devices" not in tables:
+        return
+    profile_columns = {column["name"] for column in inspector.get_columns("profile")}
+    if "ingest_token_hash" not in profile_columns:
+        return
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_meta ("
+                "key VARCHAR(80) PRIMARY KEY, value VARCHAR(200))"
+            )
+        )
+        done = connection.execute(
+            text(
+                "SELECT value FROM schema_meta "
+                "WHERE key = 'device_tokens_v1'"
+            )
+        ).scalar()
+        if done:
+            return
+
+        rows = connection.execute(
+            text(
+                "SELECT id, user_id, ingest_token_hash, ingest_token_hint "
+                "FROM profile "
+                "WHERE ingest_token_hash IS NOT NULL AND user_id > 0"
+            )
+        ).all()
+        for profile_id, user_id, token_hash, hint in rows:
+            exists = connection.execute(
+                text("SELECT id FROM devices WHERE token_hash = :hash"),
+                {"hash": token_hash},
+            ).scalar()
+            if exists is None:
+                connection.execute(
+                    text(
+                        "INSERT INTO devices (user_id, name, token_hash, "
+                        "token_hint, created_at, revoked, revoked_reason) "
+                        "VALUES (:user_id, :name, :hash, :hint, :created, "
+                        ":revoked, :reason)"
+                    ),
+                    {
+                        "user_id": user_id,
+                        "name": "Existing device",
+                        "hash": token_hash,
+                        "hint": hint or "",
+                        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "revoked": False,
+                        "reason": "",
+                    },
+                )
+            connection.execute(
+                text(
+                    "UPDATE profile SET ingest_token_hash = NULL, "
+                    "ingest_token_hint = '' WHERE id = :profile_id"
+                ),
+                {"profile_id": profile_id},
+            )
+
+        connection.execute(
+            text(
+                "INSERT INTO schema_meta (key, value) "
+                "VALUES ('device_tokens_v1', '1')"
+            )
+        )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info(
@@ -464,6 +543,7 @@ async def lifespan(_: FastAPI):
     _ensure_user_isolation()
     _ensure_token_hashing()
     _quarantine_legacy_data()
+    _migrate_legacy_device_tokens()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield
@@ -656,6 +736,7 @@ app.include_router(analytics.router)
 app.include_router(apps.router)
 app.include_router(browser.router)
 app.include_router(focus.router)
+app.include_router(devices.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
 app.include_router(insights.router)

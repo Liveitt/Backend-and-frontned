@@ -29,6 +29,14 @@ object Prefs {
         store(context).edit().putString("ingest_token", token.trim()).apply()
     }
 
+    fun deviceId(context: Context): String {
+        val existing = store(context).getString("device_id", "") ?: ""
+        if (existing.isNotBlank()) return existing
+        val value = java.util.UUID.randomUUID().toString()
+        store(context).edit().putString("device_id", value).apply()
+        return value
+    }
+
     fun trackerEnabled(context: Context): Boolean =
         store(context).getBoolean("tracker_enabled", false)
 

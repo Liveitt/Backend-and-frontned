@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -39,6 +40,7 @@ _RATE_QUIET = frozenset({"/api/health", "/api/ready", "/ready"})
 _SENSITIVE_PREFIXES = (
     "/api/ingest",
     "/api/auth",
+    "/api/devices",
     "/api/profile/token",
 )
 
@@ -65,6 +67,18 @@ def _client_ip(scope: Scope) -> str:
             return forwarded.split(",", 1)[0].strip()
     client = scope.get("client")
     return str(client[0]) if client else "unknown"
+
+
+def _device_token_key(scope: Scope) -> str | None:
+    token = _raw_header(scope, "x-liveit-token").strip()
+    if not token:
+        authorization = _raw_header(scope, "authorization").strip()
+        if authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
+    return f"token:{digest}"
 
 
 def _send_header(message: Message, name: str, value: str) -> None:
@@ -299,9 +313,23 @@ class RateLimitMiddleware:
             if sensitive
             else settings.RATE_LIMIT_PER_MINUTE
         )
-        key = f"{'sensitive' if sensitive else 'global'}:{_client_ip(scope)}"
-        allowed, remaining, reset = limiter.hit(key)
+        keys = [f"{'sensitive' if sensitive else 'global'}:{_client_ip(scope)}"]
+        credential = _device_token_key(scope) if sensitive else None
+        if credential:
+            # A single token gets its own bucket too, so one abusive device
+            # cannot spend the whole IP's budget or hide behind NAT.
+            keys.append(f"sensitive:{credential}")
+
+        allowed = True
+        remaining = limit
+        reset = settings.RATE_LIMIT_WINDOW_SECONDS
+        for key in keys:
+            bucket_allowed, bucket_remaining, bucket_reset = limiter.hit(key)
+            allowed = allowed and bucket_allowed
+            remaining = min(remaining, bucket_remaining)
+            reset = min(reset, bucket_reset)
         if not allowed:
+            key = ",".join(keys)
             request_id = _raw_header(scope, "x-request-id") or uuid.uuid4().hex
             logger.warning(
                 "rate limit exceeded client=%s path=%s",

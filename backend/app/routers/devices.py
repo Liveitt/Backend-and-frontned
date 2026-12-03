@@ -1,0 +1,95 @@
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from ..core.audit import audit
+from ..database import get_db
+from ..models import Device
+from ..scope import current_user_id, issue_device_token
+
+router = APIRouter(prefix="/api", tags=["devices"])
+
+
+class DeviceCreate(BaseModel):
+    name: str = Field(default="Device", max_length=80)
+
+
+def _payload(device: Device) -> dict:
+    return {
+        "id": device.id,
+        "name": device.name,
+        "token_hint": device.token_hint,
+        "bound": bool(device.device_id),
+        "created_at": device.created_at.isoformat() if device.created_at else None,
+        "last_seen": device.last_seen.isoformat() if device.last_seen else None,
+        "revoked": device.revoked,
+        "revoked_reason": device.revoked_reason,
+    }
+
+
+@router.get("/devices")
+def list_devices(db: Session = Depends(get_db)) -> dict:
+    devices = db.scalars(select(Device).order_by(Device.created_at)).all()
+    return {"devices": [_payload(device) for device in devices]}
+
+
+@router.post("/devices", status_code=201)
+def create_device(
+    payload: DeviceCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    user_id = current_user_id()
+    device, raw = issue_device_token(db, user_id, payload.name)
+    audit(
+        "device.created",
+        user_id=user_id,
+        device_row=device.id,
+        name=device.name,
+        client=request.client.host if request.client else None,
+    )
+    return {"device": _payload(device), "token": raw}
+
+
+@router.post("/devices/{device_id}/revoke")
+def revoke_device(
+    device_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.revoked = True
+    device.revoked_reason = "revoked_by_user"
+    db.commit()
+    audit(
+        "device.revoked",
+        user_id=device.user_id,
+        device_row=device.id,
+        reason="revoked_by_user",
+        client=request.client.host if request.client else None,
+    )
+    return {"device": _payload(device)}
+
+
+@router.post("/devices/revoke-all")
+def revoke_all_devices(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    user_id = current_user_id()
+    result = db.execute(
+        update(Device)
+        .where(Device.user_id == user_id, Device.revoked.is_(False))
+        .values(revoked=True, revoked_reason="revoked_by_user")
+    )
+    db.commit()
+    audit(
+        "device.revoked_all",
+        user_id=user_id,
+        count=result.rowcount,
+        client=request.client.host if request.client else None,
+    )
+    return {"revoked": result.rowcount}

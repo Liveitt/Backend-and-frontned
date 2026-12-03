@@ -11,6 +11,8 @@ import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
 import type {
   AppsOverview,
+  DeviceCreateResponse,
+  DeviceListResponse,
   FocusLockResponse,
   ProfileResponse,
 } from "../types";
@@ -55,11 +57,16 @@ export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
   const apps = useApi<AppsOverview>("/apps?days=90");
   const lock = useApi<FocusLockResponse>("/focus/lock");
+  const devices = useApi<DeviceListResponse>("/devices");
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
-  const [generatingToken, setGeneratingToken] = useState(false);
+  const [deviceName, setDeviceName] = useState("");
+  const [newDeviceToken, setNewDeviceToken] = useState<string | null>(null);
+  const [creatingDevice, setCreatingDevice] = useState(false);
+  const [revokingDevice, setRevokingDevice] = useState<number | "all" | null>(
+    null,
+  );
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -70,27 +77,62 @@ export function SettingsPage() {
     }
   };
 
-  const generateToken = async () => {
+  const createDevice = async () => {
+    if (creatingDevice) return;
+    setCreatingDevice(true);
+    try {
+      const result = await api<DeviceCreateResponse>("/devices", {
+        method: "POST",
+        body: JSON.stringify({ name: deviceName.trim() || "Device" }),
+      });
+      setNewDeviceToken(result.token);
+      setDeviceName("");
+      devices.reload();
+      toast("Device token created — copy it now");
+    } catch {
+      toast("Could not create a device token");
+    } finally {
+      setCreatingDevice(false);
+    }
+  };
+
+  const revokeDevice = async (id: number) => {
     if (
-      data?.has_ingest_token &&
       !window.confirm(
-        "Generate a new device token? The Android app and browser extension will stop syncing until you paste the new token.",
+        "Revoke this device token? That device will stop syncing immediately.",
       )
     ) {
       return;
     }
-    setGeneratingToken(true);
+    setRevokingDevice(id);
     try {
-      const result = await api<{ ingest_token: string }>("/profile/token", {
-        method: "POST",
-      });
-      setGeneratedToken(result.ingest_token);
-      toast("New device token generated — copy it now");
-      reload();
+      await api(`/devices/${id}/revoke`, { method: "POST" });
+      devices.reload();
+      toast("Device revoked");
     } catch {
-      toast("Could not generate a device token");
+      toast("Could not revoke that device");
     } finally {
-      setGeneratingToken(false);
+      setRevokingDevice(null);
+    }
+  };
+
+  const revokeAllDevices = async () => {
+    if (
+      !window.confirm(
+        "Revoke every device token for this account? Every phone and browser will stop syncing until you create new tokens.",
+      )
+    ) {
+      return;
+    }
+    setRevokingDevice("all");
+    try {
+      await api("/devices/revoke-all", { method: "POST" });
+      devices.reload();
+      toast("All device tokens revoked");
+    } catch {
+      toast("Could not revoke device tokens");
+    } finally {
+      setRevokingDevice(null);
     }
   };
 
@@ -735,8 +777,8 @@ export function SettingsPage() {
             <div>
               <h2 className="card-title">Device connection</h2>
               <p className="card-sub">
-                Paste this URL and token into the Android app or browser
-                extension. The token can write only to your own account.
+                Create a separate token for each phone or browser. A token is
+                bound to the first device that uses it and can be revoked alone.
               </p>
             </div>
           </div>
@@ -755,42 +797,121 @@ export function SettingsPage() {
               </button>
             </div>
             <div className="device-connection-row">
-              <span className="device-connection-label">Device token</span>
-              <code className="device-connection-value device-connection-token">
-                {data.ingest_token_hint || "No token generated yet"}
-              </code>
+              <span className="device-connection-label">Add device</span>
+              <input
+                className="device-name-input"
+                type="text"
+                maxLength={80}
+                value={deviceName}
+                placeholder="e.g. Android phone"
+                onChange={(event) => setDeviceName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void createDevice();
+                  }
+                }}
+              />
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={generateToken}
-                disabled={generatingToken}
+                onClick={createDevice}
+                disabled={creatingDevice}
               >
-                <RefreshCw size={13} />{" "}
-                {data.has_ingest_token ? "Generate new token" : "Generate token"}
+                <RefreshCw size={13} /> Create token
               </button>
             </div>
-            {generatedToken && (
+            {newDeviceToken && (
               <div className="device-token-once">
                 <div>
                   <strong>Copy this token now.</strong>
                   <span>
                     It is shown once and only its hash is stored on the server.
+                    Paste it into the device immediately.
                   </span>
                 </div>
-                <code>{generatedToken}</code>
+                <code>{newDeviceToken}</code>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => copyText(generatedToken, "Token")}
+                  onClick={() => copyText(newDeviceToken, "Token")}
                 >
                   <Copy size={13} /> Copy token
                 </button>
               </div>
             )}
+            <div className="device-list">
+              {!devices.data ? (
+                <p className="empty-note">
+                  {devices.error
+                    ? `Could not load devices: ${devices.error}`
+                    : "Loading devices…"}
+                </p>
+              ) : devices.data.devices.length === 0 ? (
+                <p className="empty-note">
+                  No devices yet. Create a token above, then paste it into the
+                  Android app or browser extension.
+                </p>
+              ) : (
+                devices.data.devices.map((device) => (
+                  <div
+                    className={`device-row${device.revoked ? " revoked" : ""}`}
+                    key={device.id}
+                  >
+                    <div className="device-row-copy">
+                      <strong>{device.name}</strong>
+                      <span>
+                        {device.revoked
+                          ? `Revoked · ${device.revoked_reason || "security"}`
+                          : device.bound
+                            ? `Bound · ${device.token_hint}`
+                            : `Waiting for first use · ${device.token_hint}`}
+                      </span>
+                      <em>
+                        {device.last_seen
+                          ? `Last seen ${new Date(
+                              device.last_seen,
+                            ).toLocaleString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}`
+                          : "Never used"}
+                      </em>
+                    </div>
+                    {!device.revoked && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => revokeDevice(device.id)}
+                        disabled={revokingDevice === device.id}
+                      >
+                        <X size={13} /> Revoke
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="device-list-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={revokeAllDevices}
+                disabled={
+                  revokingDevice === "all" ||
+                  !devices.data?.devices.some((device) => !device.revoked)
+                }
+              >
+                Revoke all devices
+              </button>
+            </div>
           </div>
           <div className="card-foot-note">
-            The token is per account. Generating a new one invalidates the old
-            token immediately, so update your devices right away.
+            A token used from a different device is revoked instantly and every
+            browser session for this account is signed out. Create one token per
+            device.
           </div>
         </motion.section>
 

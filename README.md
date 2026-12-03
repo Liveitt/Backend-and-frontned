@@ -121,11 +121,13 @@ permissions.
 ### Data ownership
 
 Liveit uses one database with per-user isolation. Every data table carries a
-`user_id`; reads are automatically filtered to the signed-in account, and the
-Android app / browser extension must send a per-user device token before any
-ingest is accepted. A token can only write to the account that owns it. Each
-tracker source also writes to its own tables, so a sync from one source never
-clears another source:
+`user_id`; reads are automatically filtered to the signed-in account. Each phone
+or browser gets its own **device token**, bound to a random device identifier on
+first use. A token used from a different device is revoked immediately and all
+browser sessions are signed out; the owner re-authenticates with Google and
+creates new device tokens. A token can only write to the account that owns it.
+Each tracker source also writes to its own tables, so a sync from one source
+never clears another source:
 
 | Data | Table | Written by |
 | --- | --- | --- |
@@ -218,15 +220,16 @@ On the phone:
    - Emulator → `http://10.0.2.2:8180`
    - Physical phone → `http://<your-computer-LAN-IP>:8180` (same Wi-Fi)
    - Hosted → `https://liveit.fastapicloud.dev`
-2. Paste the **device token** from Settings → Device connection. The token is
-   per account and only allows writes to your own data.
+2. In Settings → Device connection create a token named **Android phone**, then
+   paste it into the app. The token binds to this phone on first use and only
+   allows writes to your own data.
 3. Grant **Usage access** — foreground time per app and app opens.
 4. Grant **Accessibility** — touch interactions, app switches and reel scroll events. Liveit sets `canRetrieveWindowContent=false`; it never reads screen content.
 5. Grant **Display over apps** — optional floating focus bubble.
 6. Allow **Notifications** — keeps the foreground tracker visible.
 7. Tap **Start tracking**, then **Sync now** once.
 
-The tracker syncs every five minutes from its foreground service, with a 15-minute WorkManager fallback. Data is posted with `X-Liveit-Token: <device token>` to `POST /api/ingest/usage`:
+The tracker syncs every five minutes from its foreground service, with a 15-minute WorkManager fallback. Data is posted with `X-Liveit-Token: <device token>` and `X-Liveit-Device: <install id>` to `POST /api/ingest/usage`:
 
 ```json
 {
@@ -280,7 +283,7 @@ Install:
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder.
-4. Open the extension **Settings** and paste the device token from Liveit → Settings → Device connection.
+4. In Liveit → Settings → Device connection create a token named **Browser extension**, then paste it into the extension Settings.
 5. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
@@ -322,9 +325,12 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `POST` | `/api/goals/carry-over` | Copy unfinished goals from the most recent planned day (last 7 days) into today |
 | `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
 | `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
-| `POST` | `/api/ingest/usage` | Android daily aggregate (requires device token) |
-| `POST` | `/api/ingest/browser` | Browser extension daily aggregate (requires device token, hostnames only) |
-| `POST` | `/api/profile/token` | Rotate the per-account device token |
+| `POST` | `/api/ingest/usage` | Android daily aggregate (requires bound device token) |
+| `POST` | `/api/ingest/browser` | Browser extension daily aggregate (requires bound device token, hostnames only) |
+| `GET` | `/api/devices` | List this account's device tokens and last-seen times |
+| `POST` | `/api/devices` | Create a one-time device token for a phone or browser |
+| `POST` | `/api/devices/{id}/revoke` | Revoke one device token |
+| `POST` | `/api/devices/revoke-all` | Revoke every device token for the account |
 | `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
 | `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
 | `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist (GET is device-readable) |
@@ -425,7 +431,9 @@ The run-time screenshots are in [`docs/screenshots`](docs/screenshots).
 - **CSRF guard** rejects cross-site unsafe requests that carry a session cookie. Device clients
   use a bearer token instead and are exempt.
 - **Hashed credentials.** Session tokens and device tokens are stored as SHA-256 hashes, never as
-  reusable plaintext. A new device token is shown once and can be rotated from Settings.
+  reusable plaintext. A new device token is shown once. Each token is bound to the first device
+  that uses it; a token used from another device revokes every device token and browser session
+  for that account immediately.
 - **Request ids** accepted from `X-Request-ID` or generated, echoed in responses and audit logs.
 - **In-memory rate limiting** (600 requests/minute generally, 120/minute for auth, ingest and token
   rotation) with `X-RateLimit-*` headers and a `429` JSON response. Health, readiness and assets are
@@ -481,8 +489,9 @@ scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false
 - **No sample rows.** Each account begins empty by design. Home and Activity show a setup prompt
   until real usage arrives; `/app/setup` explains the phone-side permissions and device token.
 - The Android and browser ingest endpoints require the account's device token
-  (`X-Liveit-Token` or `Authorization: Bearer`). Rotate the token in Settings if a device is
-  lost; old devices stop syncing until they get the new token.
+  (`X-Liveit-Token` or `Authorization: Bearer`) plus the random install id
+  (`X-Liveit-Device`). A token is bound to the first install that uses it. Revoke a lost
+  device in Settings, or revoke all devices at once; revoked tokens stop syncing instantly.
 - Phone browser time is recorded as browser-app time; the optional extension records laptop
   hostnames only. Neither reads full URLs or page content.
 - Android data and browser data are separate records. The Android tracker replaces the phone’s

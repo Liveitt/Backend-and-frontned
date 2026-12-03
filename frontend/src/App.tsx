@@ -101,11 +101,7 @@ export default function App() {
               <Route path="/demo" element={<DemoPage />} />
               <Route
                 path="/sites"
-                element={
-                  <Protected>
-                    <BrowserSitesPage />
-                  </Protected>
-                }
+                element={<Navigate to="/app/browser/all-sites" replace />}
               />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
@@ -127,6 +123,7 @@ export default function App() {
                 <Route path="activity" element={<ActivityPage />} />
                 <Route path="activity/:package" element={<AppDetailPage />} />
                 <Route path="browser" element={<BrowserPage />} />
+                <Route path="browser/all-sites" element={<BrowserSitesPage />} />
                 <Route path="browser/:domain" element={<BrowserSitePage />} />
                 <Route path="focus" element={<FocusPage />} />
                 <Route path="setup" element={<SetupPage />} />

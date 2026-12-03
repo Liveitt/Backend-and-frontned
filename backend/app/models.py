@@ -131,6 +131,25 @@ class Profile(UserOwned, Base):
     focus_lock_label: Mapped[str] = mapped_column(String(80), default="")
 
 
+class Device(UserOwned, Base):
+    """A paired phone or browser extension. Tokens are stored as hashes."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), default="Device")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    token_hint: Mapped[str] = mapped_column(String(40), default="")
+    device_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    revoked_reason: Mapped[str] = mapped_column(String(80), default="")
+
+
 class AppSession(UserOwned, Base):
     """One foreground session of an app: opened at `start`, closed at `end`."""
 

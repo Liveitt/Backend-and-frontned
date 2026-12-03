@@ -172,7 +172,7 @@ internal fun SettingsScreen(
             }
             Text(
                 text = health
-                    ?: "Find the device token in Liveit → Settings → Device connection. Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180.",
+                    ?: "In Liveit → Settings → Device connection, create a token named “Android phone” and paste it here. Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180.",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = if (health?.startsWith("Connected") == true) Green else Faint,

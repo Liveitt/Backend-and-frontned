@@ -43,6 +43,7 @@ object Api {
     private fun authorized(context: Context, builder: Request.Builder): Request.Builder {
         val token = Prefs.ingestToken(context)
         if (token.isNotBlank()) builder.header("X-Liveit-Token", token)
+        builder.header("X-Liveit-Device", Prefs.deviceId(context))
         return builder
     }
 

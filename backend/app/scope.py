@@ -15,10 +15,11 @@ from contextvars import ContextVar, Token
 from datetime import datetime
 
 from fastapi import HTTPException, Request
-from sqlalchemy import event, select
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.orm import Session, with_loader_criteria
 
-from .models import AuthSession, Profile, User, UserOwned
+from .core.audit import audit
+from .models import AuthSession, Device, Profile, User, UserOwned
 
 _current_user_id: ContextVar[int | None] = ContextVar(
     "liveit_current_user_id", default=None
@@ -96,12 +97,18 @@ def non_secret_placeholder() -> str:
     return f"hashed_{secrets.token_hex(16)}"
 
 
-def issue_device_token(profile: Profile) -> str:
+def issue_device_token(db: Session, user_id: int, name: str) -> tuple[Device, str]:
     raw = new_device_token()
-    profile.ingest_token_hash = hash_token(raw)
-    profile.ingest_token_hint = token_hint(raw)
-    profile.ingest_token = non_secret_placeholder()
-    return raw
+    device = Device(
+        user_id=user_id,
+        name=(name.strip() or "Device")[:80],
+        token_hash=hash_token(raw),
+        token_hint=token_hint(raw),
+    )
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return device, raw
 
 
 def request_device_token(request: Request) -> str:
@@ -111,15 +118,68 @@ def request_device_token(request: Request) -> str:
     return request.headers.get("x-liveit-token", "").strip()
 
 
-def user_from_device_token(db: Session, token: str | None) -> User | None:
+def request_device_id(request: Request) -> str:
+    return request.headers.get("x-liveit-device", "").strip()
+
+
+def device_from_token(
+    db: Session,
+    token: str | None,
+    device_id: str,
+    client_ip: str | None = None,
+) -> tuple[User | None, Device | None, str]:
     if not token:
-        return None
-    profile = db.scalar(
-        select(Profile).where(Profile.ingest_token_hash == hash_token(token))
+        return None, None, "missing"
+    device = db.scalar(
+        select(Device).where(
+            Device.token_hash == hash_token(token),
+            Device.revoked.is_(False),
+        )
     )
-    if profile is None:
-        return None
-    return db.get(User, profile.user_id)
+    if device is None:
+        return None, None, "invalid"
+    device_id = device_id[:120]
+    if not device_id:
+        return None, device, "device-required"
+
+    now = datetime.utcnow()
+    if device.device_id is None:
+        device.device_id = device_id
+        device.last_seen = now
+        device.last_ip = client_ip
+        db.commit()
+        return db.get(User, device.user_id), device, "ok"
+
+    if device.device_id != device_id:
+        # A token copied to another device is an immediate compromise signal:
+        # revoke every device token and every browser session for the account.
+        db.execute(
+            update(Device)
+            .where(Device.user_id == device.user_id)
+            .values(revoked=True, revoked_reason="device_mismatch")
+        )
+        db.execute(
+            delete(AuthSession).where(AuthSession.user_id == device.user_id)
+        )
+        db.commit()
+        forget_all_sessions()
+        audit(
+            "device.mismatch_lockdown",
+            user_id=device.user_id,
+            client=client_ip,
+            device_row=device.id,
+            reason="device_mismatch",
+        )
+        return None, device, "device-mismatch"
+
+    if (
+        device.last_seen is None
+        or (now - device.last_seen).total_seconds() > 60
+    ):
+        device.last_seen = now
+        device.last_ip = client_ip
+        db.commit()
+    return db.get(User, device.user_id), device, "ok"
 
 
 def session_user_from_request(request: Request, db: Session) -> User | None:
@@ -134,20 +194,49 @@ def session_user_from_request(request: Request, db: Session) -> User | None:
     return db.get(User, row.user_id)
 
 
+_DEVICE_ERRORS = {
+    "missing": "Missing device token",
+    "invalid": "Invalid or revoked device token",
+    "device-required": "Device identifier required",
+    "device-mismatch": (
+        "Device mismatch. All device tokens and browser sessions for this "
+        "account were revoked. Sign in with Google and create new device tokens."
+    ),
+}
+
+
 def resolve_request_user(request: Request, db: Session) -> User:
-    """Accept a browser session or a device token for device-readable routes."""
+    """Accept a browser session or a bound device token."""
     user = session_user_from_request(request, db)
+    if user is not None:
+        return user
+    user, _device, reason = device_from_token(
+        db,
+        request_device_token(request),
+        request_device_id(request),
+        request.client.host if request.client else None,
+    )
     if user is None:
-        user = user_from_device_token(db, request_device_token(request))
-    if user is None:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+        raise HTTPException(
+            status_code=401,
+            detail=_DEVICE_ERRORS.get(reason, "Not authenticated"),
+        )
+    set_user_scope(user.id)
     return user
 
 
 def require_device_user(request: Request, db: Session) -> User:
-    user = user_from_device_token(db, request_device_token(request))
+    user, _device, reason = device_from_token(
+        db,
+        request_device_token(request),
+        request_device_id(request),
+        request.client.host if request.client else None,
+    )
     if user is None:
-        raise HTTPException(status_code=401, detail="Missing or invalid device token")
+        raise HTTPException(
+            status_code=401,
+            detail=_DEVICE_ERRORS.get(reason, "Missing or invalid device token"),
+        )
     set_user_scope(user.id)
     return user
 

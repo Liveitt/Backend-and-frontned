@@ -10,6 +10,7 @@
 const ext = typeof browser !== "undefined" ? browser : chrome;
 
 const SETTINGS_KEY = "liveit:settings";
+const DEVICE_KEY = "liveit:deviceId";
 const CURRENT_KEY = "liveit:current";
 const DAY_PREFIX = "liveit:day:";
 const TICK_ALARM = "liveit:tick";
@@ -190,9 +191,18 @@ async function setSettings(partial) {
   return next;
 }
 
-function authHeaders(settings, extra = {}) {
+async function getDeviceId() {
+  const stored = await ext.storage.local.get(DEVICE_KEY);
+  if (stored[DEVICE_KEY]) return stored[DEVICE_KEY];
+  const value = crypto.randomUUID();
+  await ext.storage.local.set({ [DEVICE_KEY]: value });
+  return value;
+}
+
+function authHeaders(settings, deviceId, extra = {}) {
   const headers = { ...extra };
   if (settings.token) headers["X-Liveit-Token"] = settings.token;
+  if (deviceId) headers["X-Liveit-Device"] = deviceId;
   return headers;
 }
 
@@ -233,10 +243,11 @@ async function refreshFocusLock() {
     fetchedAt: Date.now(),
   };
   try {
+    const deviceId = await getDeviceId();
     const response = await fetch(`${settings.backendUrl}/api/focus/lock`, {
       cache: "no-store",
       credentials: "omit",
-      headers: authHeaders(settings),
+      headers: authHeaders(settings, deviceId),
     });
     if (response.ok) {
       const payload = await response.json();
@@ -612,9 +623,12 @@ async function syncDay(day = dayKey()) {
   }
 
   try {
+    const deviceId = await getDeviceId();
     const response = await fetch(`${settings.backendUrl}/api/ingest/browser`, {
       method: "POST",
-      headers: authHeaders(settings, { "Content-Type": "application/json" }),
+      headers: authHeaders(settings, deviceId, {
+        "Content-Type": "application/json",
+      }),
       body: JSON.stringify({
         day,
         browser: browserName(),

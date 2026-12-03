@@ -195,8 +195,26 @@ export interface ProfileResponse {
   sync_interval_minutes: number;
   focus_allowed_packages: string[];
   focus_allowed_domains: string[];
-  ingest_token_hint: string;
-  has_ingest_token: boolean;
+}
+
+export interface DeviceInfo {
+  id: number;
+  name: string;
+  token_hint: string;
+  bound: boolean;
+  created_at: string | null;
+  last_seen: string | null;
+  revoked: boolean;
+  revoked_reason: string;
+}
+
+export interface DeviceListResponse {
+  devices: DeviceInfo[];
+}
+
+export interface DeviceCreateResponse {
+  device: DeviceInfo;
+  token: string;
 }
 
 export interface FocusLockResponse {

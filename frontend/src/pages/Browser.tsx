@@ -8,11 +8,10 @@ import {
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
+  ArrowRight,
   Download,
-  ExternalLink,
   Globe2,
   Puzzle,
-  X,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
@@ -107,9 +106,10 @@ function BrowserSetup() {
             <div>
               <strong>Paste your device token</strong>
               <p>
-                Open the extension options and paste the device token from
-                Liveit → Settings → Device connection. The hosted backend is
-                pre-filled; change it only if you run your own.
+                In Liveit → Settings → Device connection create a token named
+                “Browser extension”, then open the extension options and paste
+                it there. The hosted backend is pre-filled; change it only if
+                you run your own.
               </p>
             </div>
           </li>
@@ -140,7 +140,6 @@ function BrowserSetup() {
 export function BrowserPage() {
   const [days, setDays] = useState("30");
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
-  const navigate = useNavigate();
   useExtensionSync(report.reload);
 
   if (report.error && !report.data) {
@@ -151,16 +150,6 @@ export function BrowserPage() {
   }
 
   const data = report.data;
-
-  const openExplorer = () => {
-    const url = `/sites?days=${days}`;
-    const opened = window.open(
-      url,
-      "liveit-site-explorer",
-      "popup=yes,width=1280,height=900",
-    );
-    if (!opened) navigate(url);
-  };
 
   return (
     <motion.main className="page">
@@ -181,14 +170,13 @@ export function BrowserPage() {
               layoutId="browser-range"
               label="Browser analysis range"
             />
-            <button
-              type="button"
+            <Link
+              to={`/app/browser/all-sites?days=${days}`}
               className="btn"
-              onClick={openExplorer}
-              title="Open the complete site table in a new window"
+              title="Open the complete site table on this page"
             >
-              <ExternalLink size={14} /> All sites
-            </button>
+              All sites <ArrowRight size={14} />
+            </Link>
           </div>
         }
       />
@@ -236,40 +224,30 @@ export function BrowserSitesPage() {
   }
 
   const data = report.data;
-  const close = () => {
-    window.close();
-    window.setTimeout(() => {
-      if (!window.closed) navigate("/app/browser");
-    }, 150);
-  };
 
   return (
-    <div className="sites-window">
-      <div className="sites-window-bar">
-        <Link to="/app/browser" className="btn">
-          <ArrowLeft size={14} /> Back to browser
-        </Link>
-        <button type="button" className="btn" onClick={close}>
-          <X size={14} /> Close window
-        </button>
-      </div>
-
+    <motion.main className="page">
       <PageHeader
         eyebrow={`Site explorer · last ${data.days} days`}
         title="Every site, in context"
         subtitle="Last used, period change, visit rhythm and streak. Tap a row for the deep site analysis."
         actions={
-          <Segmented
-            options={[
-              { value: "7", label: "7D" },
-              { value: "30", label: "30D" },
-              { value: "90", label: "90D" },
-            ]}
-            value={days}
-            onChange={setDays}
-            layoutId="sites-range"
-            label="Site explorer range"
-          />
+          <div className="page-actions-group">
+            <Link to="/app/browser" className="btn">
+              <ArrowLeft size={14} /> Back to browser
+            </Link>
+            <Segmented
+              options={[
+                { value: "7", label: "7D" },
+                { value: "30", label: "30D" },
+                { value: "90", label: "90D" },
+              ]}
+              value={days}
+              onChange={setDays}
+              layoutId="sites-range"
+              label="Site explorer range"
+            />
+          </div>
         }
       />
 
@@ -357,7 +335,7 @@ export function BrowserSitesPage() {
           </div>
         </section>
       )}
-    </div>
+    </motion.main>
   );
 }
 

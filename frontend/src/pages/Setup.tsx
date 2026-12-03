@@ -33,7 +33,7 @@ function phoneSteps(backendOrigin: string) {
     },
     {
       title: "Connect this device and start",
-      body: `In the Android app set the backend URL to ${backend}, paste the device token from Settings → Device connection, then tap Start tracking. The token only writes to your own account.`,
+      body: `In the Android app set the backend URL to ${backend}. In Settings → Device connection create a token named “Android phone”, paste it into the app, then tap Start tracking. The token binds to that phone and only writes to your own account.`,
     },
   ];
 }

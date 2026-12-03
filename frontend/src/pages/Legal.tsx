@@ -45,8 +45,11 @@ export function PrivacyPage() {
           <li>
             <strong>Account data.</strong> When you sign in with Google: your
             name, email address, profile picture and Google account identifier.
-            We also store a session record, an essential session cookie and a
-            per-account device token used by your phone and browser extension.
+            We also store a session record, an essential session cookie and
+            separate device tokens for your phone and browser extension. Each
+            token is bound to a random device identifier, and we keep its
+            creation time, last-seen time and last IP address for security and
+            abuse detection.
           </li>
           <li>
             <strong>Usage data from the Android tracker.</strong> App package
@@ -314,9 +317,10 @@ export function TermsPage() {
         <p>
           The default sign-in method is Google OAuth. You are responsible for
           activity under your account and for keeping access to your Google
-          account and device token secure. Each account has its own isolated
-          data on the backend; a device token can write only to the account that
-          created it. Do not share your token with another person.
+          account and device tokens secure. Each account has its own isolated
+          data on the backend, and each device token is bound to one device. A
+          token used from a different device is revoked and every browser
+          session for that account is signed out. Do not share tokens.
         </p>
       </LegalSection>
 
@@ -726,7 +730,8 @@ export function DataDeletionPage() {
           <li>Your sign-in sessions and session cookies.</li>
           <li>
             Usage, session, focus, intention, goal and settings records tied to
-            your account, including the per-account device token.
+            your account, including all per-device tokens and device
+            identifiers.
           </li>
           <li>Backups according to the operator&apos;s backup cycle.</li>
         </ul>
