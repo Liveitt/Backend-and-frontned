@@ -45,7 +45,8 @@ export function PrivacyPage() {
           <li>
             <strong>Account data.</strong> When you sign in with Google: your
             name, email address, profile picture and Google account identifier.
-            We also store a session record and an essential session cookie.
+            We also store a session record, an essential session cookie and a
+            per-account device token used by your phone and browser extension.
           </li>
           <li>
             <strong>Usage data from the Android tracker.</strong> App package
@@ -313,9 +314,9 @@ export function TermsPage() {
         <p>
           The default sign-in method is Google OAuth. You are responsible for
           activity under your account and for keeping access to your Google
-          account secure. This workspace is currently shared across everyone
-          who signs in to the same backend; do not use one instance for people
-          who should not see each other&apos;s usage.
+          account and device token secure. Each account has its own isolated
+          data on the backend; a device token can write only to the account that
+          created it. Do not share your token with another person.
         </p>
       </LegalSection>
 
@@ -709,7 +710,7 @@ export function DataDeletionPage() {
     <LegalLayout
       eyebrow="Legal · Data"
       title="Data Deletion"
-      intro="How to remove your account data, or the whole workspace, from this Liveit instance."
+      intro="How to remove your account data from this Liveit instance."
     >
       <LegalSection title="1. Request deletion">
         <p>
@@ -724,16 +725,15 @@ export function DataDeletionPage() {
           <li>Your Google account record (name, email, picture, Google ID).</li>
           <li>Your sign-in sessions and session cookies.</li>
           <li>
-            Usage, session, focus, intention, goal and settings records in this
-            workspace.
+            Usage, session, focus, intention, goal and settings records tied to
+            your account, including the per-account device token.
           </li>
           <li>Backups according to the operator&apos;s backup cycle.</li>
         </ul>
         <p>
-          Because this is a single shared workspace, deleting the workspace
-          removes the reports for everyone using this instance. Account-only
-          deletion removes your account and access; ask the operator to explain
-          how shared usage records are handled before requesting it.
+          Each account has its own data. Deleting your account removes your
+          records; it does not remove another account&apos;s data. Ask the
+          operator if you need a copy of the records before deletion.
         </p>
       </LegalSection>
 
@@ -745,10 +745,10 @@ export function DataDeletionPage() {
           <code>docker compose down -v</code>
         </p>
         <p>
-          If you use PostgreSQL (for example Neon), delete the workspace rows
-          or the database in the provider&apos;s console. Then remove the local
-          audit volume with <code>docker compose down -v</code> if you no longer
-          need it.
+          If you use PostgreSQL (for example Neon), delete your account&apos;s
+          rows or the database in the provider&apos;s console. Then remove the
+          local audit volume with <code>docker compose down -v</code> if you no
+          longer need it.
         </p>
         <p>
           After either path, revoke Liveit&apos;s access in your Google Account

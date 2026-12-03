@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import DailyStat, DayPlan, FocusSession, Goal
+from ..scope import current_user_id
 from ..scoring import focus_score
 from ..seed import DEFAULT_INTENTION
 
@@ -45,7 +46,11 @@ def _goals_for(db: Session, day: date) -> list[Goal]:
 def _plan_for(db: Session, day: date) -> DayPlan:
     plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
     if plan is None:
-        plan = DayPlan(day=day, intention=DEFAULT_INTENTION)
+        plan = DayPlan(
+            user_id=current_user_id(),
+            day=day,
+            intention=DEFAULT_INTENTION,
+        )
         db.add(plan)
         db.commit()
         db.refresh(plan)
@@ -89,6 +94,7 @@ def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
     day = payload.day or date.today()
     count = len(_goals_for(db, day))
     goal = Goal(
+        user_id=current_user_id(),
         day=day,
         title=payload.title.strip(),
         category=payload.category,
@@ -155,6 +161,7 @@ def carry_over_goals(db: Session = Depends(get_db)) -> dict:
                 continue
             db.add(
                 Goal(
+                    user_id=current_user_id(),
                     day=today,
                     title=goal.title,
                     category=goal.category,
@@ -184,14 +191,24 @@ def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) ->
 @router.post("/focus-sessions", status_code=201)
 def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
     today = date.today()
+    user_id = current_user_id()
     stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
     if stat is None:
-        stat = DailyStat(day=today, focus_minutes=0, screen_minutes=0)
+        stat = DailyStat(
+            user_id=user_id,
+            day=today,
+            focus_minutes=0,
+            screen_minutes=0,
+        )
         db.add(stat)
 
     stat.focus_minutes += payload.minutes
     stat.score = focus_score(stat.focus_minutes, stat.screen_minutes, stat.distractions)
-    session = FocusSession(label=payload.label, minutes=payload.minutes)
+    session = FocusSession(
+        user_id=user_id,
+        label=payload.label,
+        minutes=payload.minutes,
+    )
     db.add(session)
     db.commit()
     db.refresh(stat)

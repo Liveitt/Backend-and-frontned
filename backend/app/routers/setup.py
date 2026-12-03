@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import AppUsage, BrowserUsage
+from ..scope import current_user_id
 
 router = APIRouter(prefix="/api", tags=["setup"])
 
@@ -16,8 +17,17 @@ def setup_status(db: Session = Depends(get_db)) -> dict:
     (web extension) by the tables each one writes to — phone rows land in
     ``AppUsage``, extension rows in ``BrowserUsage``.
     """
-    phone_days = sorted(db.scalars(select(AppUsage.day).distinct()).all())
-    browser_days = sorted(db.scalars(select(BrowserUsage.day).distinct()).all())
+    user_id = current_user_id()
+    phone_days = sorted(
+        db.scalars(
+            select(AppUsage.day).where(AppUsage.user_id == user_id).distinct()
+        ).all()
+    )
+    browser_days = sorted(
+        db.scalars(
+            select(BrowserUsage.day).where(BrowserUsage.user_id == user_id).distinct()
+        ).all()
+    )
     return {
         "phone": {
             "connected": len(phone_days) > 0,

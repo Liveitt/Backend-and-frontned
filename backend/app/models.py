@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, UniqueConstraint
@@ -6,11 +7,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
 
-class DailyStat(Base):
+class UserOwned:
+    """Mixin for rows that belong to exactly one signed-in account."""
+
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+
+
+class DailyStat(UserOwned, Base):
     __tablename__ = "daily_stats"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_daily_user_day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    day: Mapped[date] = mapped_column(Date, unique=True, index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
     focus_minutes: Mapped[int] = mapped_column(Integer, default=0)
     screen_minutes: Mapped[int] = mapped_column(Integer, default=0)
     focus_app_minutes: Mapped[int] = mapped_column(Integer, default=0)
@@ -22,9 +30,11 @@ class DailyStat(Base):
     score: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class AppUsage(Base):
+class AppUsage(UserOwned, Base):
     __tablename__ = "app_usage"
-    __table_args__ = (UniqueConstraint("day", "package", name="uq_app_day"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "package", name="uq_app_user_day"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date] = mapped_column(Date, index=True)
@@ -37,9 +47,11 @@ class AppUsage(Base):
     reels: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class HourlyStat(Base):
+class HourlyStat(UserOwned, Base):
     __tablename__ = "hourly_stats"
-    __table_args__ = (UniqueConstraint("day", "hour", name="uq_hour_day"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", "hour", name="uq_hour_user_day"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date] = mapped_column(Date, index=True)
@@ -48,7 +60,7 @@ class HourlyStat(Base):
     screen_minutes: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Goal(Base):
+class Goal(UserOwned, Base):
     __tablename__ = "goals"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -60,15 +72,16 @@ class Goal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-class DayPlan(Base):
+class DayPlan(UserOwned, Base):
     __tablename__ = "day_plans"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_plan_user_day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    day: Mapped[date] = mapped_column(Date, unique=True, index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
     intention: Mapped[str] = mapped_column(Text, default="")
 
 
-class FocusSession(Base):
+class FocusSession(UserOwned, Base):
     __tablename__ = "focus_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -77,10 +90,17 @@ class FocusSession(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
-class Profile(Base):
+class Profile(UserOwned, Base):
     __tablename__ = "profile"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    ingest_token: Mapped[str] = mapped_column(
+        String(80),
+        unique=True,
+        index=True,
+        default=lambda: secrets.token_urlsafe(32),
+    )
     name: Mapped[str] = mapped_column(String(80), default="You")
     handle: Mapped[str] = mapped_column(String(80), default="you")
     daily_focus_goal: Mapped[int] = mapped_column(Integer, default=150)
@@ -102,7 +122,7 @@ class Profile(Base):
     focus_lock_label: Mapped[str] = mapped_column(String(80), default="")
 
 
-class AppSession(Base):
+class AppSession(UserOwned, Base):
     """One foreground session of an app: opened at `start`, closed at `end`."""
 
     __tablename__ = "app_sessions"
@@ -116,12 +136,14 @@ class AppSession(Base):
     minutes: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class BrowserUsage(Base):
+class BrowserUsage(UserOwned, Base):
     """One domain's daily total from the browser extension."""
 
     __tablename__ = "browser_usage"
     __table_args__ = (
-        UniqueConstraint("day", "browser", "domain", name="uq_browser_day_domain"),
+        UniqueConstraint(
+            "user_id", "day", "browser", "domain", name="uq_browser_user_day_domain"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -134,7 +156,7 @@ class BrowserUsage(Base):
     opens: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class BrowserSession(Base):
+class BrowserSession(UserOwned, Base):
     """One active-tab session from the browser extension."""
 
     __tablename__ = "browser_sessions"

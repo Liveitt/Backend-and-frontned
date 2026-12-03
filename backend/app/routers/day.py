@@ -11,6 +11,7 @@ from ..focus_split import (
     manual_focus_minutes,
 )
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..scope import current_user_id, ensure_profile
 
 router = APIRouter(prefix="/api", tags=["day"])
 
@@ -84,7 +85,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         select(HourlyStat).where(HourlyStat.day == day).order_by(HourlyStat.hour)
     ).all()
 
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
     allowed = focus_package_set(profile)
     total_app_minutes = sum(app.minutes for app in apps_rows)
     computed_focus = sum(
@@ -92,7 +93,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for app in apps_rows
         if is_focus_app(app.package, app.category, allowed)
     )
-    manual = manual_focus_minutes(db, day)
+    manual = manual_focus_minutes(db, day, current_user_id())
 
     raw = stat.raw_screen_minutes if stat else 0
     if not raw:

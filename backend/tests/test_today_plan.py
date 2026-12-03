@@ -40,6 +40,7 @@ class TodayPlanTest(unittest.TestCase):
             )
             db.add(
                 Goal(
+                    user_id=user.id,
                     day=self.today - timedelta(days=1),
                     title="Finish yesterday's draft",
                     category="Work",

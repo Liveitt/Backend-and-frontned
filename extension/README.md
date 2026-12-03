@@ -26,8 +26,10 @@ aggregate to your own Liveit backend.
    [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome
    store) — see `STORE_LISTING.md` for the prepared listing.
 
-It comes pre-connected to hosted Liveit — just browse. There is no backend
-or tracking configuration to set up inside the extension.
+It is pre-pointed at hosted Liveit. Open the extension **Settings**, paste the
+device token shown in the dashboard under **Settings → Device connection**, and
+save. The token only lets this extension write to your own account. Use the
+extension settings to change the backend only if you self-host Liveit.
 
 The extension starts tracking immediately. The badge shows today's browser
 time; the popup shows minutes and visits per site. It syncs every minute,
@@ -36,7 +38,7 @@ when the dashboard loads or refreshes, and whenever **Sync now** is pressed.
 ## Focus mode
 
 While a focus block is running in the Liveit dashboard, the extension checks
-the public focus-lock endpoint. Any top-level site that is not explicitly
+the focus-lock endpoint with your device token. Any top-level site that is not explicitly
 exempted is replaced by a full-page focus screen, and is released back to the
 site when the block ends. The Liveit dashboard itself is always allowed.
 

@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..scope import ensure_profile
 from ..models import (
     AppSession,
     AppUsage,
@@ -36,7 +37,7 @@ def export_data(
     start_dt = datetime.combine(start, datetime.min.time())
     end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
 
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
     stats = db.scalars(
         select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
     ).all()

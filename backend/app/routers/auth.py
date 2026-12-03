@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import AuthSession, Profile, User
+from ..scope import forget_session
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -295,7 +296,12 @@ def logout(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(Profile, 1)
+    user = session_user(db, request.cookies.get(COOKIE))
+    profile = (
+        db.scalar(select(Profile).where(Profile.user_id == user.id))
+        if user is not None
+        else None
+    )
     if (
         profile is not None
         and profile.focus_lock_until is not None
@@ -310,6 +316,7 @@ def logout(
         user = session_user(db, token)
         db.execute(delete(AuthSession).where(AuthSession.token == token))
         db.commit()
+        forget_session(token)
         audit(
             "auth.logout",
             actor=user.email if user else None,

@@ -22,6 +22,13 @@ object Prefs {
         store(context).edit().putString("backend_url", url.trim().trimEnd('/')).apply()
     }
 
+    fun ingestToken(context: Context): String =
+        store(context).getString("ingest_token", "") ?: ""
+
+    fun setIngestToken(context: Context, token: String) {
+        store(context).edit().putString("ingest_token", token.trim()).apply()
+    }
+
     fun trackerEnabled(context: Context): Boolean =
         store(context).getBoolean("tracker_enabled", false)
 

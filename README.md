@@ -1,6 +1,6 @@
 # liveit.
 
-A single-workspace dashboard for time, focus and attention. Warm ink and bone, an editorial
+A private, per-account dashboard for time, focus and attention. Warm ink and bone, an editorial
 serif, and a single green signal: the focus heatmap.
 
 For a plain-language walkthrough of the stack, data flow and architecture, see [`TECHNICAL.md`](TECHNICAL.md).
@@ -10,7 +10,7 @@ Liveit is made of two clients that talk to one local backend:
 - **React web app** — a public landing page with Google sign-in and a read-only live demo, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
 - **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
 - **Chrome/Edge extension** — counts the active browser tab by hostname and syncs laptop site time to the same backend.
-- **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one workspace, gated by Google sign-in, no Liveit cloud.
+- **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one private account per Google user, gated by sign-in, with per-user data isolation.
 
 ![Landing](docs/screenshots/landing.png)
 
@@ -29,7 +29,7 @@ Liveit is made of two clients that talk to one local backend:
 | Screen | What it does |
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
-| **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real workspace. |
+| **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real dashboard. |
 | **Home** `/app` | A simple view by default: **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's balance** (focus goal and screen budget with a plain-language nudge), the 4-month focus heatmap, summary strip and top apps. **Detailed view** restores the weekday/hour rhythm, the circular breakdown and the complete Average day. A `>` control expands the heatmap to the full year, and any day opens its report. |
 | **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a period weekday/hour rhythm grid, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
 | **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, a weekday/hour pattern with consistency and streaks, average daily time per app, category totals, reels, opens and daily/weekly charts. |
@@ -120,8 +120,12 @@ permissions.
 
 ### Data ownership
 
-Liveit uses one workspace database. Each tracker source writes to its own
-tables, so a sync from one source never clears another source:
+Liveit uses one database with per-user isolation. Every data table carries a
+`user_id`; reads are automatically filtered to the signed-in account, and the
+Android app / browser extension must send a per-user device token before any
+ingest is accepted. A token can only write to the account that owns it. Each
+tracker source also writes to its own tables, so a sync from one source never
+clears another source:
 
 | Data | Table | Written by |
 | --- | --- | --- |
@@ -166,7 +170,7 @@ Google Cloud Console must match character for character, including scheme, port 
 If the OAuth consent screen is still in **Testing**, add the signing-in Google account as a
 test user.
 
-Sessions are HttpOnly cookies (30 days by default). Google sign-in creates an account on first use. Auth currently gates a **single workspace**; per-user data isolation is not implemented yet. The Android ingest endpoint remains local and unauthenticated so the phone can sync.
+Sessions are HttpOnly cookies (30 days by default). Google sign-in creates an account on first use. Every account has its own isolated data; reads are filtered by session and ingest requires the account&apos;s device token.
 
 ### Local run without Docker (no images built on the laptop)
 
@@ -208,13 +212,16 @@ On the phone:
 1. Set **Backend URL** in the app:
    - Emulator → `http://10.0.2.2:8180`
    - Physical phone → `http://<your-computer-LAN-IP>:8180` (same Wi-Fi)
-2. Grant **Usage access** — foreground time per app and app opens.
-3. Grant **Accessibility** — touch interactions, app switches and reel scroll events. Liveit sets `canRetrieveWindowContent=false`; it never reads screen content.
-4. Grant **Display over apps** — optional floating focus bubble.
-5. Allow **Notifications** — keeps the foreground tracker visible.
-6. Tap **Start tracking**, then **Sync now** once.
+   - Hosted → `https://liveit.fastapicloud.dev`
+2. Paste the **device token** from Settings → Device connection. The token is
+   per account and only allows writes to your own data.
+3. Grant **Usage access** — foreground time per app and app opens.
+4. Grant **Accessibility** — touch interactions, app switches and reel scroll events. Liveit sets `canRetrieveWindowContent=false`; it never reads screen content.
+5. Grant **Display over apps** — optional floating focus bubble.
+6. Allow **Notifications** — keeps the foreground tracker visible.
+7. Tap **Start tracking**, then **Sync now** once.
 
-The tracker syncs every five minutes from its foreground service, with a 15-minute WorkManager fallback. Data is posted to `POST /api/ingest/usage`:
+The tracker syncs every five minutes from its foreground service, with a 15-minute WorkManager fallback. Data is posted with `X-Liveit-Token: <device token>` to `POST /api/ingest/usage`:
 
 ```json
 {
@@ -268,7 +275,8 @@ Install:
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder.
-4. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks.
+4. Open the extension **Settings** and paste the device token from Liveit → Settings → Device connection.
+5. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
@@ -309,8 +317,9 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `POST` | `/api/goals/carry-over` | Copy unfinished goals from the most recent planned day (last 7 days) into today |
 | `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
 | `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
-| `POST` | `/api/ingest/usage` | Android daily aggregate |
-| `POST` | `/api/ingest/browser` | Browser extension daily aggregate (hostnames only) |
+| `POST` | `/api/ingest/usage` | Android daily aggregate (requires device token) |
+| `POST` | `/api/ingest/browser` | Browser extension daily aggregate (requires device token, hostnames only) |
+| `POST` | `/api/profile/token` | Rotate the per-account device token |
 | `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
 | `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
 | `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist (GET is device-readable) |
@@ -453,12 +462,14 @@ scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false
 - **Google sign-in gates the web app.** Sessions are HttpOnly cookies; CORS is limited to the
   configured frontend origins. Set `SESSION_COOKIE_SECURE=true` before exposing a real deployment
   over HTTPS.
-- **One shared workspace.** Accounts can sign in, but data is not yet scoped per user;
-  every account sees the same workspace. Per-user isolation is the next data-layer step.
-- **No sample rows.** The workspace begins empty by design. Home and Activity show a setup prompt
-  until real usage arrives; `/app/setup` explains the phone-side permissions.
-- The Android and browser ingest endpoints are intentionally unauthenticated so the local
-  clients can sync. Keep the API on your own network.
+- **Per-user isolation.** Every tracked row belongs to the account that wrote it. The
+  dashboard filters reads by session, and ingest requires a per-user device token, so a
+  modified extension cannot read or overwrite another account's usage.
+- **No sample rows.** Each account begins empty by design. Home and Activity show a setup prompt
+  until real usage arrives; `/app/setup` explains the phone-side permissions and device token.
+- The Android and browser ingest endpoints require the account's device token
+  (`X-Liveit-Token` or `Authorization: Bearer`). Rotate the token in Settings if a device is
+  lost; old devices stop syncing until they get the new token.
 - Phone browser time is recorded as browser-app time; the optional extension records laptop
   hostnames only. Neither reads full URLs or page content.
 - Android data and browser data are separate records. The Android tracker replaces the phone’s
@@ -499,5 +510,5 @@ a public instance:
 - The browser extension is loaded unpacked from `extension/`; publishing it to the Chrome Web Store would need a developer account and review. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
-- Authentication is a workspace gate, not multi-tenant scoping yet.
+- Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.
 # Backend-and-frontned

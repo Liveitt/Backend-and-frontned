@@ -32,8 +32,8 @@ function phoneSteps(backendOrigin: string) {
       body: "Counts touches and reel scrolls, and enforces focus mode by sending blocked apps home. Liveit never reads screen content or URLs.",
     },
     {
-      title: "Point the app at this backend and start",
-      body: `In the Android app set the backend URL to ${backend}, then tap Start tracking.`,
+      title: "Connect this device and start",
+      body: `In the Android app set the backend URL to ${backend}, paste the device token from Settings → Device connection, then tap Start tracking. The token only writes to your own account.`,
     },
   ];
 }

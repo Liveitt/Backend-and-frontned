@@ -58,6 +58,7 @@ internal fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var backend by remember { mutableStateOf(Prefs.backendUrl(context)) }
+    var token by remember { mutableStateOf(Prefs.ingestToken(context)) }
     var health by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val version = remember {
@@ -112,6 +113,25 @@ internal fun SettingsScreen(
                     cursorColor = Green,
                 ),
             )
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Device token", fontSize = 11.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                textStyle = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 10.sp,
+                    color = Ink,
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Green,
+                    unfocusedBorderColor = ColorStroke,
+                    focusedLabelColor = Green,
+                    unfocusedLabelColor = Faint,
+                    cursorColor = Green,
+                ),
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = {
@@ -120,9 +140,11 @@ internal fun SettingsScreen(
                             toast(context, "Use an http:// or https:// URL")
                         } else {
                             Prefs.setBackendUrl(context, clean)
+                            Prefs.setIngestToken(context, token)
                             backend = clean
+                            token = Prefs.ingestToken(context)
                             health = null
-                            toast(context, "Backend saved")
+                            toast(context, "Connection saved")
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -150,7 +172,7 @@ internal fun SettingsScreen(
             }
             Text(
                 text = health
-                    ?: "Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180 · Same Wi-Fi: your computer's LAN address.",
+                    ?: "Find the device token in Liveit → Settings → Device connection. Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180.",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = if (health?.startsWith("Connected") == true) Green else Faint,

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, Profile
+from ..scope import ensure_profile
 from ..patterns import build_patterns
 
 router = APIRouter(prefix="/api", tags=["apps"])
@@ -72,7 +73,7 @@ def apps_overview(
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
     allowed = focus_package_set(profile)
 
     usage = db.scalars(
@@ -176,7 +177,7 @@ def _build_analysis(
 ) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
 
     usage_stmt = select(AppUsage).where(
         AppUsage.day >= start, AppUsage.day <= today

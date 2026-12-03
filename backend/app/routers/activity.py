@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..scope import ensure_profile
 from ..scoring import current_streak, level_for, longest_streak
 
 router = APIRouter(prefix="/api", tags=["activity"])
@@ -18,13 +19,7 @@ ALL_DAYS_LEVELS = (75, 125, 175, 225, 275)
 
 
 def _profile(db: Session) -> Profile:
-    profile = db.get(Profile, 1)
-    if profile is None:
-        profile = Profile(id=1)
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
-    return profile
+    return ensure_profile(db)
 
 
 def _streaks(db: Session, today: date) -> tuple[int, int]:

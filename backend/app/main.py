@@ -1,3 +1,4 @@
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -36,6 +37,13 @@ from .routers import (
     setup,
 )
 from .routers.auth import COOKIE, session_user
+from .scope import (
+    cached_session_user,
+    forget_session,
+    remember_session,
+    reset_user_scope,
+    set_user_scope,
+)
 
 configure_logging()
 logger = get_logger("main")
@@ -84,6 +92,167 @@ def _ensure_profile_columns() -> None:
                     )
 
 
+def _ensure_user_isolation() -> None:
+    """Forward-only migration from the old shared workspace to per-user rows.
+
+    Existing rows are assigned to the most recently active account, which is
+    the best available owner for the old shared workspace. Every other account
+    starts empty and gets its own profile and device token the first time it
+    signs in.
+    """
+    data_tables = [
+        "daily_stats",
+        "app_usage",
+        "hourly_stats",
+        "goals",
+        "day_plans",
+        "focus_sessions",
+        "profile",
+        "app_sessions",
+        "browser_usage",
+        "browser_sessions",
+    ]
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if not tables:
+        return
+
+    with engine.begin() as connection:
+        for table in data_tables:
+            if table not in tables:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if "user_id" not in columns:
+                connection.execute(
+                    text(f"ALTER TABLE {table} ADD COLUMN user_id INTEGER")
+                )
+        if "profile" in tables:
+            columns = {column["name"] for column in inspector.get_columns("profile")}
+            if "ingest_token" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE profile ADD COLUMN ingest_token VARCHAR(80)"
+                    )
+                )
+
+        owner_id = None
+        if "users" in tables:
+            owner_id = connection.execute(
+                text(
+                    "SELECT id FROM users "
+                    "ORDER BY COALESCE(last_login, created_at) DESC, id DESC "
+                    "LIMIT 1"
+                )
+            ).scalar()
+
+        if owner_id is not None:
+            for table in data_tables:
+                if table in tables and table != "profile":
+                    connection.execute(
+                        text(
+                            f"UPDATE {table} SET user_id = :owner_id "
+                            "WHERE user_id IS NULL"
+                        ),
+                        {"owner_id": owner_id},
+                    )
+
+            if "profile" in tables:
+                # The old app used a single profile row (id=1). Keep the first
+                # row for the historical owner and leave any stray extra rows
+                # unassigned so the unique user_id index can be created.
+                profile_ids = connection.execute(
+                    text("SELECT id FROM profile ORDER BY id")
+                ).scalars().all()
+                if profile_ids:
+                    connection.execute(
+                        text(
+                            "UPDATE profile SET user_id = :owner_id "
+                            "WHERE id = :profile_id AND user_id IS NULL"
+                        ),
+                        {"owner_id": owner_id, "profile_id": profile_ids[0]},
+                    )
+                token_ids = connection.execute(
+                    text("SELECT id FROM profile WHERE ingest_token IS NULL")
+                ).scalars().all()
+                for profile_id in token_ids:
+                    connection.execute(
+                        text(
+                            "UPDATE profile SET ingest_token = :token "
+                            "WHERE id = :profile_id"
+                        ),
+                        {
+                            "token": secrets.token_urlsafe(32),
+                            "profile_id": profile_id,
+                        },
+                    )
+
+    # Drop the old single-user uniqueness rules. PostgreSQL can do this
+    # directly. SQLite cannot drop a column-level UNIQUE constraint, so a
+    # second account on an existing local SQLite file should start from a
+    # fresh database (the hosted deployment uses PostgreSQL).
+    inspector = inspect(engine)
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            for table in data_tables:
+                if table not in tables:
+                    continue
+                for constraint in inspector.get_unique_constraints(table):
+                    columns = set(constraint.get("column_names") or [])
+                    name = constraint.get("name")
+                    if name and "user_id" not in columns:
+                        connection.execute(
+                            text(
+                                f'ALTER TABLE {table} '
+                                f'DROP CONSTRAINT IF EXISTS "{name}"'
+                            )
+                        )
+                for index in inspector.get_indexes(table):
+                    columns = set(index.get("column_names") or [])
+                    name = index.get("name")
+                    if name and index.get("unique") and "user_id" not in columns:
+                        connection.execute(
+                            text(f'DROP INDEX IF EXISTS "{name}"')
+                        )
+
+    unique_indexes = {
+        "daily_stats": ("uq_daily_user_day", ["user_id", "day"]),
+        "app_usage": ("uq_app_user_day", ["user_id", "day", "package"]),
+        "hourly_stats": ("uq_hour_user_day", ["user_id", "day", "hour"]),
+        "day_plans": ("uq_plan_user_day", ["user_id", "day"]),
+        "browser_usage": (
+            "uq_browser_user_day_domain",
+            ["user_id", "day", "browser", "domain"],
+        ),
+        "profile": ("uq_profile_user", ["user_id"]),
+    }
+    with engine.begin() as connection:
+        for table, (name, columns) in unique_indexes.items():
+            if table in tables:
+                connection.execute(
+                    text(
+                        f'CREATE UNIQUE INDEX IF NOT EXISTS "{name}" '
+                        f"ON {table} ({', '.join(columns)})"
+                    )
+                )
+        if "profile" in tables:
+            columns = {column["name"] for column in inspector.get_columns("profile")}
+            if "ingest_token" in columns:
+                connection.execute(
+                    text(
+                        'CREATE UNIQUE INDEX IF NOT EXISTS "uq_profile_token" '
+                        "ON profile (ingest_token)"
+                    )
+                )
+        for table in data_tables:
+            if table in tables:
+                connection.execute(
+                    text(
+                        f'CREATE INDEX IF NOT EXISTS "ix_{table}_user_id" '
+                        f"ON {table} (user_id)"
+                    )
+                )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info(
@@ -94,6 +263,7 @@ async def lifespan(_: FastAPI):
     )
     Base.metadata.create_all(bind=engine)
     _ensure_profile_columns()
+    _ensure_user_isolation()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield
@@ -110,9 +280,6 @@ app = FastAPI(
 register_exception_handlers(app)
 
 
-_session_valid: dict[str, float] = {}
-
-
 @app.middleware("http")
 async def require_session(request: Request, call_next):
     if request.method == "OPTIONS":
@@ -122,28 +289,31 @@ async def require_session(request: Request, call_next):
     public = path.startswith(PUBLIC_API_PREFIXES) or (
         request.method == "GET" and path in PUBLIC_DEVICE_READS
     )
+    user_id: int | None = None
     if path.startswith("/api") and not public:
         token = request.cookies.get(COOKIE)
         if token:
-            now = time.monotonic()
-            expiry = _session_valid.get(token)
-            if expiry is not None and expiry > now:
-                user = True
-            else:
+            user_id = cached_session_user(token)
+            if user_id is None:
                 with SessionLocal() as db:
                     user = session_user(db, token)
                 if user is None:
-                    _session_valid.pop(token, None)
+                    forget_session(token)
                 else:
-                    _session_valid[token] = now + 60
-        else:
-            user = None
-        if user is None:
+                    user_id = user.id
+                    remember_session(token, user.id)
+        if user_id is None:
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Not authenticated"},
             )
-    return await call_next(request)
+
+    scope_token = set_user_scope(user_id) if user_id is not None else None
+    try:
+        return await call_next(request)
+    finally:
+        if scope_token is not None:
+            reset_user_scope(scope_token)
 
 
 # Read-only JSON responses are cached briefly per session. The database is
@@ -160,7 +330,6 @@ async def cache_api_reads(request: Request, call_next):
     if request.method != "GET":
         if path.startswith("/api/"):
             _read_cache.clear()
-            _session_valid.clear()
         return await call_next(request)
 
     if (
@@ -207,6 +376,10 @@ async def cache_html(request: Request, call_next):
     if response.headers.get("content-type", "").startswith("text/html"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
+    elif request.url.path.startswith("/api/"):
+        # A shared browser must never replay one account's API response for
+        # another account after a sign-out/sign-in.
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 

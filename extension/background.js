@@ -177,6 +177,7 @@ async function getSettings() {
   const value = stored[SETTINGS_KEY] || {};
   return {
     backendUrl: normalizeBackend(value.backendUrl || DEFAULT_BACKEND),
+    token: String(value.token || "").trim(),
   };
 }
 
@@ -184,8 +185,15 @@ async function setSettings(partial) {
   const current = await getSettings();
   const next = { ...current, ...partial };
   next.backendUrl = normalizeBackend(next.backendUrl);
+  next.token = String(next.token || "").trim();
   await ext.storage.local.set({ [SETTINGS_KEY]: next });
   return next;
+}
+
+function authHeaders(settings, extra = {}) {
+  const headers = { ...extra };
+  if (settings.token) headers["X-Liveit-Token"] = settings.token;
+  return headers;
 }
 
 function normalizeDomain(value) {
@@ -228,6 +236,7 @@ async function refreshFocusLock() {
     const response = await fetch(`${settings.backendUrl}/api/focus/lock`, {
       cache: "no-store",
       credentials: "omit",
+      headers: authHeaders(settings),
     });
     if (response.ok) {
       const payload = await response.json();
@@ -238,6 +247,16 @@ async function refreshFocusLock() {
         allowedDomains: Array.isArray(payload.allowed_domains)
           ? payload.allowed_domains
           : [],
+        backendUrl: settings.backendUrl,
+        fetchedAt: Date.now(),
+      };
+    } else if (response.status === 401 || response.status === 403) {
+      // A rotated or missing token must never leave an old lock enforced.
+      next = {
+        active: false,
+        label: "Focus",
+        endsAtEpochMs: null,
+        allowedDomains: [],
         backendUrl: settings.backendUrl,
         fetchedAt: Date.now(),
       };
@@ -587,10 +606,15 @@ async function syncDay(day = dayKey()) {
     });
   }
 
+  if (!settings.token) {
+    if (day === dayKey()) scheduleTick();
+    return { ok: false, reason: "missing-token" };
+  }
+
   try {
     const response = await fetch(`${settings.backendUrl}/api/ingest/browser`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(settings, { "Content-Type": "application/json" }),
       body: JSON.stringify({
         day,
         browser: browserName(),
@@ -646,6 +670,7 @@ async function status() {
   }
   return {
     backendUrl: settings.backendUrl,
+    tokenSet: Boolean(settings.token),
     current: current
       ? {
           domain: current.domain,

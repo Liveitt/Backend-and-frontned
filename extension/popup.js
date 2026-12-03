@@ -76,12 +76,14 @@ async function refresh() {
   current.textContent = result.current
     ? `${result.current.label} · ${result.current.category}`
     : "No active site";
-  lastSync.textContent = result.lastSync
-    ? `synced ${new Date(result.lastSync).toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })}`
-    : "never synced";
+  lastSync.textContent = !result.tokenSet
+    ? "add token in Settings"
+    : result.lastSync
+      ? `synced ${new Date(result.lastSync).toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`
+      : "never synced";
   renderSites(result.sites || []);
   dashboard.href = dashboardFor(result.backendUrl);
 }
@@ -94,6 +96,8 @@ sync.addEventListener("click", async () => {
     await refresh();
   } else if (result?.reason === "empty") {
     lastSync.textContent = "nothing tracked yet";
+  } else if (result?.reason === "missing-token") {
+    lastSync.textContent = "add token in Settings";
   } else if (result?.reason) {
     lastSync.textContent = `sync failed: ${result.reason}`;
   }

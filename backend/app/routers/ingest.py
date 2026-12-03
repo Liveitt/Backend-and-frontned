@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from ..focus_split import (
     manual_focus_minutes,
 )
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..scope import ensure_profile, require_device_user
 from ..scoring import focus_score
 
 router = APIRouter(prefix="/api", tags=["ingest"])
@@ -70,10 +71,16 @@ class UsagePayload(BaseModel):
 
 
 @router.post("/ingest/usage")
-def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
+def ingest_usage(
+    payload: UsagePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    user = require_device_user(request, db)
+    user_id = user.id
     day = payload.day or date.today()
     safe_apps = [app for app in payload.apps if not _is_private(app.package)]
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
     allowed = focus_package_set(profile)
     focus_apps = [
         app
@@ -86,19 +93,28 @@ def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
         raw_screen = sum(app.minutes for app in safe_apps)
     raw_screen = max(raw_screen, focus_app_minutes)
     screen = max(0, raw_screen - focus_app_minutes)
-    manual = manual_focus_minutes(db, day)
+    manual = manual_focus_minutes(db, day, user_id)
     focus = focus_app_minutes + manual
 
     # The phone reports the full day's app list, so replace rather than merge.
-    db.execute(delete(AppUsage).where(AppUsage.day == day))
+    db.execute(delete(AppUsage).where(AppUsage.day == day, AppUsage.user_id == user_id))
     db.flush()
 
     for app in safe_apps:
         row = db.scalar(
-            select(AppUsage).where(AppUsage.day == day, AppUsage.package == app.package)
+            select(AppUsage).where(
+                AppUsage.day == day,
+                AppUsage.user_id == user_id,
+                AppUsage.package == app.package,
+            )
         )
         if row is None:
-            row = AppUsage(day=day, package=app.package, app_name=app.app_name)
+            row = AppUsage(
+                user_id=user_id,
+                day=day,
+                package=app.package,
+                app_name=app.app_name,
+            )
             db.add(row)
         row.app_name = app.app_name
         row.category = app.category
@@ -107,9 +123,14 @@ def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
         row.touches = app.touches
         row.reels = app.reels
 
-    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
+    stat = db.scalar(
+        select(DailyStat).where(
+            DailyStat.day == day,
+            DailyStat.user_id == user_id,
+        )
+    )
     if stat is None:
-        stat = DailyStat(day=day)
+        stat = DailyStat(user_id=user_id, day=day)
         db.add(stat)
     stat.focus_minutes = focus
     stat.focus_app_minutes = focus_app_minutes
@@ -127,11 +148,17 @@ def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
 
     if payload.hourly is not None:
         # Replace the day's hour buckets with the phone's event-derived view.
-        db.execute(delete(HourlyStat).where(HourlyStat.day == day))
+        db.execute(
+            delete(HourlyStat).where(
+                HourlyStat.day == day,
+                HourlyStat.user_id == user_id,
+            )
+        )
         db.flush()
         for bucket in payload.hourly:
             db.add(
                 HourlyStat(
+                    user_id=user_id,
                     day=day,
                     hour=bucket.hour,
                     focus_minutes=bucket.focus_minutes,
@@ -141,13 +168,19 @@ def ingest_usage(payload: UsagePayload, db: Session = Depends(get_db)) -> dict:
 
     if payload.sessions is not None:
         # Real open/close sessions replace any previous sessions for the day.
-        db.execute(delete(AppSession).where(AppSession.day == day))
+        db.execute(
+            delete(AppSession).where(
+                AppSession.day == day,
+                AppSession.user_id == user_id,
+            )
+        )
         db.flush()
         for session in payload.sessions:
             if session.end <= session.start or _is_private(session.package):
                 continue
             db.add(
                 AppSession(
+                    user_id=user_id,
                     day=day,
                     package=session.package,
                     app_name=session.app_name,

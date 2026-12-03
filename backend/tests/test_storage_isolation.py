@@ -27,6 +27,7 @@ from app.models import (  # noqa: E402
     DailyStat,
     FocusSession,
     HourlyStat,
+    Profile,
     User,
 )
 
@@ -47,8 +48,16 @@ class StorageIsolationTest(unittest.TestCase):
                     expires_at=datetime.utcnow() + timedelta(days=1),
                 )
             )
+            db.add(
+                Profile(
+                    user_id=user.id,
+                    ingest_token="storage-device-token",
+                    name="Storage test",
+                )
+            )
             db.commit()
         self.client.cookies.set("liveit_session", "storage-token")
+        self.client.headers.update({"X-Liveit-Token": "storage-device-token"})
 
     def tearDown(self) -> None:
         self.client_cm.__exit__(None, None, None)

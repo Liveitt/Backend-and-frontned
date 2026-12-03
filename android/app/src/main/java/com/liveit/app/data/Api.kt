@@ -40,6 +40,12 @@ data class HealthResult(
 object Api {
     private val json = "application/json; charset=utf-8".toMediaType()
 
+    private fun authorized(context: Context, builder: Request.Builder): Request.Builder {
+        val token = Prefs.ingestToken(context)
+        if (token.isNotBlank()) builder.header("X-Liveit-Token", token)
+        return builder
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -264,6 +270,9 @@ object Api {
         if (apps.length() == 0) {
             return SyncResult(false, "Nothing tracked yet today", retryable = false)
         }
+        if (Prefs.ingestToken(context).isBlank()) {
+            return SyncResult(false, "Add your device token in Settings", retryable = false)
+        }
 
         val payload = JSONObject()
             .put("day", day.toString())
@@ -272,10 +281,12 @@ object Api {
             .put("hourly", hourly)
             .put("sessions", sessions)
 
-        val request = Request.Builder()
-            .url("${Prefs.backendUrl(context)}/api/ingest/usage")
-            .post(payload.toString().toRequestBody(json))
-            .build()
+        val request = authorized(
+            context,
+            Request.Builder()
+                .url("${Prefs.backendUrl(context)}/api/ingest/usage")
+                .post(payload.toString().toRequestBody(json)),
+        ).build()
 
         return try {
             client.newCall(request).execute().use { response ->
@@ -360,11 +371,15 @@ object Api {
      */
     fun fetchFocusLock(context: Context): FocusLockState? {
         return try {
-            val request = Request.Builder()
-                .url("${Prefs.backendUrl(context)}/api/focus/lock")
-                .get()
-                .build()
+            val request = authorized(
+                context,
+                Request.Builder().url("${Prefs.backendUrl(context)}/api/focus/lock").get(),
+            ).build()
             client.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 403) {
+                    // A rotated or missing token must not leave an old lock on.
+                    return FocusLockState(false, 0L, emptySet())
+                }
                 if (!response.isSuccessful) return null
                 val body = JSONObject(response.body?.string() ?: "{}")
                 val allowed = mutableSetOf<String>()
@@ -399,10 +414,10 @@ object Api {
     /** Read the recording switches from the same backend the dashboard writes to. */
     private fun profileFlags(context: Context): ProfileFlags {
         return try {
-            val request = Request.Builder()
-                .url("${Prefs.backendUrl(context)}/api/profile")
-                .get()
-                .build()
+            val request = authorized(
+                context,
+                Request.Builder().url("${Prefs.backendUrl(context)}/api/profile").get(),
+            ).build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     ProfileFlags(true, true, true, true)

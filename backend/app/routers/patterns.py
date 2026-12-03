@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
 from ..models import AppSession, DailyStat, HourlyStat, Profile
+from ..scope import ensure_profile
 from ..patterns import build_patterns
 
 router = APIRouter(prefix="/api", tags=["patterns"])
@@ -34,7 +35,7 @@ def patterns(
     )
 
     profile, stats, hourly, sessions = gather(
-        lambda session: session.get(Profile, 1),
+        lambda session: ensure_profile(session),
         lambda session: session.scalars(stats_stmt).all(),
         lambda session: session.scalars(hourly_stmt).all(),
         lambda session: session.scalars(session_stmt).all(),

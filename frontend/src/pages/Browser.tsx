@@ -105,10 +105,11 @@ function BrowserSetup() {
           <li>
             <span>02</span>
             <div>
-              <strong>It connects by itself</strong>
+              <strong>Paste your device token</strong>
               <p>
-                The extension is pre-pointed at hosted Liveit. Only open
-                the extension options if you run your own backend.
+                Open the extension options and paste the device token from
+                Liveit → Settings → Device connection. The hosted backend is
+                pre-filled; change it only if you run your own.
               </p>
             </div>
           </li>

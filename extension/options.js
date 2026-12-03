@@ -10,6 +10,10 @@ const range = document.getElementById("range");
 const lastSync = document.getElementById("lastSync");
 const dashboard = document.getElementById("dashboard");
 const sync = document.getElementById("sync");
+const backendUrl = document.getElementById("backendUrl");
+const token = document.getElementById("token");
+const save = document.getElementById("save");
+const connectionStatus = document.getElementById("connectionStatus");
 
 function formatMinutes(value) {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
@@ -35,11 +39,27 @@ async function send(message) {
   }
 }
 
+async function loadSettings() {
+  try {
+    const stored = await ext.storage.local.get("liveit:settings");
+    const value = stored["liveit:settings"] || {};
+    backendUrl.value = value.backendUrl || DEFAULT_BACKEND;
+    token.value = value.token || "";
+  } catch {
+    backendUrl.value = DEFAULT_BACKEND;
+    token.value = "";
+  }
+}
+
 async function refresh() {
   const result = await send({ type: "liveit-status" });
   if (!result) {
     status.textContent = "The tracker service is starting…";
     return;
+  }
+  if (!result.tokenSet) {
+    connectionStatus.textContent =
+      "Add your device token before syncing. Find it in Liveit → Settings → Device connection.";
   }
   total.textContent = formatMinutes(result.totalMinutes);
   current.textContent = result.current
@@ -58,6 +78,30 @@ async function refresh() {
   dashboard.href = dashboardFor(result.backendUrl);
 }
 
+save.addEventListener("click", async () => {
+  save.disabled = true;
+  connectionStatus.textContent = "Saving…";
+  const result = await send({
+    type: "liveit-settings",
+    settings: {
+      backendUrl: backendUrl.value.trim() || DEFAULT_BACKEND,
+      token: token.value.trim(),
+    },
+  });
+  save.disabled = false;
+  if (!result) {
+    connectionStatus.textContent = "Could not save the connection.";
+    return;
+  }
+  backendUrl.value = result.backendUrl || backendUrl.value;
+  token.value = result.token || "";
+  connectionStatus.textContent = result.token
+    ? "Connection saved. Syncing now…"
+    : "Saved without a token. Add the token to start syncing.";
+  if (result.token) await send({ type: "liveit-sync" });
+  await refresh();
+});
+
 sync.addEventListener("click", async () => {
   sync.disabled = true;
   status.textContent = "Syncing…";
@@ -71,11 +115,14 @@ sync.addEventListener("click", async () => {
     )}.`;
   } else if (result.reason === "empty") {
     status.textContent = "Nothing tracked yet today.";
+  } else if (result.reason === "missing-token") {
+    status.textContent = "Add your device token in Connection first.";
   } else {
     status.textContent = `Sync failed: ${result.reason}`;
   }
   await refresh();
 });
 
+loadSettings();
 refresh();
 setInterval(refresh, 3000);

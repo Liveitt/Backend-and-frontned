@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { Download, Globe2, X } from "lucide-react";
+import { Copy, Download, Globe2, RefreshCw, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
@@ -58,6 +58,37 @@ export function SettingsPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const [showToken, setShowToken] = useState(false);
+  const [rotatingToken, setRotatingToken] = useState(false);
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${label} copied`);
+    } catch {
+      toast(`Could not copy the ${label.toLowerCase()}`);
+    }
+  };
+
+  const rotateToken = async () => {
+    if (
+      !window.confirm(
+        "Rotate the device token? The Android app and browser extension will stop syncing until you paste the new token.",
+      )
+    ) {
+      return;
+    }
+    setRotatingToken(true);
+    try {
+      await api("/profile/token", { method: "POST" });
+      toast("Device token rotated");
+      reload();
+    } catch {
+      toast("Could not rotate the device token");
+    } finally {
+      setRotatingToken(false);
+    }
+  };
 
   const [signingOut, setSigningOut] = useState(false);
   const [allowed, setAllowed] = useState<string[]>([]);
@@ -651,6 +682,76 @@ export function SettingsPage() {
           </div>
           <div className="card-foot-note">
             Changes save instantly and apply on the next phone sync.
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Device connection</h2>
+              <p className="card-sub">
+                Paste this URL and token into the Android app or browser
+                extension. The token can write only to your own account.
+              </p>
+            </div>
+          </div>
+          <div className="device-connection">
+            <div className="device-connection-row">
+              <span className="device-connection-label">Backend URL</span>
+              <code className="device-connection-value">
+                {window.location.origin}
+              </code>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => copyText(window.location.origin, "URL")}
+              >
+                <Copy size={13} /> Copy
+              </button>
+            </div>
+            <div className="device-connection-row">
+              <span className="device-connection-label">Device token</span>
+              <code className="device-connection-value device-connection-token">
+                {showToken
+                  ? data.ingest_token || "—"
+                  : `${(data.ingest_token || "").slice(0, 6)}••••••••${(
+                      data.ingest_token || ""
+                    ).slice(-4)}`}
+              </code>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setShowToken((value) => !value)}
+              >
+                {showToken ? "Hide" : "Show"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  copyText(data.ingest_token || "", "Token")
+                }
+              >
+                <Copy size={13} /> Copy
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={rotateToken}
+                disabled={rotatingToken}
+              >
+                <RefreshCw size={13} /> Rotate
+              </button>
+            </div>
+          </div>
+          <div className="card-foot-note">
+            The token is per account. Rotating it stops old devices until you
+            paste the new token into them.
           </div>
         </motion.section>
 

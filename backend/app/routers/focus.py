@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import DailyStat, FocusSession, Profile
+from ..scope import ensure_profile, resolve_request_user, set_user_scope
 from ..scoring import current_streak, longest_streak
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -21,16 +22,6 @@ class FocusLockUpdate(BaseModel):
     active: bool
     minutes: int = Field(default=25, ge=1, le=240)
     label: str = Field(default="Focus", max_length=80)
-
-
-def _profile(db: Session) -> Profile:
-    profile = db.get(Profile, 1)
-    if profile is None:
-        profile = Profile(id=1)
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
-    return profile
 
 
 def _allowed(profile: Profile) -> list[str]:
@@ -73,9 +64,11 @@ def _payload(profile: Profile) -> dict:
 
 
 @router.get("/focus/lock")
-def get_focus_lock(db: Session = Depends(get_db)) -> dict:
+def get_focus_lock(request: Request, db: Session = Depends(get_db)) -> dict:
     """The phone polls this to know whether to block apps right now."""
-    return _payload(_profile(db))
+    user = resolve_request_user(request, db)
+    set_user_scope(user.id)
+    return _payload(ensure_profile(db))
 
 
 @router.put("/focus/lock")
@@ -84,7 +77,7 @@ def set_focus_lock(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = _profile(db)
+    profile = ensure_profile(db)
     if payload.active:
         profile.focus_lock_until = datetime.utcnow() + timedelta(
             minutes=payload.minutes
@@ -124,7 +117,7 @@ def focus_stats(
     stats = db.scalars(
         select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
     ).all()
-    profile = _profile(db)
+    profile = ensure_profile(db)
     goal = profile.daily_focus_goal or 150
 
     by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "sessions": 0})

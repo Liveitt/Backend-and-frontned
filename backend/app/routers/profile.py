@@ -1,5 +1,6 @@
 import json
 import re
+import secrets
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from ..core.audit import audit
 from ..database import get_db
 from ..focus_split import recompute_daily_stats
 from ..models import Profile
+from ..scope import ensure_profile, resolve_request_user, set_user_scope
 
 router = APIRouter(prefix="/api", tags=["profile"])
 
@@ -86,18 +88,15 @@ def _payload(profile: Profile) -> dict:
         "sync_interval_minutes": profile.sync_interval_minutes,
         "focus_allowed_packages": _allowed(profile),
         "focus_allowed_domains": _allowed_domains(profile),
+        "ingest_token": profile.ingest_token,
     }
 
 
 @router.get("/profile")
-def get_profile(db: Session = Depends(get_db)) -> dict:
-    profile = db.get(Profile, 1)
-    if profile is None:
-        profile = Profile(id=1)
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
-    return _payload(profile)
+def get_profile(request: Request, db: Session = Depends(get_db)) -> dict:
+    user = resolve_request_user(request, db)
+    set_user_scope(user.id)
+    return _payload(ensure_profile(db))
 
 
 @router.patch("/profile")
@@ -106,8 +105,7 @@ def update_profile(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(Profile, 1) or Profile(id=1)
-    db.add(profile)
+    profile = ensure_profile(db)
     changes = payload.model_dump(exclude_unset=True)
     focus_changed = False
     allowed_count = 0
@@ -149,7 +147,7 @@ def update_profile(
             setattr(profile, key, value)
     db.commit()
     if focus_changed:
-        recompute_daily_stats(db)
+        recompute_daily_stats(db, profile.user_id)
         audit(
             "profile.focus_allowlist",
             actor="workspace",
@@ -159,3 +157,19 @@ def update_profile(
         )
     db.refresh(profile)
     return _payload(profile)
+
+
+@router.post("/profile/token")
+def rotate_ingest_token(request: Request, db: Session = Depends(get_db)) -> dict:
+    """Rotate the token used by the Android app and browser extension."""
+    profile = ensure_profile(db)
+    profile.ingest_token = secrets.token_urlsafe(32)
+    db.commit()
+    db.refresh(profile)
+    audit(
+        "profile.ingest_token_rotated",
+        actor="workspace",
+        user_id=profile.user_id,
+        client=request.client.host if request.client else None,
+    )
+    return {"ingest_token": profile.ingest_token}

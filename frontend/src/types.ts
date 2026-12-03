@@ -195,6 +195,7 @@ export interface ProfileResponse {
   sync_interval_minutes: number;
   focus_allowed_packages: string[];
   focus_allowed_domains: string[];
+  ingest_token: string;
 }
 
 export interface FocusLockResponse {

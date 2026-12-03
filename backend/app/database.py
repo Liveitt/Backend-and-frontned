@@ -1,3 +1,4 @@
+import contextvars
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -58,6 +59,12 @@ def gather(*readers: Callable[[Session], T]) -> list[T]:
         with SessionLocal() as session:
             return reader(session)
 
+    # ThreadPoolExecutor does not copy context variables. Each reader must run
+    # inside a copy of the request context so the per-user ORM filter follows
+    # the request into the worker thread.
     with ThreadPoolExecutor(max_workers=len(readers)) as pool:
-        futures = [pool.submit(run, reader) for reader in readers]
+        futures = [
+            pool.submit(contextvars.copy_context().run, run, reader)
+            for reader in readers
+        ]
         return [future.result() for future in futures]

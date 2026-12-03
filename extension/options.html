@@ -42,6 +42,26 @@
       </section>
 
       <section class="card">
+        <h2>Connection</h2>
+        <label class="field">
+          <span>Backend URL</span>
+          <input id="backendUrl" type="url" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Device token</span>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="actions">
+          <button id="save" type="button">Save connection</button>
+        </div>
+        <p id="connectionStatus" class="status" role="status"></p>
+        <p class="hint">
+          Find the token in Liveit → Settings → Device connection. The token only
+          lets this browser write to your own account, never anyone else&apos;s.
+        </p>
+      </section>
+
+      <section class="card">
         <h2>What it can see</h2>
         <ul class="permissions">
           <li><strong>Tabs</strong> — the active tab’s hostname only.</li>
@@ -54,7 +74,7 @@
         </p>
       </section>
 
-      <footer>Liveit Browser Tracker · v0.3</footer>
+      <footer>Liveit Browser Tracker · v0.5</footer>
     </main>
     <script src="options.js"></script>
   </body>

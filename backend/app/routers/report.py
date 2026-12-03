@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..scope import ensure_profile
 from ..patterns import build_patterns
 
 router = APIRouter(prefix="/api", tags=["report"])
@@ -66,7 +67,7 @@ def daily_report(
     )
 
     profile, stats, usage, sessions, hourly = gather(
-        lambda session: session.get(Profile, 1),
+        lambda session: ensure_profile(session),
         lambda session: session.scalars(stats_stmt).all(),
         lambda session: session.scalars(usage_stmt).all(),
         lambda session: session.scalars(sessions_stmt).all(),

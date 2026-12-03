@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..database import gather, get_db
 from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
+from ..scope import ensure_profile, require_device_user
 from ..scoring import current_streak, longest_streak
 
 router = APIRouter(prefix="/api", tags=["browser"])
@@ -58,6 +59,7 @@ def _label(site: BrowserSitePayload) -> str:
 @router.post("/ingest/browser")
 def ingest_browser(
     payload: BrowserIngestPayload,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
     """Receive the extension's full-day browser aggregate.
@@ -65,6 +67,8 @@ def ingest_browser(
     The extension owns the day's aggregate, so a sync replaces that day's
     rows. Phone app usage lives in separate tables and is never touched.
     """
+    user = require_device_user(request, db)
+    user_id = user.id
     day = payload.day or date.today()
     browser = payload.browser.strip()[:40] or "Chrome"
 
@@ -86,6 +90,7 @@ def ingest_browser(
     if sites:
         db.execute(
             delete(BrowserUsage).where(
+                BrowserUsage.user_id == user_id,
                 BrowserUsage.day == day,
                 BrowserUsage.browser == browser,
             )
@@ -94,6 +99,7 @@ def ingest_browser(
         for domain, label, category, minutes, opens in sites:
             db.add(
                 BrowserUsage(
+                    user_id=user_id,
                     day=day,
                     browser=browser,
                     domain=domain,
@@ -108,6 +114,7 @@ def ingest_browser(
     if payload.sessions is not None:
         db.execute(
             delete(BrowserSession).where(
+                BrowserSession.user_id == user_id,
                 BrowserSession.day == day,
                 BrowserSession.browser == browser,
             )
@@ -123,6 +130,7 @@ def ingest_browser(
                 continue
             db.add(
                 BrowserSession(
+                    user_id=user_id,
                     day=day,
                     browser=browser,
                     domain=domain,
@@ -234,7 +242,7 @@ def browser_report(
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
-    profile = db.get(Profile, 1)
+    profile = ensure_profile(db)
 
     only_domain = _clean_domain(domain) if domain else None
 
