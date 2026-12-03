@@ -10,6 +10,7 @@ import {
   Download,
   Film,
   Flame,
+  Globe2,
   Monitor,
   Moon,
   MousePointerClick,
@@ -35,9 +36,16 @@ import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { Ring } from "../components/Ring";
 import { PageSkeleton, ErrorState } from "../components/States";
-import { WaitingHero } from "./Setup";
+import { TrackerStatus } from "../components/TrackerStatus";
+import { SetupBanner, WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
-import type { InsightDay, InsightNote, InsightsResponse } from "../types";
+import type {
+  BrowserReport,
+  InsightDay,
+  InsightNote,
+  InsightsResponse,
+  SetupStatus,
+} from "../types";
 import { formatMinutes, formatNumber, shortDate } from "../utils";
 
 const axisTick = { fill: "#938a7d", fontSize: 10.5 };
@@ -189,8 +197,15 @@ export function InsightsPage() {
   const [days, setDays] = useState("7");
   const [appView, setAppView] = useState<"movers" | "used">("movers");
   const insights = useApi<InsightsResponse>(`/insights?days=${days}`);
+  const browser = useApi<BrowserReport>(`/browser?days=${days}`);
+  const setupStatus = useApi<SetupStatus>("/setup/status");
 
   const data = insights.data;
+  const refreshAll = () => {
+    insights.reload();
+    browser.reload();
+    setupStatus.reload();
+  };
   const visibleApps = useMemo(() => {
     if (!data) return [];
     return [...data.apps]
@@ -237,7 +252,11 @@ export function InsightsPage() {
     <PageHeader
       eyebrow={`Last ${data.days} days · ${rangeLabel}`}
       title="Insights"
-      subtitle="Week-over-week movement, late-night habits and the patterns behind your app time."
+      subtitle={
+        data.has_data
+          ? "Week-over-week movement, late-night habits and the patterns behind your app time."
+          : "Laptop browsing insights first; phone app insights appear once the Android tracker syncs."
+      }
       actions={
         <>
           <Segmented
@@ -251,36 +270,169 @@ export function InsightsPage() {
             layoutId="insights-range"
             label="Insights range"
           />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => downloadCsv(data)}
-            title="Download this period as CSV"
-          >
-            <Download size={14} />
-            CSV
-          </button>
+          {data.has_data && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => downloadCsv(data)}
+              title="Download this period as CSV"
+            >
+              <Download size={14} />
+              CSV
+            </button>
+          )}
         </>
       }
     />
   );
 
   if (!data.has_data) {
+    const bdata = browser.data;
+    const browserHasData = !!bdata?.has_data;
+    const bSummary = bdata?.summary;
+    const topSites = (bdata?.domains ?? []).slice(0, 5);
+    const maxSite = Math.max(1, ...topSites.map((site) => site.minutes));
+    const lastBrowser = setupStatus.data?.browser.last_day;
+    const change = bSummary?.change_pct;
+    const changeLabel =
+      change == null ? "new" : `${change > 0 ? "+" : ""}${change}%`;
+
     return (
       <motion.main className="page">
         {header}
         <div className="home-stack">
-          <WaitingHero
-            icon={<Sparkles size={22} />}
-            eyebrow="WAITING FOR FIRST SYNC"
-            title="Your patterns are building"
-            body="Insights compare this period with the one before it. After a few days of tracker syncs, late-night use, app movers and streaks appear here."
-            points={[
-              "Week-over-week phone, focus, reels and pickup changes",
-              "The apps that are climbing and the ones cooling down",
-              "Late-night hours, focus streaks and budget wins",
-            ]}
+          <TrackerStatus
+            status={setupStatus.data}
+            onRefresh={refreshAll}
+            refreshing={insights.loading || browser.loading}
           />
+
+          {browserHasData ? (
+            <>
+              <motion.section
+                className="card browser-insight-card"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className="card-head">
+                  <div>
+                    <h2 className="card-title">
+                      <Globe2 size={15} aria-hidden="true" /> Laptop browsing
+                    </h2>
+                    <p className="card-sub">
+                      The phone tracker hasn&apos;t synced yet — here is what
+                      the browser extension recorded.
+                    </p>
+                  </div>
+                  <Link to="/app/browser" className="btn">
+                    Full browser analysis <ChevronRight size={14} />
+                  </Link>
+                </div>
+
+                <div className="browser-insight-stats">
+                  <div>
+                    <span>Browser time</span>
+                    <strong>{formatMinutes(bSummary?.total_minutes ?? 0)}</strong>
+                    <em>last {data.days} days</em>
+                  </div>
+                  <div>
+                    <span>Per active day</span>
+                    <strong>
+                      {formatMinutes(bSummary?.active_daily_avg_minutes ?? 0)}
+                    </strong>
+                    <em>{bSummary?.active_days ?? 0} active days</em>
+                  </div>
+                  <div>
+                    <span>Check-ins</span>
+                    <strong>{formatNumber(bSummary?.opens ?? 0)}</strong>
+                    <em>site visits</em>
+                  </div>
+                  <div>
+                    <span>vs previous {data.days} days</span>
+                    <strong
+                      className={
+                        change == null
+                          ? "browser-change flat"
+                          : change > 0
+                            ? "browser-change up"
+                            : "browser-change down"
+                      }
+                    >
+                      {changeLabel}
+                    </strong>
+                    <em>
+                      {formatMinutes(bSummary?.previous_total_minutes ?? 0)}{" "}
+                      before
+                    </em>
+                  </div>
+                </div>
+
+                {topSites.length > 0 ? (
+                  <ul className="browser-insight-list">
+                    {topSites.map((site) => (
+                      <li key={site.domain}>
+                        <span className="browser-insight-icon">
+                          <Globe2 size={15} aria-hidden="true" />
+                        </span>
+                        <div className="browser-insight-main">
+                          <div className="browser-insight-row">
+                            <span className="browser-insight-name">
+                              {site.label || site.domain}
+                            </span>
+                            <span className="browser-insight-time">
+                              {formatMinutes(site.minutes)}
+                            </span>
+                          </div>
+                          <div className="browser-insight-meta">
+                            {site.category} · {site.active_days} active{" "}
+                            {site.active_days === 1 ? "day" : "days"} ·{" "}
+                            {formatNumber(site.opens)} check-ins
+                          </div>
+                          <div className="browser-insight-bar">
+                            <span
+                              style={{
+                                transform: `scaleX(${
+                                  site.minutes > 0
+                                    ? Math.max(0.02, site.minutes / maxSite)
+                                    : 0
+                                })`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="empty-note">
+                    No site minutes recorded in this range yet.
+                  </p>
+                )}
+              </motion.section>
+
+              <SetupBanner
+                title="Phone insights need the Android tracker"
+                body={`Laptop browsing is connected${
+                  lastBrowser ? ` (last used ${shortDate(lastBrowser)})` : ""
+                }. To see focus, reels, late-night use and app movers here, open the Android app, set the backend URL to ${window.location.origin}, and tap Sync now.`}
+                actionLabel="Connect the phone"
+                to="/app/setup"
+              />
+            </>
+          ) : (
+            <WaitingHero
+              icon={<Sparkles size={22} />}
+              eyebrow="WAITING FOR FIRST SYNC"
+              title="Your patterns are building"
+              body="Insights compare this period with the one before it. After a few days of tracker syncs, late-night use, app movers and streaks appear here."
+              points={[
+                "Week-over-week phone, focus, reels and pickup changes",
+                "The apps that are climbing and the ones cooling down",
+                "Late-night hours, focus streaks and budget wins",
+              ]}
+            />
+          )}
         </div>
       </motion.main>
     );
