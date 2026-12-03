@@ -103,6 +103,7 @@ def _load() -> Settings:
             "Authorization",
             "X-Request-ID",
             "X-CSRF-Token",
+            "X-Liveit-Token",
         ),
         CORS_ALLOW_METHODS=("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
         CORS_ALLOW_CREDENTIALS=True,
