@@ -157,16 +157,16 @@ export function DailyPlan() {
             <Sparkles size={12} aria-hidden="true" /> Today&apos;s intention
           </span>
           <span className="plan-intention-row">
-            <input
+            <textarea
               id="plan-intention"
-              type="text"
+              rows={2}
               maxLength={280}
               value={intention}
               placeholder="What would make today feel complete?"
               onChange={(event) => setIntention(event.target.value)}
               onBlur={saveIntention}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   event.currentTarget.blur();
                 }

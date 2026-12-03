@@ -342,9 +342,9 @@ export function DayPage() {
           <section className="card">
             <div className="card-head">
               <div>
-                <h2 className="card-title">Laptop average</h2>
+                <h2 className="card-title">Your average laptop day</h2>
                 <p className="card-sub">
-                  Mean day from {bSummary?.active_days ?? 0} browsing{" "}
+                  Averaged across {bSummary?.active_days ?? 0} browsing{" "}
                   {(bSummary?.active_days ?? 0) === 1 ? "day" : "days"}
                 </p>
               </div>
@@ -416,8 +416,8 @@ export function DayPage() {
             <section className="card">
               <PatternPanel
                 patterns={bdata.patterns}
-                title="Browser rhythm"
-                subtitle="When the laptop browser is usually open"
+                title="When you browse"
+                subtitle="Your usual laptop browsing hours"
               />
             </section>
           )}

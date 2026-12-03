@@ -613,11 +613,11 @@ export function AnalysisBlock({
             title={
               siteMode
                 ? isOverall
-                  ? "Browser rhythm"
-                  : "Site rhythm"
+                  ? "When you browse"
+                  : "When you visit"
                 : isOverall
-                  ? "Your rhythm"
-                  : "App rhythm"
+                  ? "Your weekly rhythm"
+                  : "When you open it"
             }
             subtitle="Average minutes by weekday and hour, with the habits around them"
           />
