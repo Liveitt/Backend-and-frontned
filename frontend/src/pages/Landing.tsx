@@ -26,32 +26,40 @@ import type { FocusLockResponse } from "../types";
 
 const FAQ = [
   {
-    q: "Does Liveit see my screen?",
-    a: "No. The Android tracker reads foreground app time, app opens and accessibility events. It does not read screen contents, typed text, messages or browsing URLs.",
+    q: "What exactly does Liveit track?",
+    a: "On Android, Liveit records which apps are in the foreground, how long they are used, how often they are opened, touch counts and estimated reel scrolls. The browser extension records the active tab's hostname and time. It never records page content, full URLs, keystrokes, messages, the camera or the microphone.",
   },
   {
-    q: "Does it track websites?",
-    a: "Browser time is recorded as the browser app, not per site. Per-site history would need a separate browser extension.",
+    q: "Does Liveit see my screen?",
+    a: "No. The Android app uses Usage Access and Accessibility to see app names and foreground time — not what is on the screen. The browser extension only sees the active tab's hostname.",
+  },
+  {
+    q: "Does it track which websites I visit?",
+    a: "Yes, when you install the browser extension. It records the active site's hostname, minutes and visit count so your Browser page can show per-site history. Without the extension, laptop browsing is not tracked.",
+  },
+  {
+    q: "Is my data private?",
+    a: "Yes. Every account has its own isolated workspace, so your data is visible only to you. Device tokens are stored as hashes, Google is used only to sign in, and there are no ads, third-party analytics or tracking pixels.",
   },
   {
     q: "Where is my data stored?",
-    a: "In your hosted FastAPI backend and its Postgres database. Google is used only to sign in — there are no ads, analytics or other cloud services.",
+    a: "In Liveit's hosted database, protected in transit with HTTPS. It is linked to your account and never shared with other users. See the privacy policy for the full details.",
   },
   {
-    q: "Do I need an Android phone?",
-    a: "Yes, for app usage, reels and the heatmap. The focus timer on the web works without a phone, but it can only log focus blocks; it cannot read another device's screen time.",
+    q: "What do I need to use Liveit?",
+    a: "Any modern browser for the dashboard, plus at least one tracker: the Android app (Android 8.0 or later) for phone usage and app blocking, or the browser extension for Chrome, Edge or Firefox on desktop. Focus mode on desktop requires the extension.",
   },
   {
-    q: "What does focus mode do?",
-    a: "While a focus block runs, the Android app sends apps outside your allowlist back to the home screen. The home screen, phone, keyboard, notifications and Settings stay available. It is an accessibility-based aid, and you can turn it off in Android Settings.",
+    q: "How does focus mode work?",
+    a: "Start a focus block and Liveit blocks apps and sites outside your allowlist. On Android, blocked apps are sent back to the home screen; in the browser, blocked sites are replaced with a focus screen. Phone essentials stay available, and you can stop the block at any time.",
   },
   {
     q: "How is focus time counted?",
-    a: "Apps on your focus allowlist count as focus time rather than other screen time, so the same minute is not counted twice.",
+    a: "Minutes spent in apps on your focus allowlist are counted as focus time, not as other screen time, so the same minute is never counted twice.",
   },
   {
     q: "How do I delete my data?",
-    a: "Sign out to end the session, use the data-deletion page for a request, or remove the Docker volume if you host it yourself.",
+    a: "Open the data deletion page or email the address listed there. You can also revoke individual devices in Settings. Deleting your account removes your usage history, profile and sign-in sessions.",
   },
 ];
 
@@ -880,8 +888,8 @@ export function LandingPage() {
 
       <section className="landing-section" id="faq">
         <div className="landing-section-head">
-          <span className="landing-kicker">Questions</span>
-          <h2>Details before you start.</h2>
+          <span className="landing-kicker">FAQ</span>
+          <h2>Questions, answered.</h2>
         </div>
         <div className="landing-faq">
           {FAQ.map((item) => (
