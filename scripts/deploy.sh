@@ -109,55 +109,77 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-step "Deploying to FastAPI Cloud"
+BUILD_SHA="$(git rev-parse HEAD 2>/dev/null || date +%s)"
+BUILD_INFO="backend/app/build_info.py"
+BUILD_INFO_BACKUP="$(mktemp)"
+cp "$BUILD_INFO" "$BUILD_INFO_BACKUP"
+DEPLOY_JSON=""
+cleanup() {
+  if [ -f "${BUILD_INFO_BACKUP:-}" ]; then
+    cp "$BUILD_INFO_BACKUP" "$BUILD_INFO"
+    rm -f "$BUILD_INFO_BACKUP"
+  fi
+  if [ -n "${DEPLOY_JSON:-}" ]; then
+    rm -f "$DEPLOY_JSON"
+  fi
+}
+trap cleanup EXIT
+printf 'BUILD_SHA = "%s"\n' "$BUILD_SHA" > "$BUILD_INFO"
+
+step "Deploying to FastAPI Cloud (build $BUILD_SHA)"
 DEPLOY_JSON="$(mktemp)"
-trap 'rm -f "$DEPLOY_JSON"' EXIT
 "$FASTAPI_BIN" deploy . --no-wait --json | tee "$DEPLOY_JSON"
 
-DEP_ID="$(python3 - "$DEPLOY_JSON" <<'PY'
+IFS=$'\t' read -r LIVE_URL DASHBOARD_URL < <(
+  python3 - "$DEPLOY_JSON" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
-    print(json.load(handle)["data"]["deployment_id"])
+    data = json.load(handle)["data"]
+print(
+    data.get("url", ""),
+    data.get("dashboard_url", ""),
+    sep="\t",
+)
 PY
-)"
+)
 rm -f "$DEPLOY_JSON"
+LIVE_URL="${LIVE_URL:-https://liveit.fastapicloud.dev}"
 
-if [ -z "$DEP_ID" ]; then
-  echo "Could not read the deployment id from the FastAPI Cloud response." >&2
+ASSET="$(grep -o '/assets/index-[^"]*\.js' backend/dist/index.html | head -1 || true)"
+if [ -z "$ASSET" ]; then
+  echo "Could not find the built JavaScript asset in backend/dist/index.html." >&2
   exit 1
 fi
 
-step "Waiting for the deployment to go live"
-LIVE_URL=""
+step "Waiting for build $BUILD_SHA to go live"
+LIVE=0
 for attempt in $(seq 1 60); do
-  deployment="$("$FASTAPI_BIN" cloud deployments get "$DEP_ID" \
-    --app-id "$APP_ID" --json)"
-  IFS=$'\t' read -r DEP_STATUS DEP_URL < <(
-    printf '%s' "$deployment" | python3 -c '
+  health="$(curl -fsS --max-time 20 "$LIVE_URL/api/health" || true)"
+  live_build="$(printf '%s' "$health" | python3 -c '
 import json, sys
-item = json.load(sys.stdin)["data"]["deployment"]
-print(item.get("status", ""), item.get("url", ""), sep="\t")
-'
-  )
-  printf '  %s… %s\n' "$DEP_ID" "${DEP_STATUS:-unknown}"
-  case "$DEP_STATUS" in
-    success)
-      LIVE_URL="${DEP_URL:-https://liveit.fastapicloud.dev}"
-      break
-      ;;
-    failed|cancelled)
-      echo "The deployment did not succeed. Check the FastAPI Cloud dashboard." >&2
-      exit 1
-      ;;
-  esac
+try:
+    print(json.load(sys.stdin).get("build") or "")
+except Exception:
+    print("")
+' 2>/dev/null || true)"
+  if [ "$live_build" = "$BUILD_SHA" ] \
+    && curl -fsS --max-time 20 "$LIVE_URL/" | grep -q "$ASSET"; then
+    LIVE=1
+    break
+  fi
+  printf '  waiting… build=%s\n' "${live_build:-unknown}"
   sleep 10
 done
 
-if [ -z "$LIVE_URL" ]; then
-  echo "Timed out waiting for the deployment. Check the FastAPI Cloud dashboard." >&2
+if [ "$LIVE" -ne 1 ]; then
+  echo "Timed out waiting for build $BUILD_SHA on $LIVE_URL." >&2
+  if [ -n "$DASHBOARD_URL" ]; then
+    echo "Check the deployment: $DASHBOARD_URL" >&2
+  fi
   exit 1
 fi
 
-printf '\n\033[32m✓ Liveit is live at %s\033[0m\n' "$LIVE_URL"
+printf '\n\033[32m✓ Liveit is live at %s (build %s, %s)\033[0m\n' \
+  "$LIVE_URL" "$BUILD_SHA" "$ASSET"

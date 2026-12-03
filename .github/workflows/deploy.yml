@@ -24,6 +24,9 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
+      - name: Stamp the commit into the build
+        run: printf 'BUILD_SHA = "%s"\n' "$GITHUB_SHA" > backend/app/build_info.py
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -63,33 +66,31 @@ jobs:
         run: |
           set -euo pipefail
           fastapi deploy . --no-wait --json | tee /tmp/deploy.json
-          echo "deployment_id=$(jq -r '.data.deployment_id' /tmp/deploy.json)" >> "$GITHUB_OUTPUT"
+          echo "url=$(jq -r '.data.url' /tmp/deploy.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for the deployment to go live
+      - name: Wait for the new build to go live
         env:
-          FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
-          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
+          APP_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_BUILD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          deployment_id="${{ steps.deploy.outputs.deployment_id }}"
+          asset=$(grep -o '/assets/index-[^"]*\.js' frontend/dist/index.html | head -1)
+          if [ -z "$asset" ]; then
+            echo "Could not find the built JavaScript asset."
+            exit 1
+          fi
+          target="${APP_URL:-https://liveit.fastapicloud.dev}"
+          echo "Waiting for build $EXPECTED_BUILD at $target"
           for attempt in $(seq 1 60); do
-            deployment=$(fastapi cloud deployments get "$deployment_id" \
-              --app-id "$FASTAPI_CLOUD_APP_ID" \
-              --json)
-            status=$(printf '%s' "$deployment" | jq -r '.data.deployment.status // empty')
-            url=$(printf '%s' "$deployment" | jq -r '.data.deployment.url // empty')
-            echo "Deployment $deployment_id: ${status:-unknown}"
-            case "$status" in
-              success)
-                echo "Live at ${url:-https://liveit.fastapicloud.dev}"
-                exit 0
-                ;;
-              failed|cancelled)
-                echo "Deployment did not succeed."
-                exit 1
-                ;;
-            esac
+            health=$(curl -fsS --max-time 20 "$target/api/health" || true)
+            build=$(printf '%s' "$health" | jq -r '.build // empty')
+            if [ "$build" = "$EXPECTED_BUILD" ] \
+              && curl -fsS --max-time 20 "$target/" | grep -q "$asset"; then
+              echo "Live with build $build at $target"
+              exit 0
+            fi
+            echo "  waiting… build=${build:-unknown} asset=$asset"
             sleep 10
           done
-          echo "Timed out waiting for the deployment."
+          echo "Timed out waiting for build $EXPECTED_BUILD on $target."
           exit 1

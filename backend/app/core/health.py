@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..build_info import BUILD_SHA
 from .settings import settings
 
 _started_at = time.monotonic()
@@ -20,6 +21,7 @@ def health_payload() -> dict:
         "app": "liveit",
         "version": settings.APP_VERSION,
         "env": settings.ENV,
+        "build": BUILD_SHA or None,
         "uptime_seconds": int(time.monotonic() - _started_at),
         "started_at": _booted_at.isoformat(),
     }
@@ -39,6 +41,7 @@ def readiness_payload(db: Session) -> tuple[bool, dict]:
         "app": "liveit",
         "version": settings.APP_VERSION,
         "env": settings.ENV,
+        "build": BUILD_SHA or None,
         "uptime_seconds": int(time.monotonic() - _started_at),
         "checks": checks,
     }
