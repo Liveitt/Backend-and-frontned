@@ -197,7 +197,7 @@ export function ExtensionPage() {
             </li>
             <li>
               Open the extension options (toolbar icon → Settings) and paste the
-              token. The backend URL is already filled in.
+              token. The server address is already filled in.
             </li>
             <li>
               Press <strong>Test</strong>, save, then reload this page so the

@@ -108,8 +108,8 @@ function BrowserSetup() {
               <p>
                 In Liveit → Settings → Device connection create a token named
                 “Browser extension”, then open the extension options and paste
-                it there. The hosted backend is pre-filled; change it only if
-                you run your own.
+                it there. The server address is already filled in; change it
+                only if you run your own.
               </p>
             </div>
           </li>

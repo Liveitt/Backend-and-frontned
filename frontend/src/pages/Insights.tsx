@@ -418,7 +418,7 @@ export function InsightsPage() {
                 title="Phone insights need the Android tracker"
                 body={`Laptop browsing is connected${
                   lastBrowser ? ` (last used ${shortDate(lastBrowser)})` : ""
-                }. To see focus, reels, late-night use and app movers here, open the Android app, set the backend URL to ${window.location.origin}, and tap Sync now.`}
+                }. To see focus, reels, late-night use and app movers here, open the Android app, connect it with your device token, and tap Sync now.`}
                 actionLabel="Connect the phone"
                 to="/app/setup"
               />

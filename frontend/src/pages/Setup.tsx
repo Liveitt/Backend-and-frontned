@@ -16,8 +16,7 @@ import { PageHeader } from "../components/PageHeader";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
 
-function phoneSteps(backendOrigin: string) {
-  const backend = backendOrigin || "this site's address";
+function phoneSteps() {
   return [
     {
       title: "Install Liveit for Android",
@@ -33,7 +32,7 @@ function phoneSteps(backendOrigin: string) {
     },
     {
       title: "Connect this device and start",
-      body: `In the Android app set the backend URL to ${backend}. In Settings → Device connection create a token named “Android phone”, paste it into the app, then tap Start tracking. The token binds to that phone and only writes to your own account.`,
+      body: "In Settings → Device connection create a token named “Android phone”. Open the Android app, paste the token, then tap Start tracking. The app already points at Liveit; if you self-host, enter your server address first. The token binds to that phone and only writes to your own account.",
     },
   ];
 }
@@ -136,8 +135,8 @@ export function SetupPage() {
   const navigate = useNavigate();
   const platform = useMemo(clientPlatform, []);
   const steps = useMemo(
-    () => phoneSteps(platform.backendOrigin),
-    [platform.backendOrigin],
+    () => phoneSteps(),
+    [],
   );
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -188,7 +187,7 @@ export function SetupPage() {
         "No usage yet. Open Liveit on your phone, grant the permissions, tap Start tracking, then check again.",
       );
     } catch {
-      setMessage("Could not reach the backend. Is the stack running?");
+      setMessage("Could not connect. Check your internet connection and try again.");
     } finally {
       setChecking(false);
       refreshStatus();
@@ -219,7 +218,7 @@ export function SetupPage() {
         "No browser records yet. Install the extension below, browse a little, then check again.",
       );
     } catch {
-      setBrowserMessage("Could not reach the backend.");
+      setBrowserMessage("Could not connect. Check your internet connection and try again.");
     } finally {
       setBrowserChecking(false);
       refreshStatus();

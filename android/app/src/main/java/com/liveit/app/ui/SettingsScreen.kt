@@ -86,7 +86,7 @@ internal fun SettingsScreen(
                 letterSpacing = (-0.8).sp,
             )
             Text(
-                text = "One phone, one workspace.",
+                text = "Your private screen-time workspace.",
                 fontSize = 11.5.sp,
                 color = Muted,
             )
@@ -98,7 +98,7 @@ internal fun SettingsScreen(
                 value = backend,
                 onValueChange = { backend = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Base URL", fontSize = 11.sp) },
+                label = { Text("Server address", fontSize = 11.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 textStyle = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(
@@ -172,7 +172,7 @@ internal fun SettingsScreen(
             }
             Text(
                 text = health
-                    ?: "In Liveit → Settings → Device connection, create a token named “Android phone” and paste it here. Hosted: https://liveit.fastapicloud.dev · Emulator: 10.0.2.2:8180.",
+                    ?: "In Liveit → Settings → Device connection, create a token named “Android phone” and paste it here. Liveit is already selected; change the server address only if you self-host.",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
                 color = if (health?.startsWith("Connected") == true) Green else Faint,
@@ -288,7 +288,7 @@ internal fun SettingsScreen(
         SectionLabel("PRIVACY")
         Panel {
             Text(
-                text = "Liveit counts app time, opens, taps and short-video scrolls. It never reads screen content, messages or websites. Data is sent only to the backend URL you set.",
+                text = "Liveit counts app time, opens, taps and short-video scrolls. It never reads screen content, messages or websites. Data is sent only to the Liveit server you choose.",
                 fontSize = 10.5.sp,
                 lineHeight = 16.sp,
                 color = Muted,

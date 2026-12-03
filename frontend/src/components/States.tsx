@@ -40,11 +40,8 @@ export function ErrorState({
         <span className="error-icon">
           <WifiOff size={22} strokeWidth={1.7} />
         </span>
-        <h2>Can&apos;t reach the backend</h2>
-        <p>
-          {message}. Check that the backend is running and reachable, then
-          try again.
-        </p>
+        <h2>Can&apos;t connect right now</h2>
+        <p>{message}. Check your connection and try again.</p>
         <button type="button" className="btn btn-primary" onClick={onRetry}>
           <RotateCw size={14} /> Retry
         </button>

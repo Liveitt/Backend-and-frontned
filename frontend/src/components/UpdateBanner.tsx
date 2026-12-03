@@ -11,7 +11,7 @@ export function UpdateBanner() {
 
   useEffect(() => {
     let alive = true;
-    const check = async () => {
+    const check = async (reloadIfChanged = false) => {
       try {
         const response = await fetch("/api/health", {
           cache: "no-store",
@@ -25,17 +25,31 @@ export function UpdateBanner() {
           loadedBuild.current = build;
           return;
         }
-        if (build !== loadedBuild.current && alive) setAvailable(true);
+        if (build !== loadedBuild.current && alive) {
+          // Returning to an old tab is the safest moment to swap in the new
+          // bundle automatically. While the tab stays visible, offer a button.
+          if (reloadIfChanged) {
+            window.location.reload();
+            return;
+          }
+          setAvailable(true);
+        }
       } catch {
-        /* the backend may be restarting; try again on the next poll */
+        /* the server may be restarting; try again on the next poll */
       }
     };
 
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check(true);
+    };
+
     void check();
-    const timer = window.setInterval(check, 120_000);
+    const timer = window.setInterval(() => void check(), 45_000);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

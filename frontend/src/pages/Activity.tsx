@@ -450,7 +450,7 @@ export function ActivityPage() {
                 browserStatus?.last_day
                   ? ` (last used ${shortDate(browserStatus.last_day)})`
                   : ""
-              }. To fill app time, focus and reels, open the Android app, set the backend URL to ${window.location.origin}, and tap Sync now.`}
+              }. To fill app time, focus and reels, open the Android app, connect it with your device token, and tap Sync now.`}
               actionLabel="Connect the phone"
               to="/app/setup"
             />

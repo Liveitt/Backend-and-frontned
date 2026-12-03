@@ -296,11 +296,11 @@ object Api {
                     Prefs.prune(context)
                     SyncResult(true, "Synced ${apps.length()} apps")
                 } else {
-                    SyncResult(false, "Backend returned ${response.code}")
+                    SyncResult(false, "Liveit returned ${response.code}")
                 }
             }
         } catch (error: IOException) {
-            SyncResult(false, error.message ?: "Could not reach the backend")
+            SyncResult(false, error.message ?: "Could not connect. Check your internet connection.")
         }
     }
 
@@ -315,7 +315,7 @@ object Api {
         return try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    HealthResult(false, "Backend returned ${response.code}")
+                    HealthResult(false, "Liveit returned ${response.code}")
                 } else {
                     val body = JSONObject(response.body?.string() ?: "{}")
                     val version = body.optString("version").takeIf { it.isNotBlank() }
@@ -323,7 +323,7 @@ object Api {
                 }
             }
         } catch (error: Exception) {
-            HealthResult(false, error.message ?: "Could not reach the backend")
+            HealthResult(false, error.message ?: "Could not connect. Check your internet connection.")
         }
     }
 

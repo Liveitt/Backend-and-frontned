@@ -10,7 +10,7 @@ import java.time.LocalDate
  */
 object Prefs {
     private const val FILE = "liveit_prefs"
-    const val DEFAULT_BACKEND = "http://10.0.2.2:8180"
+    const val DEFAULT_BACKEND = "https://liveit.fastapicloud.dev"
 
     private fun store(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)

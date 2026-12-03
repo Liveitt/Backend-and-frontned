@@ -784,14 +784,14 @@ export function SettingsPage() {
           </div>
           <div className="device-connection">
             <div className="device-connection-row">
-              <span className="device-connection-label">Backend URL</span>
+              <span className="device-connection-label">Server address</span>
               <code className="device-connection-value">
                 {window.location.origin}
               </code>
               <button
                 type="button"
                 className="btn"
-                onClick={() => copyText(window.location.origin, "URL")}
+                onClick={() => copyText(window.location.origin, "Server address")}
               >
                 <Copy size={13} /> Copy
               </button>
