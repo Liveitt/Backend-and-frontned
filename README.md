@@ -414,11 +414,18 @@ The run-time screenshots are in [`docs/screenshots`](docs/screenshots).
 `backend/app/core` is a small, dependency-free infrastructure layer adapted for Liveit:
 
 - **Structured logging** with request ids, timing and one access line per request.
-- **Security headers** on every response (`X-Content-Type-Options`, `X-Frame-Options`,
-  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-*`; HSTS optional).
+- **Security headers** on every response (`Content-Security-Policy`, `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-*`,
+  `X-Permitted-Cross-Domain-Policies`; HSTS on by default in production).
+- **CSRF guard** rejects cross-site unsafe requests that carry a session cookie. Device clients
+  use a bearer token instead and are exempt.
+- **Hashed credentials.** Session tokens and device tokens are stored as SHA-256 hashes, never as
+  reusable plaintext. A new device token is shown once and can be rotated from Settings.
 - **Request ids** accepted from `X-Request-ID` or generated, echoed in responses and audit logs.
-- **In-memory rate limiting** (600 requests/minute by default) with `X-RateLimit-*` headers and a
-  `429` JSON response. Health, readiness, docs and assets are excluded.
+- **In-memory rate limiting** (600 requests/minute generally, 120/minute for auth, ingest and token
+  rotation) with `X-RateLimit-*` headers and a `429` JSON response. Health, readiness and assets are
+  excluded.
+- **API docs are disabled in production** to reduce exposed surface area.
 - **Readiness** at `GET /api/ready` and `/ready`: checks the configured PostgreSQL or SQLite
   database and reports the API version/uptime. `GET /api/health` remains the liveness endpoint for Docker.
 - **Structured errors** with both `detail` (existing clients) and `error.code/message/request_id`.
@@ -440,9 +447,10 @@ Configuration knobs are in `.env.example`:
 | `LOG_JSON` | `false` | JSON logs instead of plain lines |
 | `TRUSTED_HOSTS` | empty | Comma-separated host allowlist; empty disables the check |
 | `SECURITY_HEADERS` | `true` | Add hardening headers |
-| `HSTS_ENABLED` | `false` | Send HSTS; enable only behind HTTPS |
+| `HSTS_ENABLED` | `true` in prod | Send HSTS; enable only behind HTTPS |
 | `RATE_LIMIT_ENABLED` | `true` | Enable the in-process limiter |
 | `RATE_LIMIT_PER_MINUTE` | `600` | Requests per client IP per window |
+| `RATE_LIMIT_SENSITIVE_PER_MINUTE` | `120` | Auth, ingest and token-rotation limit |
 | `AUDIT_LOG_ENABLED` | `true` | Write audit events |
 | `AUDIT_LOG_PATH` | `/data/audit.jsonl` | Docker path on the data volume |
 
