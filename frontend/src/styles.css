@@ -13209,3 +13209,11 @@ samp {
 .device-token-once .btn {
   align-self: flex-start;
 }
+
+.account-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}

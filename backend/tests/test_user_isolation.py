@@ -237,6 +237,11 @@ class UserIsolationTest(unittest.TestCase):
         )
         self.assertEqual(new.status_code, 200)
 
+    def test_logout_all_revokes_every_session(self) -> None:
+        response = self.one.post("/api/auth/logout-all")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.one.get("/api/apps?days=1").status_code, 401)
+
     def test_device_reads_work_without_a_browser_session(self) -> None:
         device = TestClient(app)
         response = device.get(

@@ -54,6 +54,10 @@ def forget_session(token: str | None) -> None:
         _session_cache.pop(token, None)
 
 
+def forget_all_sessions() -> None:
+    _session_cache.clear()
+
+
 def set_user_scope(user_id: int) -> Token:
     return _current_user_id.set(user_id)
 

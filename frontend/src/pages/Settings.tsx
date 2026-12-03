@@ -95,6 +95,7 @@ export function SettingsPage() {
   };
 
   const [signingOut, setSigningOut] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [allowed, setAllowed] = useState<string[]>([]);
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
   const [domainDraft, setDomainDraft] = useState("");
@@ -237,6 +238,30 @@ export function SettingsPage() {
     }
   };
 
+  const handleSignOutAll = async () => {
+    if (focusActive) {
+      toast("Focus mode is active. Finish it before signing out.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Sign out every browser session for this account? You will need to sign in again on every device.",
+      )
+    ) {
+      return;
+    }
+    setSigningOutAll(true);
+    try {
+      await api("/auth/logout-all", { method: "POST" });
+      clearApiCache();
+      navigate("/", { replace: true });
+    } catch {
+      toast("Could not sign out everywhere");
+    } finally {
+      setSigningOutAll(false);
+    }
+  };
+
   const toggleAllowed = (packageName: string) => {
     const next = allowed.includes(packageName)
       ? allowed.filter((item) => item !== packageName)
@@ -375,19 +400,30 @@ export function SettingsPage() {
               <strong>{user?.name ?? "Your account"}</strong>
               <span>{user?.email ?? ""}</span>
             </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={handleSignOut}
-              disabled={signingOut || focusActive}
-              title={
-                focusActive
-                  ? "Focus mode is active. Finish it in Focus to sign out."
-                  : undefined
-              }
-            >
-              {signingOut ? "Signing out…" : "Sign out"}
-            </button>
+            <div className="account-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={handleSignOut}
+                disabled={signingOut || signingOutAll || focusActive}
+                title={
+                  focusActive
+                    ? "Focus mode is active. Finish it in Focus to sign out."
+                    : undefined
+                }
+              >
+                {signingOut ? "Signing out…" : "Sign out"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleSignOutAll}
+                disabled={signingOut || signingOutAll || focusActive}
+                title="Revoke every browser session for this account"
+              >
+                {signingOutAll ? "Signing out…" : "Sign out everywhere"}
+              </button>
+            </div>
           </div>
           {focusActive && (
             <p className="account-focus-note">

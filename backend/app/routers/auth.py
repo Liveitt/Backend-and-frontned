@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import AuthSession, Profile, User
-from ..scope import forget_session, hash_token, non_secret_placeholder
+from ..scope import (
+    forget_all_sessions,
+    forget_session,
+    hash_token,
+    non_secret_placeholder,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -294,6 +299,30 @@ def google_callback(
         client=request.client.host if request.client else None,
     )
     return response
+
+
+@router.post("/logout-all")
+def logout_all(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Revoke every browser session for the current account."""
+    token = request.cookies.get(COOKIE)
+    user = session_user(db, token)
+    if user is not None:
+        db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+        db.commit()
+    forget_all_sessions()
+    response.delete_cookie(COOKIE, path="/")
+    if user is not None:
+        audit(
+            "auth.logout_all",
+            actor=user.email,
+            user_id=user.id,
+            client=request.client.host if request.client else None,
+        )
+    return {"ok": True}
 
 
 @router.post("/logout")
