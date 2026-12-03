@@ -173,6 +173,34 @@ class UserIsolationTest(unittest.TestCase):
         self.assertEqual(self.two.get("/api/apps?days=1").json()["totals"]["minutes"], 30)
         self.assertGreater(self.one.get("/api/apps?days=1").json()["totals"]["minutes"], 0)
 
+    def test_browser_ingest_is_scoped_to_its_token_owner(self) -> None:
+        day = date.today().isoformat()
+        response = self.one.post(
+            "/api/ingest/browser",
+            json={
+                "day": day,
+                "browser": "Chrome",
+                "sites": [
+                    {
+                        "domain": "example.com",
+                        "label": "Example",
+                        "category": "Browsing",
+                        "minutes": 5,
+                        "opens": 1,
+                    }
+                ],
+                "sessions": [],
+            },
+            headers={"X-Liveit-Token": self.one_token},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.one.get("/api/browser?days=1").json()["has_data"])
+        self.assertFalse(self.two.get("/api/browser?days=1").json()["has_data"])
+        one_status = self.one.get("/api/setup/status").json()
+        two_status = self.two.get("/api/setup/status").json()
+        self.assertTrue(one_status["browser"]["connected"])
+        self.assertFalse(two_status["browser"]["connected"])
+
     def test_cross_site_writes_are_blocked(self) -> None:
         blocked = self.one.post(
             "/api/goals",

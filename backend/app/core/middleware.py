@@ -212,7 +212,7 @@ class SecurityHeadersMiddleware:
                 _send_header(
                     message,
                     "Content-Security-Policy",
-                    "default-src 'self'; "
+                    "default-src 'self' blob:; "
                     "script-src 'self'; "
                     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                     "font-src 'self' https://fonts.gstatic.com data:; "
