@@ -195,6 +195,21 @@ async def cache_api_reads(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def cache_html(request: Request, call_next):
+    """Never let a browser hold an old app shell.
+
+    The hashed JS/CSS assets are immutable, but index.html must be revalidated
+    so a refresh after a deploy picks up the new bundle instead of an old tab's
+    cached HTML.
+    """
+    response = await call_next(request)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 configure_middleware(app)
 
 # Added last so CORS is the outermost middleware.
@@ -280,8 +295,22 @@ def _find_frontend_dist() -> Path | None:
 
 FRONTEND_DIST = _find_frontend_dist()
 
+
+@app.api_route(
+    "/api/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    include_in_schema=False,
+)
+def api_not_found(path: str) -> JSONResponse:
+    """Keep unknown API paths as JSON so the SPA fallback cannot swallow them."""
+    return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+
 if FRONTEND_DIST is not None:
-    app.frontend("/", directory=FRONTEND_DIST)
+    # Deep links such as /app/activity and /privacy are handled by the React
+    # router. Without an explicit fallback the static frontend returns 404 on
+    # refresh, which also makes stale browser tabs harder to replace.
+    app.frontend("/", directory=FRONTEND_DIST, fallback="index.html")
 else:
 
     @app.get("/", include_in_schema=False)

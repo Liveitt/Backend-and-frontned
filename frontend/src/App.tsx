@@ -14,6 +14,7 @@ import { FocusStatusBar } from "./components/FocusStatusBar";
 import { CookieNotice } from "./components/CookieNotice";
 import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { LandingPage } from "./pages/Landing";
 import { DemoPage } from "./pages/Demo";
 import { HomePage } from "./pages/Home";
@@ -134,6 +135,7 @@ export default function App() {
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            <UpdateBanner />
             <CookieNotice />
           </BrowserRouter>
         </ToastProvider>
