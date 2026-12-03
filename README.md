@@ -68,12 +68,28 @@ the same single service: Vite output is mirrored into `backend/dist`, and
 FastAPI serves it from the `backend` app directory.
 
 ```bash
-make deploy
+./scripts/deploy.sh        # build the UI and deploy
+make deploy                # same thing
+make live                  # alias for make deploy
 ```
 
-That runs the UI build, copies `frontend/dist` into `backend/dist`, and deploys
-the repository root with `fastapi deploy .`. `.fastapicloudignore` keeps the
-Android app, extension, docs and local frontend sources out of the upload.
+The script checks the link, builds the UI, copies `frontend/dist` into
+`backend/dist`, checks the backend syntax and runs `fastapi deploy .`. It only
+runs `npm ci` when `frontend/node_modules` is missing; use
+`./scripts/deploy.sh --dry-run` to preview the steps. `.fastapicloudignore`
+keeps the Android app, extension, docs and local frontend sources out of the
+upload.
+
+**Automatic deploys.** Pushing to `main` now deploys automatically through
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). The workflow
+installs the UI dependencies, builds the UI, mirrors it into `backend/dist`,
+and runs `fastapi deploy .` with the `FASTAPI_CLOUD_TOKEN` and
+`FASTAPI_CLOUD_APP_ID` repository secrets. You can also start it manually from
+the **Actions** tab. To recreate the secrets or workflow on another machine:
+
+```bash
+backend/.venv/bin/fastapi cloud setup-ci --branch main
+```
 
 The public demo is at `/demo` and does not require sign-in.
 

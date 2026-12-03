@@ -1,0 +1,62 @@
+name: Deploy to FastAPI Cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Only one production deploy at a time. A newer push cancels an in-flight
+# deploy so the live app always ends on the latest commit.
+concurrency:
+  group: liveit-production
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build UI and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the UI
+        working-directory: frontend
+        run: npm run build
+
+      - name: Mirror the built UI into backend/dist
+        run: |
+          mkdir -p backend/dist
+          rsync -a --delete frontend/dist/ backend/dist/
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check backend syntax
+        run: python -m compileall -q backend/app
+
+      - name: Install the FastAPI Cloud CLI
+        run: pip install --disable-pip-version-check "fastapi[standard]"
+
+      - name: Deploy to FastAPI Cloud
+        env:
+          FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
+          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
+        run: fastapi deploy .

@@ -1,4 +1,4 @@
-.PHONY: up down logs clean build-ui run deploy check-storage
+.PHONY: up down logs clean build-ui run deploy live check-storage
 
 # Docker single-service image (backend serves the built UI on API_PORT).
 up:
@@ -25,10 +25,11 @@ run: build-ui
 	API_PORT=8180 backend/.venv/bin/uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8180
 
 # Build the UI, mirror it into backend/dist, then deploy the linked
-# FastAPI Cloud app from the repository root.
-deploy: build-ui
-	rsync -a --delete frontend/dist/ backend/dist/
-	backend/.venv/bin/fastapi deploy .
+# FastAPI Cloud app from the repository root. `make live` is an alias.
+deploy:
+	./scripts/deploy.sh
+
+live: deploy
 
 check-storage:
 	cd backend && .venv/bin/python -m unittest tests.test_storage_isolation -v
