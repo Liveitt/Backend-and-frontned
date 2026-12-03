@@ -447,7 +447,9 @@ scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false
   Settings link to them.
 - **Cookies only for sign-in.** `liveit_session` keeps the session; `liveit_oauth_state` protects
   the Google redirect. Both are HttpOnly and SameSite=Lax. There are no analytics, advertising or
-  cross-site tracking cookies. The cookie notice stores its dismissal in local storage.
+  cross-site tracking cookies. Interface preferences use local storage only:
+  `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.home.simple`, `liveit.recent-pages`
+  and `liveit.cookies.ack`.
 - **Google sign-in gates the web app.** Sessions are HttpOnly cookies; CORS is limited to the
   configured frontend origins. Set `SESSION_COOKIE_SECURE=true` before exposing a real deployment
   over HTTPS.
@@ -470,8 +472,10 @@ a public instance:
 
 1. Open `frontend/src/legal.ts` and replace the operator name, contact addresses, jurisdiction and
    minimum age with your real details.
-2. Check the cookie table against the cookies your deployment actually sets. The defaults are
-   `liveit_session` (30 days) and `liveit_oauth_state` (10 minutes).
+2. Check the cookie and local-storage tables against what your deployment actually sets. The
+   cookie defaults are `liveit_session` (30 days) and `liveit_oauth_state` (10 minutes). Local
+   preferences are `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.home.simple`,
+   `liveit.recent-pages` and `liveit.cookies.ack`.
 3. If you add analytics, embeds, payments or a cloud database, update the privacy and cookie pages
    and, where required, add consent controls.
 4. Have a qualified lawyer review the pages for your jurisdiction. Consumer rights and mandatory

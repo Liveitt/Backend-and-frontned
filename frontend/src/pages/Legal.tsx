@@ -15,10 +15,11 @@ export function PrivacyPage() {
     >
       <LegalSection title="1. Who this policy is for">
         <p>
-          Liveit is a self-hosted time-and-focus application. The person or
-          organisation that runs this Liveit instance (&quot;we&quot;,
-          &quot;us&quot;) is responsible for the workspace and the data stored
-          in it. You can reach us at <Mail address={LEGAL.privacyEmail} />.
+          Liveit is a time-and-focus application that can be self-hosted or run
+          by an operator. The person or organisation that runs this Liveit
+          instance (&quot;we&quot;, &quot;us&quot;) is responsible for the
+          workspace and the data stored in it. You can reach us at{" "}
+          <Mail address={LEGAL.privacyEmail} />.
         </p>
         <p>
           If you use a Liveit instance hosted by someone else, that operator is
@@ -67,8 +68,10 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Browser preferences.</strong> A few local-storage values:
-            whether the sidebar is collapsed and whether you dismissed the
-            cookie notice.
+            whether the sidebar is collapsed, whether the “More” navigation is
+            open, whether Home is in simple or detailed view, your recent
+            dashboard pages and whether you dismissed the cookie notice. See
+            section 4 for the full list.
           </li>
           <li>
             <strong>Technical data.</strong> Your hosting provider may process
@@ -81,7 +84,65 @@ export function PrivacyPage() {
         </ul>
       </LegalSection>
 
-      <LegalSection title="4. What Liveit does not collect">
+      <LegalSection title="4. Cookies and local storage">
+        <p>
+          Liveit uses two strictly necessary cookies. Both are HttpOnly,
+          SameSite=Lax and marked Secure when the deployment uses HTTPS. They
+          are not used to build an advertising profile.
+        </p>
+        <ul className="legal-list">
+          <li>
+            <strong>
+              <code>liveit_session</code>
+            </strong>{" "}
+            keeps you signed in. It contains an opaque server-side session
+            token, not your profile, and lasts 30 days by default.
+          </li>
+          <li>
+            <strong>
+              <code>liveit_oauth_state</code>
+            </strong>{" "}
+            protects the Google sign-in redirect against cross-site request
+            forgery and expires after 10 minutes.
+          </li>
+        </ul>
+        <p>
+          Liveit also stores a small set of interface preferences in your
+          browser&apos;s local storage. These are not cookies and are never sent
+          to the backend:
+        </p>
+        <ul className="legal-list">
+          <li>
+            <code>liveit.sidebar.collapsed</code> remembers whether the left
+            navigation is minimized.
+          </li>
+          <li>
+            <code>liveit.sidebar.explore</code> remembers whether the “More”
+            navigation group is expanded.
+          </li>
+          <li>
+            <code>liveit.home.simple</code> remembers whether Home opens in the
+            simple or detailed view.
+          </li>
+          <li>
+            <code>liveit.recent-pages</code> keeps the last few dashboard pages
+            you opened for the quick-search menu.
+          </li>
+          <li>
+            <code>liveit.cookies.ack</code> remembers that you dismissed the
+            cookie notice.
+          </li>
+        </ul>
+        <p>
+          Liveit does not use analytics, advertising, social-embed or cross-site
+          tracking cookies. You can clear either cookie in your browser; clearing{" "}
+          <code>liveit_session</code> signs you out. Clearing site data also
+          removes the local preferences. The full list is in the{" "}
+          <Link to="/cookies">Cookie Policy</Link>.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="5. What Liveit does not collect">
         <ul className="legal-list">
           <li>Camera or microphone content.</li>
           <li>Screen content, keystrokes, full browsing URLs or page content.</li>
@@ -99,7 +160,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="5. Why we use it">
+      <LegalSection title="6. Why we use it">
         <p>
           We use this data to provide the service you asked for: syncing your
           phone, drawing your reports, enforcing focus mode when you start a
@@ -115,13 +176,13 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="6. Storage and sharing">
+      <LegalSection title="7. Storage and sharing">
         <p>
           Data is stored in a PostgreSQL database (for example Neon) or a
-          SQLite database if configured, on the backend that you or your
-          operator run. It is not sent to a Liveit cloud. Google processes your
-          sign-in as an identity provider; Google
-          may process data outside your country under its own{" "}
+          SQLite database if configured, on the backend operated for this Liveit
+          instance. A hosted instance is run by its operator, who is responsible
+          for that hosting. Google processes your sign-in as an identity
+          provider; Google may process data outside your country under its own{" "}
           <a
             href="https://policies.google.com/privacy"
             target="_blank"
@@ -144,7 +205,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="7. Retention">
+      <LegalSection title="8. Retention">
         <p>
           Sign-in sessions last 30 days by default. Usage data stays until it is
           deleted. On a self-hosted instance you can delete the workspace rows
@@ -162,7 +223,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="8. Security">
+      <LegalSection title="9. Security">
         <p>
           Liveit uses HttpOnly, SameSite session cookies and can mark them Secure
           when served over HTTPS. Sessions are stored server-side. No system is
@@ -171,7 +232,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="9. Your rights">
+      <LegalSection title="10. Your rights">
         <p>
           Depending on where you live, you may have the right to access,
           correct, delete, restrict or object to processing, receive a portable
@@ -184,7 +245,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="10. Children">
+      <LegalSection title="11. Children">
         <p>
           Liveit is not directed to children under {LEGAL.minimumAge}. Do not use
           the service if you are below that age. If you believe a child has
@@ -192,7 +253,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="11. International transfers">
+      <LegalSection title="12. International transfers">
         <p>
           Your Liveit backend is wherever the operator runs it. Google sign-in
           and any hosting provider may process data in other countries. Where
@@ -200,7 +261,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="12. Changes">
+      <LegalSection title="13. Changes">
         <p>
           We may update this policy as the app changes. The date at the top of
           this page shows the latest version. Material changes should be
@@ -208,7 +269,7 @@ export function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="13. Contact">
+      <LegalSection title="14. Contact">
         <p>
           Operator: {LEGAL.operator}. Privacy contact:{" "}
           <Mail address={LEGAL.privacyEmail} />. General contact:{" "}
@@ -240,10 +301,11 @@ export function TermsPage() {
 
       <LegalSection title="2. The service">
         <p>
-          Liveit is a self-hosted dashboard for phone time, app usage, focus
-          sessions and related reports. Features may change, and the software is
-          provided without a guarantee of uninterrupted availability. Liveit is
-          not a medical, mental-health, employment or parental-control service.
+          Liveit is a dashboard for phone time, app usage, focus sessions and
+          related reports. It can be self-hosted or operated as a hosted
+          service. Features may change, and the software is provided without a
+          guarantee of uninterrupted availability. Liveit is not a medical,
+          mental-health, employment or parental-control service.
         </p>
       </LegalSection>
 
@@ -289,8 +351,11 @@ export function TermsPage() {
         <p>
           You keep ownership of the data you create. You give the operator
           permission to store and process it to run the service, as described
-          in the <Link to="/privacy">Privacy Policy</Link>. You are responsible
-          for having the right to record usage on the device you connect.
+          in the <Link to="/privacy">Privacy Policy</Link>. The cookies and
+          local preferences used to keep you signed in and remember your view
+          are described in the <Link to="/cookies">Cookie Policy</Link>. You are
+          responsible for having the right to record usage on the device you
+          connect.
         </p>
       </LegalSection>
 
@@ -383,7 +448,7 @@ export function CookiePolicyPage() {
     <LegalLayout
       eyebrow="Legal · Cookies"
       title="Cookie Policy"
-      intro="Liveit uses only the cookies needed to sign you in and keep the session secure. No analytics, advertising or cross-site tracking."
+      intro="Liveit uses two essential cookies for sign-in and a few local preferences for your view. No analytics, advertising or cross-site tracking."
     >
       <LegalSection title="1. What cookies are">
         <p>
@@ -438,11 +503,28 @@ export function CookiePolicyPage() {
       </LegalSection>
 
       <LegalSection title="3. Local storage">
-        <p>Liveit also stores two preferences in your browser:</p>
+        <p>
+          Liveit also stores a small set of interface preferences in your
+          browser. These are functional values, not cookies, and are not sent to
+          the backend:
+        </p>
         <ul className="legal-list">
           <li>
             <code>liveit.sidebar.collapsed</code> remembers whether the left
             navigation is minimized.
+          </li>
+          <li>
+            <code>liveit.sidebar.explore</code> remembers whether the “More”
+            navigation group is expanded.
+          </li>
+          <li>
+            <code>liveit.home.simple</code> remembers whether Home opens in the
+            simple or detailed view.
+          </li>
+          <li>
+            <code>liveit.recent-pages</code> stores the last few dashboard pages
+            you opened so the quick-search menu can show them first. Only page
+            names and internal paths are stored.
           </li>
           <li>
             <code>liveit.cookies.ack</code> remembers that you dismissed the
@@ -450,8 +532,9 @@ export function CookiePolicyPage() {
           </li>
         </ul>
         <p>
-          These are functional preferences, not cookies, and are not sent to
-          the backend. Clearing site data removes them.
+          None of these values are used for analytics or advertising. Clearing
+          site data for this domain removes them; the dashboard will simply
+          reset to its default layout.
         </p>
       </LegalSection>
 
@@ -669,9 +752,11 @@ export function DataDeletionPage() {
         </p>
         <p>
           After either path, revoke Liveit&apos;s access in your Google Account
-          permissions, clear cookies and site data for the app domain, and
-          remove any backups you keep. If the phone tracker is still installed,
-          uninstall it or clear its app data.
+          permissions, clear cookies and site data for the app domain (including
+          the local preferences listed in the{" "}
+          <Link to="/cookies">Cookie Policy</Link>), and remove any backups you
+          keep. If the phone tracker is still installed, uninstall it or clear
+          its app data.
         </p>
       </LegalSection>
 

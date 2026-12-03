@@ -29,9 +29,10 @@ export function CookieNotice() {
       <div className="cookie-notice-copy">
         <strong>Cookies, kept minimal.</strong>
         <p>
-          Liveit uses only essential cookies — one to keep you signed in and one
-          short-lived state cookie for Google sign-in. No analytics, advertising
-          or cross-site tracking.{" "}
+          Liveit uses two essential cookies — one to keep you signed in and one
+          short-lived state cookie for Google sign-in — plus a few local
+          preferences for your view. No analytics, advertising or cross-site
+          tracking.{" "}
           <Link to="/cookies">Cookie policy</Link>
           <span aria-hidden="true"> · </span>
           <Link to="/privacy">Privacy</Link>
