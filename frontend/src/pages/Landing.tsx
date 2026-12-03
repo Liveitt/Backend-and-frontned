@@ -9,14 +9,8 @@ import {
   Clock3,
   Database,
   Globe2,
-  LineChart,
-  ListChecks,
   LockKeyhole,
-  Search,
-  Settings2,
-  SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Timer,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -64,11 +58,11 @@ const FAQ = [
 ];
 
 const ERRORS: Record<string, string> = {
-  not_allowed: "That Google account isn’t allowed in this workspace.",
-  not_configured:
-    "Google sign-in isn’t configured on this installation. Add your Google client credentials to enable sign-in.",
-  error: "Google sign-in didn’t finish. Please try again.",
-  state: "The sign-in session expired. Please try again.",
+  not_allowed: "This Google account doesn’t have access. Try another account.",
+  not_configured: "Sign-in is temporarily unavailable. Please try again later.",
+  error: "We couldn’t complete sign-in. Please try again.",
+  state: "Your sign-in session expired. Please try again.",
+  redirect_mismatch: "Sign-in is temporarily unavailable. Please try again.",
 };
 
 type TourItem = {
@@ -87,29 +81,29 @@ const TOUR: TourItem[] = [
   {
     id: "overview",
     label: "Overview",
-    eyebrow: "The home screen",
-    title: "The month, at a glance.",
+    eyebrow: "Home",
+    title: "Your month, at a glance.",
     description:
-      "A four-month focus map, today's summary and where app time went. The arrow opens the full year; any day opens its report.",
+      "A calm home for your attention: a focus map, today's numbers and the apps behind them. Open any day to see the full story.",
     points: [
-      "Four-month heatmap with a full-year toggle",
+      "Four-month focus map with a full-year view",
       "Today's focus, screen time and top app",
-      "Click any day for phone, focus, apps and reels",
+      "One click to any day's report",
     ],
     image: "/tour-overview.png",
     alt: "Liveit Overview screen with the focus map, summary stats and app breakdown.",
   },
   {
     id: "your-day",
-    label: "Avg usage",
-    eyebrow: "The 24-hour average",
-    title: "What an average day contains.",
+    label: "Average day",
+    eyebrow: "Your typical day",
+    title: "What your average day looks like.",
     description:
-      "Phone time out of 24 hours, split into focus apps, other screen and off-screen time, with first open, last close, tomorrow's projection and a 24-hour wheel.",
+      "See how a typical day splits between focus, screen and off-screen time — plus your first open, last close and a forecast for tomorrow.",
     points: [
       "Average phone time and share of the day",
       "First open, last close, visits and apps per day",
-      "A stacked 24-hour chart and plain-language insights",
+      "A 24-hour view with plain-language insights",
     ],
     image: "/tour-your-day.png",
     alt: "Liveit Avg usage screen with the average day summary, forecast and 24-hour wheel.",
@@ -117,14 +111,14 @@ const TOUR: TourItem[] = [
   {
     id: "activity",
     label: "Activity",
-    eyebrow: "Today, then the range",
-    title: "Every app, then the pattern.",
+    eyebrow: "Every app",
+    title: "Every app, without the guesswork.",
     description:
-      "Today's app table first: time, opens, taps, reels, last closed and average visit. Below it, the overall analysis across the selected range.",
+      "Today's app table with time, opens, taps and reels, followed by the patterns that matter across the week or month.",
     points: [
-      "Today's usage with focus apps tagged",
-      "Most-used app for the week or month",
-      "Open → close timeline and category totals",
+      "Today's usage with focus apps highlighted",
+      "Your most-used app for the week or month",
+      "Visit timeline and category totals",
     ],
     image: "/tour-activity.png",
     alt: "Liveit Activity screen with the usage table and overall analysis.",
@@ -133,12 +127,12 @@ const TOUR: TourItem[] = [
     id: "app",
     label: "App analysis",
     eyebrow: "One app at a time",
-    title: "When it opens and closes.",
+    title: "Zoom into a single app.",
     description:
-      "A hero daily average, a preview, a selected-day app timeline and an interactive Time / Opens chart, all with a clear explanation of what each number means.",
+      "See when an app opens and closes, how your visits are changing and which hours it takes from you.",
     points: [
-      "A hero number with period trend and sparkline",
-      "Exact open → close times for each recorded visit",
+      "Daily average with a period trend",
+      "Exact open and close times for each visit",
       "Hourly, weekday and visit-length charts",
     ],
     image: "/tour-app.png",
@@ -147,14 +141,14 @@ const TOUR: TourItem[] = [
   {
     id: "browser",
     label: "Browser",
-    eyebrow: "The laptop",
-    title: "Tabs, by domain.",
+    eyebrow: "Laptop attention",
+    title: "Your laptop attention, by site.",
     description:
-      "A browser extension counts the active tab by hostname and syncs it to the same backend. Each site gets its own timeline, daily totals and category.",
+      "The Liveit extension records active-tab time and visits by hostname, so laptop focus is as clear as phone focus.",
     points: [
-      "Active tab only, by domain",
-      "No full URLs, paths or page content",
-      "Separate from phone app time",
+      "Chrome, Edge and Firefox",
+      "Hostnames only — no URLs or page content",
+      "Tracked separately from phone app time",
     ],
     image: "/tour-browser.png",
     alt: "Liveit Browser screen with the browser analysis and site timeline.",
@@ -162,14 +156,14 @@ const TOUR: TourItem[] = [
   {
     id: "focus",
     label: "Focus",
-    eyebrow: "The timer",
-    title: "A block that holds the line.",
+    eyebrow: "Deep work",
+    title: "Focus that follows through.",
     description:
-      "Pomodoro, 52/17, deep work and sprint. While a block runs, the phone sends apps outside your allowlist home, so the next 25 minutes are not a negotiation.",
+      "Choose a method, start a block, and let Liveit keep distracting apps and sites out of the way while you work.",
     points: [
-      "Four focus methods with a working timer",
-      "Completed blocks are logged to the day",
-      "The Android lock follows the timer",
+      "Pomodoro, 52/17, deep work and sprint",
+      "Completed blocks are logged automatically",
+      "Works with the Android app and browser extension",
     ],
     image: "/tour-focus.png",
     alt: "Liveit Focus screen with the timer ring and focus methods.",
@@ -177,14 +171,14 @@ const TOUR: TourItem[] = [
   {
     id: "phone",
     label: "On a phone",
-    eyebrow: "The small screen",
-    title: "The same workspace, smaller.",
+    eyebrow: "Anywhere",
+    title: "Your dashboard, anywhere.",
     description:
-      "The web dashboard reflows to a phone. The Android tracker is a separate app that records usage and runs focus mode; both point at the same backend.",
+      "The same workspace on any modern phone browser. The Android app handles tracking and focus enforcement in the background.",
     points: [
-      "The dashboard works on any current phone browser",
-      "The Android app records app time and reels",
-      "Both clients read the same hosted backend",
+      "Responsive dashboard on any current browser",
+      "Android app records app time and reels",
+      "Everything syncs to your private account",
     ],
     image: "/tour-android.png",
     alt: "The Liveit dashboard at phone width.",
@@ -370,14 +364,12 @@ export function LandingPage() {
     }
   };
 
-  const message =
-    authError === "redirect_mismatch"
-      ? `Google sign-in is not fully configured. Add ${
-          failedRedirect ?? "https://liveit.fastapicloud.dev/api/auth/google/callback"
-        } to the OAuth client's Authorized redirect URIs in Google Cloud Console, then try again.`
-      : authError
-        ? ERRORS[authError]
-        : null;
+  const message = authError
+    ? failedRedirect
+      ? "Sign-in is temporarily unavailable. Please try again in a moment."
+      : ERRORS[authError] ??
+        "We couldn't complete sign-in. Please try again."
+    : null;
   const activeTour = TOUR.find((item) => item.id === tour) ?? TOUR[0];
 
   return (
@@ -411,18 +403,17 @@ export function LandingPage() {
       </header>
 
       <section className="landing-hero">
-        <span className="eyebrow">Time, focus and attention</span>
+        <span className="eyebrow">Screen time, with intention</span>
         <h1>
           See the shape
           <br />
           <em>of your day.</em>
         </h1>
         <p className="landing-sub">
-          Liveit is a single-person workspace for the time your phone and browser
-          take, and the focus you give back. An Android tracker records the
-          phone; a browser extension can record laptop tabs. A hosted backend
-          turns them into a heatmap, a daily average with tomorrow's forecast,
-          a 24-hour wheel and per-site visit timelines.
+          Liveit turns your phone and browser activity into a clear picture of
+          your attention — then helps you protect the hours that matter. One
+          private workspace for your screen time, your focus sessions and the
+          progress you can actually see.
         </p>
 
         <div className="landing-cta" id="join">
@@ -457,15 +448,12 @@ export function LandingPage() {
                 </a>
               ) : (
                 <span className="google-btn is-loading">
-                  Google sign-in not configured
+                  Sign-in is temporarily unavailable
                 </span>
               )}
-              {!config.google && (
-                <span className="landing-setup-note">
-                  Add a Google client ID and secret to this installation to
-                  enable sign-in.
-                </span>
-              )}
+              <a href="#features" className="landing-cta-link">
+                Explore the product
+              </a>
             </>
           )}
         </div>
@@ -473,7 +461,7 @@ export function LandingPage() {
         <p className="landing-note">
           {user
             ? `Signed in as ${user.email}.`
-            : "Sign in or create your account with Google. Your workspace is created on first sign-in."}
+            : "Free to use. No ads. Your data stays yours."}
         </p>
         <p className="landing-legal-consent">
           By continuing, you agree to our <Link to="/terms">Terms</Link> and
@@ -526,17 +514,18 @@ export function LandingPage() {
         </div>
       </RevealGroup>
       <p className="landing-shot-caption">
-        Dashboard preview from a sample workspace. Your own figures appear after
-        the tracker syncs.
+        Dashboard preview with sample data. Your own workspace starts empty and
+        fills as you track.
       </p>
 
       <section className="landing-section" id="features">
         <div className="landing-section-head">
-          <span className="landing-kicker">What's inside</span>
-          <h2>Everything in one workspace.</h2>
+          <span className="landing-kicker">Built for clarity</span>
+          <h2>Everything you need to understand your attention.</h2>
           <p className="landing-lede">
-            One web dashboard, one Android tracker and one hosted backend. Here
-            is every part of the product, and what each one is for.
+            From a daily overview to the detail behind a single app, Liveit
+            turns raw activity into decisions you can act on — without adding
+            more noise to your day.
           </p>
         </div>
 
@@ -544,42 +533,28 @@ export function LandingPage() {
           <div className="feature-group">
             <div className="feature-group-head">
               <span>01</span>
-              <h3>Read the day</h3>
+              <h3>Understand</h3>
             </div>
             <div className="feature-list">
               <div className="feature-item">
                 <span className="feature-icon"><CalendarDays size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Focus map</strong><em>Home</em></div>
-                  <p>Four months by default, the full year on demand. Click any day for its report.</p>
-                </div>
-              </div>
-              <div className="feature-item">
-                <span className="feature-icon"><Sparkles size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Insights</strong><em>Web</em></div>
-                  <p>Week-over-week movement, app and category movers, late-night habits, streaks and a CSV export.</p>
-                </div>
-              </div>
-              <div className="feature-item">
-                <span className="feature-icon"><Clock3 size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Avg usage</strong><em>Report</em></div>
-                  <p>24-hour average, focus / other screen / off screen, first open, last close, tomorrow's projection and a 24-hour wheel.</p>
+                  <p>A four-month view of your focus, with the full year one click away.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><ActivityIcon size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Activity</strong><em>Web</em></div>
-                  <p>Today's app table with opens, taps, reels, last closed and average visit, plus the overall analysis.</p>
+                  <div className="feature-title"><strong>Activity &amp; insights</strong><em>Web</em></div>
+                  <p>Every app, open, tap and reel — then the week-over-week changes that matter.</p>
                 </div>
               </div>
               <div className="feature-item">
-                <span className="feature-icon"><LineChart size={14} /></span>
+                <span className="feature-icon"><Clock3 size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>App analysis</strong><em>Web</em></div>
-                  <p>One app's hero average, period trend, open → close timeline, hourly, weekday and visit-length charts.</p>
+                  <div className="feature-title"><strong>Average day</strong><em>Report</em></div>
+                  <p>Your typical day in one view, from first unlock to last close.</p>
                 </div>
               </div>
             </div>
@@ -588,42 +563,28 @@ export function LandingPage() {
           <div className="feature-group">
             <div className="feature-group-head">
               <span>02</span>
-              <h3>Do the work</h3>
+              <h3>Focus</h3>
             </div>
             <div className="feature-list">
-              <div className="feature-item">
-                <span className="feature-icon"><ListChecks size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Today's plan</strong><em>Home</em></div>
-                  <p>One intention and a short goal list. Unfinished goals carry over in a single tap.</p>
-                </div>
-              </div>
-              <div className="feature-item">
-                <span className="feature-icon"><Search size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Quick search</strong><em>⌘K</em></div>
-                  <p>Jump to any page, app or site, or start a focus block without leaving the keyboard.</p>
-                </div>
-              </div>
               <div className="feature-item">
                 <span className="feature-icon"><Timer size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Focus timer</strong><em>Web</em></div>
-                  <p>Pomodoro, 52/17, deep work and sprint. Completed blocks are logged to the day.</p>
+                  <p>Pomodoro, 52/17, deep work and sprints, with completed blocks logged automatically.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><LockKeyhole size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Phone focus lock</strong><em>Android</em></div>
-                  <p>While a block runs, apps outside the allowlist are sent home. Essentials stay reachable.</p>
+                  <div className="feature-title"><strong>App &amp; site blocking</strong><em>Android + Browser</em></div>
+                  <p>When a focus block runs, distracting apps and sites step aside until you're done.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Check size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Allowlist</strong><em>Settings</em></div>
-                  <p>Pick the apps that survive focus. Focus apps count as focus, not other screen.</p>
+                  <div className="feature-title"><strong>Your allowlist</strong><em>Settings</em></div>
+                  <p>Keep the tools you need — maps, notes, music — available during focus.</p>
                 </div>
               </div>
             </div>
@@ -632,42 +593,28 @@ export function LandingPage() {
           <div className="feature-group">
             <div className="feature-group-head">
               <span>03</span>
-              <h3>Capture and keep</h3>
+              <h3>Connect</h3>
             </div>
             <div className="feature-list">
               <div className="feature-item">
                 <span className="feature-icon"><Smartphone size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Android tracker</strong><em>Android</em></div>
-                  <p>App time, opens, taps, reels and open → close sessions from usage and accessibility events.</p>
+                  <p>Accurate app time, opens, taps, reels and focus enforcement, all on-device.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Globe2 size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Browser tracker</strong><em>Extension</em></div>
-                  <p>A browser extension counts active tabs by domain and syncs separately from the phone.</p>
-                </div>
-              </div>
-              <div className="feature-item">
-                <span className="feature-icon"><Settings2 size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Setup</strong><em>Web</em></div>
-                  <p>Permissions, device pairing and a connection check, all from one guided page.</p>
-                </div>
-              </div>
-              <div className="feature-item">
-                <span className="feature-icon"><SlidersHorizontal size={14} /></span>
-                <div className="feature-copy">
-                  <div className="feature-title"><strong>Settings</strong><em>Web</em></div>
-                  <p>Tracking switches for app time, opens, taps and reels; account and legal links.</p>
+                  <div className="feature-title"><strong>Browser extension</strong><em>Extension</em></div>
+                  <p>Active-tab time by site on Chrome, Edge and Firefox — never page contents.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Database size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Private sync</strong><em>Secure</em></div>
-                  <p>Your workspace is isolated per account and encrypted in transit, ready on any browser.</p>
+                  <div className="feature-title"><strong>Private by design</strong><em>Secure</em></div>
+                  <p>Every account is isolated, device tokens are hashed, and your data is never shared.</p>
                 </div>
               </div>
             </div>
@@ -675,18 +622,18 @@ export function LandingPage() {
         </div>
 
         <p className="landing-feature-note">
-          The app starts empty. Screenshots and examples use a sample workspace;
-          your own data appears after the phone syncs.
+          Liveit starts empty. Connect a tracker and your own numbers appear —
+          no sample rows, no ads, no data sharing.
         </p>
       </section>
 
       <section className="landing-section" id="interface">
         <div className="landing-section-head">
-          <span className="landing-kicker">The interface</span>
-          <h2>Every screen has one job.</h2>
+          <span className="landing-kicker">A closer look</span>
+          <h2>Designed to be read in seconds.</h2>
           <p className="landing-lede">
-            Take a short tour of the workspace: the overview, the average day,
-            activity, one app's full analysis, focus and the phone layout.
+            Open any screen and the answer is already there: where the time
+            went, what changed, and what to do next.
           </p>
         </div>
 
@@ -738,7 +685,7 @@ export function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <span className="tour-note">Screenshot from a sample workspace.</span>
+              <span className="tour-note">Preview shown with sample data.</span>
             </div>
           </div>
         </div>
@@ -746,11 +693,11 @@ export function LandingPage() {
 
       <section className="landing-section">
         <div className="landing-section-head">
-          <span className="landing-kicker">A closer look</span>
-          <h2>The details that make it readable.</h2>
+          <span className="landing-kicker">The details</span>
+          <h2>Designed to stay out of your way.</h2>
           <p className="landing-lede">
-            The interface is built from a few clear pieces: a focus map, a
-           24-hour average, a visit timeline and a timer that can hold the phone.
+            A few clear pieces do the work: a focus map, a 24-hour average, a
+            visit timeline and a timer that follows through.
           </p>
         </div>
 
@@ -763,11 +710,10 @@ export function LandingPage() {
               <span className="bento-label">
                 <CalendarDays size={13} /> Focus map
               </span>
-              <h3>Four months, one green signal.</h3>
+              <h3>Consistency you can see.</h3>
               <p>
-                Each square is a day. Green is reserved for focus, so the rest
-                of the interface can stay quiet. Open the year view, then click
-                any day for its report.
+                Each square is a day, and green is focus. Zoom out to four
+                months or the full year, then open any day to see where it went.
               </p>
             </div>
           </article>
@@ -780,10 +726,10 @@ export function LandingPage() {
               <span className="bento-label">
                 <Clock3 size={13} /> Average day
               </span>
-              <h3>What a day actually contains.</h3>
+              <h3>Your average day, in one view.</h3>
               <p>
-                Focus apps, other screen and off-screen time in one 24-hour
-                shape, averaged over the days your phone was used.
+                Focus, other screen and off-screen time in a single 24-hour
+                shape, averaged across the days you actually used your phone.
               </p>
             </div>
           </article>
@@ -797,10 +743,10 @@ export function LandingPage() {
               <span className="bento-label">
                 <BarChart3 size={13} /> Open → close
               </span>
-              <h3>Every visit has a start and an end.</h3>
+              <h3>Know when the day slips away.</h3>
               <p>
-                Pick a day, then read each recorded visit as a bar. Hover, focus
-                or tap for the exact open and close times.
+                Every visit has a start and an end. Read the timeline to find
+                late-night scrolls and the hours that disappear.
               </p>
             </div>
           </article>
@@ -813,10 +759,10 @@ export function LandingPage() {
               <span className="bento-label">
                 <Timer size={13} /> Focus mode
               </span>
-              <h3>The timer writes the lock.</h3>
+              <h3>Focus that holds the line.</h3>
               <p>
-                While a block runs, apps outside your allowlist are sent home.
-                The home screen, phone, keyboard and Settings stay reachable.
+                While a block runs, distracting apps and sites stay blocked
+                until the timer ends. Essentials stay reachable.
               </p>
             </div>
           </article>
@@ -844,10 +790,10 @@ export function LandingPage() {
               <span className="bento-label">
                 <Smartphone size={13} /> Android tracker
               </span>
-              <h3>The phone does the counting.</h3>
+              <h3>Your phone, quietly measured.</h3>
               <p>
-                A separate Android app records app time, opens, taps and reels,
-                and runs the focus lock. It syncs to the backend you configure.
+                The Android app records app time, opens, taps and reels
+                on-device, and enforces your focus sessions in the background.
               </p>
             </div>
           </article>
@@ -857,26 +803,26 @@ export function LandingPage() {
       <section className="landing-section" id="privacy">
         <div className="landing-section-head">
           <span className="landing-kicker">Privacy</span>
-          <h2>Your data stays on hardware you control.</h2>
+          <h2>Private by design, not as an afterthought.</h2>
           <p className="landing-lede">
-            The tracker counts foreground time, opens, taps and short-video
-            scrolls. It does not read screen contents, URLs or messages. Focus
-            mode is an accessibility aid, not a kiosk.
+            Your attention data is personal. Liveit keeps it that way: no ads,
+            no tracking pixels, and no way for another account to see your
+            workspace.
           </p>
         </div>
 
         <dl className="landing-permissions">
           <div>
-            <dt>Usage access</dt>
-            <dd>App time and opens. Controlled from Android Settings.</dd>
+            <dt>App time</dt>
+            <dd>Foreground app, opens, taps and reel estimates, read from Android usage and accessibility events.</dd>
           </div>
           <div>
-            <dt>Accessibility</dt>
-            <dd>Touch counts, reel estimates and the focus-mode app check.</dd>
+            <dt>Browser time</dt>
+            <dd>Active tab hostnames and minutes only. Never full URLs, page content, keystrokes or passwords.</dd>
           </div>
           <div>
-            <dt>No screen content</dt>
-            <dd>No URLs, keystrokes, camera, microphone or message contents.</dd>
+            <dt>Your account, isolated</dt>
+            <dd>Per-account data isolation, hashed device tokens and HTTPS in transit. Only you can read your history.</dd>
           </div>
         </dl>
         <p className="landing-privacy-links">
@@ -905,7 +851,7 @@ export function LandingPage() {
       </section>
 
       <footer className="landing-footer">
-        <span>Liveit</span>
+        <span>© {new Date().getFullYear()} Liveit</span>
         <nav className="landing-legal" aria-label="Legal">
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
@@ -914,7 +860,7 @@ export function LandingPage() {
           <Link to="/accessibility">Accessibility</Link>
           <Link to="/contact">Contact</Link>
         </nav>
-        <span>One workspace · local-first</span>
+        <span>Private by design · No ads</span>
       </footer>
     </main>
   );
