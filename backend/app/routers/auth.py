@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
 from ..database import get_db
-from ..models import AuthSession, Profile, User
+from ..models import AuthSession, Device, Profile, User
 from ..scope import (
     forget_all_sessions,
     forget_session,
@@ -307,11 +307,16 @@ def logout_all(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Revoke every browser session for the current account."""
+    """Revoke every browser session and device token for this account."""
     token = request.cookies.get(COOKIE)
     user = session_user(db, token)
     if user is not None:
         db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+        db.execute(
+            update(Device)
+            .where(Device.user_id == user.id, Device.revoked.is_(False))
+            .values(revoked=True, revoked_reason="logout_all")
+        )
         db.commit()
     forget_all_sessions()
     response.delete_cookie(COOKIE, path="/")

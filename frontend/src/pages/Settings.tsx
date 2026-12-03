@@ -287,7 +287,7 @@ export function SettingsPage() {
     }
     if (
       !window.confirm(
-        "Sign out every browser session for this account? You will need to sign in again on every device.",
+        "Sign out everywhere and revoke every device token? Every phone and browser stops syncing until you sign in again and create new tokens.",
       )
     ) {
       return;
@@ -461,7 +461,7 @@ export function SettingsPage() {
                 className="btn"
                 onClick={handleSignOutAll}
                 disabled={signingOut || signingOutAll || focusActive}
-                title="Revoke every browser session for this account"
+                title="Revoke every browser session and device token for this account"
               >
                 {signingOutAll ? "Signing out…" : "Sign out everywhere"}
               </button>

@@ -306,6 +306,7 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `GET` | `/api/auth/google/callback` | Google redirect; sets the session cookie |
 | `GET` | `/api/auth/me` | Current user or `null` |
 | `POST` | `/api/auth/logout` | Clear the session |
+| `POST` | `/api/auth/logout-all` | Revoke every session and every device token |
 | `GET` | `/api/activity?range=four\|year\|month\|week` | Stats, 4-month/year/month/week block heatmap, today summary, per-app usage |
 | `GET` | `/api/apps?days=1..365` | Today's usage rows, range aggregation and weekly/monthly most-used app |
 | `GET` | `/api/usage/analysis?days=1..365` | Overall analysis across every app (same shape as the per-app endpoint, including a 14-day open/close timeline) |
