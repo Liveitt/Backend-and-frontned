@@ -1,7 +1,9 @@
+import hashlib
 import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -253,6 +255,103 @@ def _ensure_user_isolation() -> None:
                 )
 
 
+def _hash_token(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _token_hint(value: str) -> str:
+    return value if len(value) <= 14 else f"{value[:7]}…{value[-4:]}"
+
+
+def _ensure_token_hashing() -> None:
+    """Hash session and device tokens so a database dump cannot be replayed."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if not tables:
+        return
+
+    with engine.begin() as connection:
+        if "profile" in tables:
+            columns = {column["name"] for column in inspector.get_columns("profile")}
+            if "ingest_token_hash" not in columns:
+                connection.execute(
+                    text("ALTER TABLE profile ADD COLUMN ingest_token_hash VARCHAR(64)")
+                )
+            if "ingest_token_hint" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE profile ADD COLUMN ingest_token_hint VARCHAR(40) "
+                        "DEFAULT ''"
+                    )
+                )
+            rows = connection.execute(
+                text(
+                    "SELECT id, ingest_token FROM profile "
+                    "WHERE ingest_token IS NOT NULL "
+                    "AND ingest_token_hash IS NULL"
+                )
+            ).all()
+            for profile_id, raw in rows:
+                connection.execute(
+                    text(
+                        "UPDATE profile SET ingest_token_hash = :hash, "
+                        "ingest_token_hint = :hint, ingest_token = :placeholder "
+                        "WHERE id = :profile_id"
+                    ),
+                    {
+                        "hash": _hash_token(raw),
+                        "hint": _token_hint(raw),
+                        "placeholder": f"hashed_{secrets.token_hex(16)}",
+                        "profile_id": profile_id,
+                    },
+                )
+
+        if "auth_sessions" in tables:
+            columns = {
+                column["name"] for column in inspector.get_columns("auth_sessions")
+            }
+            if "token_hash" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE auth_sessions ADD COLUMN token_hash VARCHAR(64)"
+                    )
+                )
+            rows = connection.execute(
+                text(
+                    "SELECT id, token FROM auth_sessions "
+                    "WHERE token IS NOT NULL AND token_hash IS NULL"
+                )
+            ).all()
+            for session_id, raw in rows:
+                connection.execute(
+                    text(
+                        "UPDATE auth_sessions SET token_hash = :hash, "
+                        "token = :placeholder WHERE id = :session_id"
+                    ),
+                    {
+                        "hash": _hash_token(raw),
+                        "placeholder": f"hashed_{secrets.token_hex(16)}",
+                        "session_id": session_id,
+                    },
+                )
+
+    with engine.begin() as connection:
+        if "profile" in tables:
+            connection.execute(
+                text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS "uq_profile_token_hash" '
+                    "ON profile (ingest_token_hash)"
+                )
+            )
+        if "auth_sessions" in tables:
+            connection.execute(
+                text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS "uq_auth_token_hash" '
+                    "ON auth_sessions (token_hash)"
+                )
+            )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info(
@@ -264,6 +363,7 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     _ensure_profile_columns()
     _ensure_user_isolation()
+    _ensure_token_hashing()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield
@@ -272,9 +372,12 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Liveit API",
-    description="Single-workspace time, focus and screen-time backend with Google sign-in.",
+    description="Private time, focus and screen-time backend with Google sign-in.",
     version=settings.APP_VERSION,
     lifespan=lifespan,
+    docs_url=None if settings.is_prod else "/docs",
+    redoc_url=None if settings.is_prod else "/redoc",
+    openapi_url=None if settings.is_prod else "/openapi.json",
 )
 
 register_exception_handlers(app)
@@ -362,6 +465,50 @@ async def cache_api_reads(request: Request, call_next):
         )
         return Response(content=body, media_type=media_type, status_code=200)
     return response
+
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def csrf_guard(request: Request, call_next):
+    """Block cross-site browser writes that carry a session cookie.
+
+    Device clients use a bearer token instead of the cookie and are exempt.
+    SameSite=Lax remains a second layer of protection.
+    """
+    if request.method in _UNSAFE_METHODS and request.url.path.startswith("/api/"):
+        has_device_token = bool(
+            request.headers.get("x-liveit-token")
+            or request.headers.get("authorization", "")
+            .lower()
+            .startswith("bearer ")
+        )
+        if request.cookies.get(COOKIE) and not has_device_token:
+            origin = request.headers.get("origin", "")
+            referer = request.headers.get("referer", "")
+            site = request.headers.get("sec-fetch-site", "")
+            allowed = set(settings.CORS_ORIGINS)
+            if site == "cross-site":
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-site request blocked"},
+                )
+            if origin:
+                if origin not in allowed:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Origin not allowed"},
+                    )
+            elif referer:
+                parsed = urlparse(referer)
+                referer_origin = f"{parsed.scheme}://{parsed.netloc}"
+                if referer_origin not in allowed:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Referrer not allowed"},
+                    )
+    return await call_next(request)
 
 
 @app.middleware("http")

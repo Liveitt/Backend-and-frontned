@@ -74,6 +74,7 @@ class Settings:
 
     RATE_LIMIT_ENABLED: bool
     RATE_LIMIT_PER_MINUTE: int
+    RATE_LIMIT_SENSITIVE_PER_MINUTE: int
     RATE_LIMIT_WINDOW_SECONDS: int
 
     AUDIT_LOG_ENABLED: bool
@@ -108,10 +109,15 @@ def _load() -> Settings:
         CORS_ALLOW_METHODS=("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
         CORS_ALLOW_CREDENTIALS=True,
         SECURITY_HEADERS=_env_bool("SECURITY_HEADERS", True),
-        HSTS_ENABLED=_env_bool("HSTS_ENABLED", False),
+        HSTS_ENABLED=_env_bool(
+            "HSTS_ENABLED", env in {"prod", "staging"}
+        ),
         GZIP_MIN_BYTES=_env_int("GZIP_MIN_BYTES", 1000, 0),
         RATE_LIMIT_ENABLED=_env_bool("RATE_LIMIT_ENABLED", True),
         RATE_LIMIT_PER_MINUTE=_env_int("RATE_LIMIT_PER_MINUTE", 600, 1),
+        RATE_LIMIT_SENSITIVE_PER_MINUTE=_env_int(
+            "RATE_LIMIT_SENSITIVE_PER_MINUTE", 120, 1
+        ),
         RATE_LIMIT_WINDOW_SECONDS=_env_int("RATE_LIMIT_WINDOW_SECONDS", 60, 1),
         AUDIT_LOG_ENABLED=_env_bool("AUDIT_LOG_ENABLED", True),
         AUDIT_LOG_PATH=os.getenv("AUDIT_LOG_PATH", "").strip()

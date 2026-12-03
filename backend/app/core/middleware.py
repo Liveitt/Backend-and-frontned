@@ -36,6 +36,11 @@ _RATE_EXCLUDED = frozenset(
     }
 )
 _RATE_QUIET = frozenset({"/api/health", "/api/ready", "/ready"})
+_SENSITIVE_PREFIXES = (
+    "/api/ingest",
+    "/api/auth",
+    "/api/profile/token",
+)
 
 
 def _raw_header(scope: Scope, name: str) -> str:
@@ -201,7 +206,26 @@ class SecurityHeadersMiddleware:
                 _send_header(
                     message,
                     "Permissions-Policy",
-                    "camera=(), microphone=(), geolocation=()",
+                    "camera=(), microphone=(), geolocation=(), "
+                    "payment=(), usb=(), interest-cohort=()",
+                )
+                _send_header(
+                    message,
+                    "Content-Security-Policy",
+                    "default-src 'self'; "
+                    "script-src 'self'; "
+                    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                    "font-src 'self' https://fonts.gstatic.com data:; "
+                    "img-src 'self' data: blob:; "
+                    "connect-src 'self'; "
+                    "object-src 'none'; "
+                    "base-uri 'self'; "
+                    "form-action 'self'; "
+                    "frame-ancestors 'none'; "
+                    "frame-src 'none'",
+                )
+                _send_header(
+                    message, "X-Permitted-Cross-Domain-Policies", "none"
                 )
                 _send_header(
                     message, "Cross-Origin-Opener-Policy", "same-origin"
@@ -253,6 +277,10 @@ class RateLimitMiddleware:
             settings.RATE_LIMIT_PER_MINUTE,
             settings.RATE_LIMIT_WINDOW_SECONDS,
         )
+        self.sensitive_limiter = _SlidingWindow(
+            settings.RATE_LIMIT_SENSITIVE_PER_MINUTE,
+            settings.RATE_LIMIT_WINDOW_SECONDS,
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not settings.RATE_LIMIT_ENABLED:
@@ -264,8 +292,15 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        key = _client_ip(scope)
-        allowed, remaining, reset = self.limiter.hit(key)
+        sensitive = path.startswith(_SENSITIVE_PREFIXES)
+        limiter = self.sensitive_limiter if sensitive else self.limiter
+        limit = (
+            settings.RATE_LIMIT_SENSITIVE_PER_MINUTE
+            if sensitive
+            else settings.RATE_LIMIT_PER_MINUTE
+        )
+        key = f"{'sensitive' if sensitive else 'global'}:{_client_ip(scope)}"
+        allowed, remaining, reset = limiter.hit(key)
         if not allowed:
             request_id = _raw_header(scope, "x-request-id") or uuid.uuid4().hex
             logger.warning(
@@ -285,7 +320,7 @@ class RateLimitMiddleware:
                 request_id=request_id,
                 extra_headers={
                     "Retry-After": str(reset),
-                    "X-RateLimit-Limit": str(settings.RATE_LIMIT_PER_MINUTE),
+                    "X-RateLimit-Limit": str(limit),
                     "X-RateLimit-Remaining": "0",
                     "X-RateLimit-Reset": str(reset),
                 },
@@ -302,9 +337,7 @@ class RateLimitMiddleware:
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                _send_header(
-                    message, "X-RateLimit-Limit", str(settings.RATE_LIMIT_PER_MINUTE)
-                )
+                _send_header(message, "X-RateLimit-Limit", str(limit))
                 _send_header(message, "X-RateLimit-Remaining", str(remaining))
                 _send_header(message, "X-RateLimit-Reset", str(reset))
             await send(message)

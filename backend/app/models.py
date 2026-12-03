@@ -1,4 +1,3 @@
-import secrets
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, UniqueConstraint
@@ -95,12 +94,22 @@ class Profile(UserOwned, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
-    ingest_token: Mapped[str] = mapped_column(
+    # Legacy plaintext column, cleared by the migration. New tokens are only
+    # stored as a SHA-256 hash plus a short hint.
+    ingest_token: Mapped[str | None] = mapped_column(
         String(80),
         unique=True,
         index=True,
-        default=lambda: secrets.token_urlsafe(32),
+        nullable=True,
+        default=None,
     )
+    ingest_token_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        unique=True,
+        index=True,
+        nullable=True,
+    )
+    ingest_token_hint: Mapped[str] = mapped_column(String(40), default="")
     name: Mapped[str] = mapped_column(String(80), default="You")
     handle: Mapped[str] = mapped_column(String(80), default="you")
     daily_focus_goal: Mapped[int] = mapped_column(Integer, default=150)
@@ -188,7 +197,13 @@ class AuthSession(Base):
     __tablename__ = "auth_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    token: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    # Legacy plaintext column, cleared by the migration.
+    token: Mapped[str | None] = mapped_column(
+        String(120), unique=True, index=True, nullable=True
+    )
+    token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True
+    )
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

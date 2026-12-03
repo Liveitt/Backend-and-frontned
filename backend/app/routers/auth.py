@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import AuthSession, Profile, User
-from ..scope import forget_session
+from ..scope import forget_session, hash_token, non_secret_placeholder
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -69,7 +69,8 @@ def _create_session(db: Session, user: User) -> str:
     token = secrets.token_urlsafe(32)
     db.add(
         AuthSession(
-            token=token,
+            token=non_secret_placeholder(),
+            token_hash=hash_token(token),
             user_id=user.id,
             expires_at=datetime.utcnow() + timedelta(days=_session_days()),
         )
@@ -93,7 +94,9 @@ def _set_session_cookie(response: Response, token: str) -> None:
 def session_user(db: Session, token: str | None) -> User | None:
     if not token:
         return None
-    row = db.scalar(select(AuthSession).where(AuthSession.token == token))
+    row = db.scalar(
+        select(AuthSession).where(AuthSession.token_hash == hash_token(token))
+    )
     if row is None:
         return None
     if row.expires_at < datetime.utcnow():
@@ -252,10 +255,12 @@ def google_callback(
     except Exception:
         return _fail("error", request)
 
-    sub = str(info.get("sub") or "")
-    email = str(info.get("email") or "").lower()
+    sub = str(info.get("sub") or "")[:120]
+    email = str(info.get("email") or "").lower()[:200]
     if not sub or not email:
         return _fail("error", request)
+    if not bool(info.get("email_verified")):
+        return _fail("unverified", request)
 
     allowed = _allowed_emails()
     if allowed and email not in allowed:
@@ -270,8 +275,9 @@ def google_callback(
 
     user.google_sub = sub
     user.email = email
-    user.name = str(info.get("name") or email.split("@")[0])
-    user.picture = info.get("picture")
+    user.name = str(info.get("name") or email.split("@")[0])[:120]
+    picture = info.get("picture")
+    user.picture = str(picture)[:500] if picture else None
     user.last_login = datetime.utcnow()
     db.commit()
     db.refresh(user)
@@ -314,7 +320,11 @@ def logout(
     token = request.cookies.get(COOKIE)
     if token:
         user = session_user(db, token)
-        db.execute(delete(AuthSession).where(AuthSession.token == token))
+        db.execute(
+            delete(AuthSession).where(
+                AuthSession.token_hash == hash_token(token)
+            )
+        )
         db.commit()
         forget_session(token)
         audit(

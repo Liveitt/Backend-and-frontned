@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -38,8 +38,10 @@ class BrowserSessionPayload(BaseModel):
 class BrowserIngestPayload(BaseModel):
     day: date | None = None
     browser: str = Field(default="Chrome", max_length=40)
-    sites: list[BrowserSitePayload] = []
-    sessions: list[BrowserSessionPayload] | None = None
+    sites: list[BrowserSitePayload] = Field(default_factory=list, max_length=600)
+    sessions: list[BrowserSessionPayload] | None = Field(
+        default=None, max_length=1200
+    )
 
 
 def _clean_domain(value: str) -> str:
@@ -70,6 +72,11 @@ def ingest_browser(
     user = require_device_user(request, db)
     user_id = user.id
     day = payload.day or date.today()
+    if abs((day - date.today()).days) > 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Day is outside the allowed sync window",
+        )
     browser = payload.browser.strip()[:40] or "Chrome"
 
     sites: list[tuple[str, str, str, int, int]] = []

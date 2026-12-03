@@ -65,9 +65,9 @@ class UsagePayload(BaseModel):
     day: date | None = None
     screen_minutes: int | None = Field(default=None, ge=0, le=1440)
     focus_minutes: int | None = Field(default=None, ge=0, le=1440)
-    apps: list[AppPayload] = []
-    hourly: list[HourlyPayload] | None = None
-    sessions: list[SessionPayload] | None = None
+    apps: list[AppPayload] = Field(default_factory=list, max_length=300)
+    hourly: list[HourlyPayload] | None = Field(default=None, max_length=24)
+    sessions: list[SessionPayload] | None = Field(default=None, max_length=1200)
 
 
 @router.post("/ingest/usage")
@@ -79,6 +79,11 @@ def ingest_usage(
     user = require_device_user(request, db)
     user_id = user.id
     day = payload.day or date.today()
+    if abs((day - date.today()).days) > 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Day is outside the allowed sync window",
+        )
     safe_apps = [app for app in payload.apps if not _is_private(app.package)]
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)

@@ -18,6 +18,7 @@ from sqlalchemy import select  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
+from app.scope import hash_token  # noqa: E402
 from app.models import (  # noqa: E402
     AppSession,
     AppUsage,
@@ -43,7 +44,8 @@ class StorageIsolationTest(unittest.TestCase):
             db.flush()
             db.add(
                 AuthSession(
-                    token="storage-token",
+                    token=None,
+                    token_hash=hash_token("storage-token"),
                     user_id=user.id,
                     expires_at=datetime.utcnow() + timedelta(days=1),
                 )
@@ -51,7 +53,9 @@ class StorageIsolationTest(unittest.TestCase):
             db.add(
                 Profile(
                     user_id=user.id,
-                    ingest_token="storage-device-token",
+                    ingest_token=None,
+                    ingest_token_hash=hash_token("storage-device-token"),
+                    ingest_token_hint="storage…oken",
                     name="Storage test",
                 )
             )

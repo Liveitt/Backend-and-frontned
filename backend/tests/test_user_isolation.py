@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AuthSession, Profile, User  # noqa: E402
+from app.scope import hash_token  # noqa: E402
 
 
 class UserIsolationTest(unittest.TestCase):
@@ -48,23 +49,29 @@ class UserIsolationTest(unittest.TestCase):
             db.add_all(
                 [
                     AuthSession(
-                        token=one_session,
+                        token=None,
+                        token_hash=hash_token(one_session),
                         user_id=one.id,
                         expires_at=datetime.utcnow() + timedelta(days=1),
                     ),
                     AuthSession(
-                        token=two_session,
+                        token=None,
+                        token_hash=hash_token(two_session),
                         user_id=two.id,
                         expires_at=datetime.utcnow() + timedelta(days=1),
                     ),
                     Profile(
                         user_id=one.id,
-                        ingest_token=self.one_token,
+                        ingest_token=None,
+                        ingest_token_hash=hash_token(self.one_token),
+                        ingest_token_hint="one…oken",
                         name="One",
                     ),
                     Profile(
                         user_id=two.id,
-                        ingest_token=self.two_token,
+                        ingest_token=None,
+                        ingest_token_hash=hash_token(self.two_token),
+                        ingest_token_hint="two…oken",
                         name="Two",
                     ),
                 ]
@@ -135,7 +142,12 @@ class UserIsolationTest(unittest.TestCase):
 
         one_profile = self.one.get("/api/profile").json()
         two_profile = self.two.get("/api/profile").json()
-        self.assertNotEqual(one_profile["ingest_token"], two_profile["ingest_token"])
+        self.assertTrue(one_profile["has_ingest_token"])
+        self.assertTrue(two_profile["has_ingest_token"])
+        self.assertNotEqual(
+            one_profile["ingest_token_hint"],
+            two_profile["ingest_token_hint"],
+        )
 
         day = date.today().isoformat()
         self.assertTrue(self.one.get(f"/api/day/{day}").json()["has_data"])

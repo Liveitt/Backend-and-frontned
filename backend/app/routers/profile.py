@@ -1,6 +1,5 @@
 import json
 import re
-import secrets
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -10,7 +9,12 @@ from ..core.audit import audit
 from ..database import get_db
 from ..focus_split import recompute_daily_stats
 from ..models import Profile
-from ..scope import ensure_profile, resolve_request_user, set_user_scope
+from ..scope import (
+    ensure_profile,
+    issue_device_token,
+    resolve_request_user,
+    set_user_scope,
+)
 
 router = APIRouter(prefix="/api", tags=["profile"])
 
@@ -88,7 +92,8 @@ def _payload(profile: Profile) -> dict:
         "sync_interval_minutes": profile.sync_interval_minutes,
         "focus_allowed_packages": _allowed(profile),
         "focus_allowed_domains": _allowed_domains(profile),
-        "ingest_token": profile.ingest_token,
+        "ingest_token_hint": profile.ingest_token_hint or "",
+        "has_ingest_token": bool(profile.ingest_token_hash),
     }
 
 
@@ -163,7 +168,7 @@ def update_profile(
 def rotate_ingest_token(request: Request, db: Session = Depends(get_db)) -> dict:
     """Rotate the token used by the Android app and browser extension."""
     profile = ensure_profile(db)
-    profile.ingest_token = secrets.token_urlsafe(32)
+    raw = issue_device_token(profile)
     db.commit()
     db.refresh(profile)
     audit(
@@ -172,4 +177,7 @@ def rotate_ingest_token(request: Request, db: Session = Depends(get_db)) -> dict
         user_id=profile.user_id,
         client=request.client.host if request.client else None,
     )
-    return {"ingest_token": profile.ingest_token}
+    return {
+        "ingest_token": raw,
+        "ingest_token_hint": profile.ingest_token_hint,
+    }

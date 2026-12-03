@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AuthSession, Goal, User  # noqa: E402
+from app.scope import hash_token  # noqa: E402
 
 
 class TodayPlanTest(unittest.TestCase):
@@ -33,7 +34,8 @@ class TodayPlanTest(unittest.TestCase):
             db.flush()
             db.add(
                 AuthSession(
-                    token="plan-token",
+                    token=None,
+                    token_hash=hash_token("plan-token"),
                     user_id=user.id,
                     expires_at=datetime.utcnow() + timedelta(days=1),
                 )

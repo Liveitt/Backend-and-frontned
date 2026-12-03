@@ -8,6 +8,7 @@ that user automatically. Writes and deletes still set ``user_id`` explicitly.
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import time
 from contextvars import ContextVar, Token
@@ -72,6 +73,33 @@ def current_user_id() -> int:
     return user_id
 
 
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def token_hint(token: str) -> str:
+    if len(token) <= 14:
+        return token
+    return f"{token[:7]}…{token[-4:]}"
+
+
+def new_device_token() -> str:
+    return f"lv1_{secrets.token_urlsafe(32)}"
+
+
+def non_secret_placeholder() -> str:
+    """Satisfy old NOT NULL token columns without storing a usable secret."""
+    return f"hashed_{secrets.token_hex(16)}"
+
+
+def issue_device_token(profile: Profile) -> str:
+    raw = new_device_token()
+    profile.ingest_token_hash = hash_token(raw)
+    profile.ingest_token_hint = token_hint(raw)
+    profile.ingest_token = non_secret_placeholder()
+    return raw
+
+
 def request_device_token(request: Request) -> str:
     authorization = request.headers.get("authorization", "").strip()
     if authorization.lower().startswith("bearer "):
@@ -82,7 +110,9 @@ def request_device_token(request: Request) -> str:
 def user_from_device_token(db: Session, token: str | None) -> User | None:
     if not token:
         return None
-    profile = db.scalar(select(Profile).where(Profile.ingest_token == token))
+    profile = db.scalar(
+        select(Profile).where(Profile.ingest_token_hash == hash_token(token))
+    )
     if profile is None:
         return None
     return db.get(User, profile.user_id)
@@ -92,7 +122,9 @@ def session_user_from_request(request: Request, db: Session) -> User | None:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None
-    row = db.scalar(select(AuthSession).where(AuthSession.token == token))
+    row = db.scalar(
+        select(AuthSession).where(AuthSession.token_hash == hash_token(token))
+    )
     if row is None or row.expires_at < datetime.utcnow():
         return None
     return db.get(User, row.user_id)
@@ -122,7 +154,7 @@ def ensure_profile(db: Session) -> Profile:
     if profile is None:
         profile = Profile(
             user_id=user_id,
-            ingest_token=secrets.token_urlsafe(32),
+            ingest_token=non_secret_placeholder(),
             name="You",
             handle=f"user-{user_id}",
         )

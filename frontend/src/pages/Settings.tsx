@@ -58,8 +58,8 @@ export function SettingsPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const [showToken, setShowToken] = useState(false);
-  const [rotatingToken, setRotatingToken] = useState(false);
+  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [generatingToken, setGeneratingToken] = useState(false);
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -70,23 +70,27 @@ export function SettingsPage() {
     }
   };
 
-  const rotateToken = async () => {
+  const generateToken = async () => {
     if (
+      data?.has_ingest_token &&
       !window.confirm(
-        "Rotate the device token? The Android app and browser extension will stop syncing until you paste the new token.",
+        "Generate a new device token? The Android app and browser extension will stop syncing until you paste the new token.",
       )
     ) {
       return;
     }
-    setRotatingToken(true);
+    setGeneratingToken(true);
     try {
-      await api("/profile/token", { method: "POST" });
-      toast("Device token rotated");
+      const result = await api<{ ingest_token: string }>("/profile/token", {
+        method: "POST",
+      });
+      setGeneratedToken(result.ingest_token);
+      toast("New device token generated — copy it now");
       reload();
     } catch {
-      toast("Could not rotate the device token");
+      toast("Could not generate a device token");
     } finally {
-      setRotatingToken(false);
+      setGeneratingToken(false);
     }
   };
 
@@ -717,41 +721,40 @@ export function SettingsPage() {
             <div className="device-connection-row">
               <span className="device-connection-label">Device token</span>
               <code className="device-connection-value device-connection-token">
-                {showToken
-                  ? data.ingest_token || "—"
-                  : `${(data.ingest_token || "").slice(0, 6)}••••••••${(
-                      data.ingest_token || ""
-                    ).slice(-4)}`}
+                {data.ingest_token_hint || "No token generated yet"}
               </code>
               <button
                 type="button"
-                className="btn"
-                onClick={() => setShowToken((value) => !value)}
+                className="btn btn-primary"
+                onClick={generateToken}
+                disabled={generatingToken}
               >
-                {showToken ? "Hide" : "Show"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() =>
-                  copyText(data.ingest_token || "", "Token")
-                }
-              >
-                <Copy size={13} /> Copy
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={rotateToken}
-                disabled={rotatingToken}
-              >
-                <RefreshCw size={13} /> Rotate
+                <RefreshCw size={13} />{" "}
+                {data.has_ingest_token ? "Generate new token" : "Generate token"}
               </button>
             </div>
+            {generatedToken && (
+              <div className="device-token-once">
+                <div>
+                  <strong>Copy this token now.</strong>
+                  <span>
+                    It is shown once and only its hash is stored on the server.
+                  </span>
+                </div>
+                <code>{generatedToken}</code>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => copyText(generatedToken, "Token")}
+                >
+                  <Copy size={13} /> Copy token
+                </button>
+              </div>
+            )}
           </div>
           <div className="card-foot-note">
-            The token is per account. Rotating it stops old devices until you
-            paste the new token into them.
+            The token is per account. Generating a new one invalidates the old
+            token immediately, so update your devices right away.
           </div>
         </motion.section>
 
