@@ -332,7 +332,7 @@ function RevealGroup({
 
 export function LandingPage() {
   const { user, loading, logout } = useAuth();
-  const lock = useApi<FocusLockResponse>("/focus/lock");
+  const lock = useApi<FocusLockResponse>(user ? "/focus/lock" : null);
   const focusActive = Boolean(lock.data?.active);
   const [config, setConfig] = useState<{ google: boolean } | null>(null);
   const [tour, setTour] = useState("overview");
@@ -539,21 +539,21 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><CalendarDays size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Focus map</strong><em>Home</em></div>
+                  <div className="feature-title"><strong>Focus map</strong><em>Daily view</em></div>
                   <p>A four-month view of your focus, with the full year one click away.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><ActivityIcon size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Activity &amp; insights</strong><em>Web</em></div>
+                  <div className="feature-title"><strong>Activity &amp; insights</strong><em>Patterns</em></div>
                   <p>Every app, open, tap and reel — then the week-over-week changes that matter.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Clock3 size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Average day</strong><em>Report</em></div>
+                  <div className="feature-title"><strong>Average day</strong><em>Trends</em></div>
                   <p>Your typical day in one view, from first unlock to last close.</p>
                 </div>
               </div>
@@ -569,21 +569,21 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><Timer size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Focus timer</strong><em>Web</em></div>
+                  <div className="feature-title"><strong>Focus timer</strong><em>Sessions</em></div>
                   <p>Pomodoro, 52/17, deep work and sprints, with completed blocks logged automatically.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><LockKeyhole size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>App &amp; site blocking</strong><em>Android + Browser</em></div>
+                  <div className="feature-title"><strong>App &amp; site blocking</strong><em>Focus</em></div>
                   <p>When a focus block runs, distracting apps and sites step aside until you're done.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Check size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Your allowlist</strong><em>Settings</em></div>
+                  <div className="feature-title"><strong>Your allowlist</strong><em>Control</em></div>
                   <p>Keep the tools you need — maps, notes, music — available during focus.</p>
                 </div>
               </div>
@@ -599,21 +599,21 @@ export function LandingPage() {
               <div className="feature-item">
                 <span className="feature-icon"><Smartphone size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Android tracker</strong><em>Android</em></div>
+                  <div className="feature-title"><strong>Android tracker</strong><em>Mobile</em></div>
                   <p>Accurate app time, opens, taps, reels and focus enforcement, all on-device.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Globe2 size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Browser extension</strong><em>Extension</em></div>
+                  <div className="feature-title"><strong>Browser extension</strong><em>Desktop</em></div>
                   <p>Active-tab time by site on Chrome, Edge and Firefox — never page contents.</p>
                 </div>
               </div>
               <div className="feature-item">
                 <span className="feature-icon"><Database size={14} /></span>
                 <div className="feature-copy">
-                  <div className="feature-title"><strong>Private by design</strong><em>Secure</em></div>
+                  <div className="feature-title"><strong>Private by design</strong><em>Security</em></div>
                   <p>Every account is isolated, device tokens are hashed, and your data is never shared.</p>
                 </div>
               </div>
