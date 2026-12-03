@@ -173,6 +173,42 @@ class UserIsolationTest(unittest.TestCase):
         self.assertEqual(self.two.get("/api/apps?days=1").json()["totals"]["minutes"], 30)
         self.assertGreater(self.one.get("/api/apps?days=1").json()["totals"]["minutes"], 0)
 
+    def test_cross_site_writes_are_blocked(self) -> None:
+        blocked = self.one.post(
+            "/api/goals",
+            json={"title": "CSRF attempt"},
+            headers={"Origin": "https://evil.example"},
+        )
+        self.assertEqual(blocked.status_code, 403)
+
+        allowed = self.one.post(
+            "/api/goals",
+            json={"title": "Same-origin goal"},
+            headers={"Origin": "http://localhost:8180"},
+        )
+        self.assertEqual(allowed.status_code, 201)
+
+    def test_rotating_a_token_invalidates_the_old_one(self) -> None:
+        rotated = self.one.post("/api/profile/token")
+        self.assertEqual(rotated.status_code, 200)
+        raw = rotated.json()["ingest_token"]
+        self.assertTrue(raw.startswith("lv1_"))
+        self.assertNotEqual(raw, self.one_token)
+
+        old = self.one.post(
+            "/api/ingest/usage",
+            json=self.payload(),
+            headers={"X-Liveit-Token": self.one_token},
+        )
+        self.assertEqual(old.status_code, 401)
+
+        new = self.one.post(
+            "/api/ingest/usage",
+            json=self.payload(),
+            headers={"X-Liveit-Token": raw},
+        )
+        self.assertEqual(new.status_code, 200)
+
     def test_device_reads_work_without_a_browser_session(self) -> None:
         device = TestClient(app)
         response = device.get(
