@@ -36,6 +36,7 @@ import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
 import { Ring } from "../components/Ring";
 import { PageSkeleton, ErrorState } from "../components/States";
+import { TodayAnalysis } from "../components/TodayAnalysis";
 import { TrackerStatus } from "../components/TrackerStatus";
 import { SetupBanner, WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
@@ -307,6 +308,8 @@ export function InsightsPage() {
             refreshing={insights.loading || browser.loading}
           />
 
+          <TodayAnalysis date={data.end} />
+
           {browserHasData ? (
             <>
               <motion.section
@@ -443,6 +446,8 @@ export function InsightsPage() {
       {header}
 
       <div className="home-stack">
+        <TodayAnalysis date={data.end} />
+
         <motion.section
           className="card insight-hero"
           initial={{ opacity: 0, y: 12 }}
