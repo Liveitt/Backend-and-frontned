@@ -7,7 +7,7 @@ For a plain-language walkthrough of the stack, data flow and architecture, see [
 
 Liveit is made of two clients that talk to one local backend:
 
-- **React web app** — a public landing page with Google sign-in and a read-only live demo, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
+- **React web app** — a public landing page with Google sign-in, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
 - **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
 - **Chrome/Edge extension** — counts the active browser tab by hostname and syncs laptop site time to the same backend.
 - **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one private account per Google user, gated by sign-in, with per-user data isolation.
@@ -29,7 +29,6 @@ Liveit is made of two clients that talk to one local backend:
 | Screen | What it does |
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a real dashboard showcase with floating UI details, a complete feature index, an interactive six-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), an architecture flow, privacy, an FAQ, and the legal footer. |
-| **Live demo** `/demo` | A public, read-only sample workspace reachable without sign-in. Four tabs — Overview, Insights, Activity and Browser — show a populated focus map, week-over-week insights, an app usage table and laptop-site analysis using example data, with a “Start with Google” path into the real dashboard. |
 | **Home** `/app` | A simple view by default: **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's balance** (focus goal and screen budget with a plain-language nudge), the 4-month focus heatmap, summary strip and top apps. **Detailed view** restores the weekday/hour rhythm, the circular breakdown and the complete Average day. A `>` control expands the heatmap to the full year, and any day opens its report. |
 | **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a period weekday/hour rhythm grid, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
 | **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, a weekday/hour pattern with consistency and streaks, average daily time per app, category totals, reels, opens and daily/weekly charts. |
@@ -93,8 +92,6 @@ and the new UI asset is live. You can also start it manually from the
 ```bash
 backend/.venv/bin/fastapi cloud setup-ci --branch main
 ```
-
-The public demo is at `/demo` and does not require sign-in.
 
 ### Database
 
@@ -288,7 +285,7 @@ Install:
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
-While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
+On desktop, the dashboard detects the extension and does not let a focus timer start without it; first-time desktop visitors are sent to the extension download page before the dashboard. While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
 
 ![Browser extension options](docs/screenshots/extension-options.png)
 
@@ -355,7 +352,7 @@ Liveit/
 │       ├── auth.tsx         # session context, /api/auth/me
 │       ├── legal.ts         # operator, contact and jurisdiction details
 │       ├── components/      # heatmap, sidebar, daily plan, balance, command palette, legal layout…
-│       ├── pages/           # Landing, Demo, Home, Insights, Day, Activity, Browser, AppDetail, Focus, Setup, Settings, Legal
+│       ├── pages/           # Landing, Home, Insights, Day, Activity, Browser, AppDetail, Focus, Extension, Setup, Settings, Legal
 │       ├── styles.css       # the warm ink matte design system
 │       └── types.ts
 ├── android/

@@ -16,8 +16,8 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { LandingPage } from "./pages/Landing";
-import { DemoPage } from "./pages/Demo";
 import { HomePage } from "./pages/Home";
+import { ExtensionPage } from "./pages/Extension";
 import { InsightsPage } from "./pages/Insights";
 import { DayPage } from "./pages/Day";
 import { ActivityPage } from "./pages/Activity";
@@ -98,7 +98,6 @@ export default function App() {
             <ScrollToTop />
             <Routes>
               <Route path="/" element={<LandingPage />} />
-              <Route path="/demo" element={<DemoPage />} />
               <Route
                 path="/sites"
                 element={<Navigate to="/app/browser/all-sites" replace />}
@@ -118,6 +117,7 @@ export default function App() {
                 }
               >
                 <Route index element={<HomePage />} />
+                <Route path="extension" element={<ExtensionPage />} />
                 <Route path="insights" element={<InsightsPage />} />
                 <Route path="day" element={<DayPage />} />
                 <Route path="activity" element={<ActivityPage />} />

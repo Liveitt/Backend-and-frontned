@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Bar,
@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import {
   Coffee,
+  Download,
   Flame,
   Pause,
   Play,
@@ -19,7 +20,7 @@ import {
   Target,
   Timer,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { CountUp } from "../components/CountUp";
@@ -28,8 +29,9 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
+import { useExtensionStatus } from "../extension";
 import type { ActivityResponse, FocusLockResponse, FocusStats } from "../types";
-import { formatMinutes, formatNumber } from "../utils";
+import { clientPlatform, formatMinutes, formatNumber } from "../utils";
 
 const TECHNIQUES = [
   {
@@ -76,6 +78,12 @@ export function FocusPage() {
   const [historyDays, setHistoryDays] = useState("30");
   const history = useApi<FocusStats>(`/focus/stats?days=${historyDays}`);
   const toast = useToast();
+  const navigate = useNavigate();
+  const platform = useMemo(clientPlatform, []);
+  const extension = useExtensionStatus();
+  // Desktop focus mode is enforced by the browser extension, so it cannot
+  // start until that extension is actually present in this browser.
+  const extensionBlocked = platform.isDesktop && extension.status !== "installed";
 
   const [techniqueId, setTechniqueId] = useState("pomodoro");
   const [phase, setPhase] = useState<"focus" | "break">("focus");
@@ -182,6 +190,13 @@ export function FocusPage() {
       setRunning(false);
       return;
     }
+    if (phase === "focus" && extensionBlocked) {
+      if (extension.status === "missing") {
+        toast("Install the browser extension before starting focus");
+        navigate("/app/extension");
+      }
+      return;
+    }
     const remaining =
       secondsLeft <= 0
         ? (phase === "focus" ? technique.focus : technique.break) * 60
@@ -264,15 +279,56 @@ export function FocusPage() {
             </div>
           </Ring>
 
+          {extensionBlocked && !running && (
+            <div className="focus-extension-gate">
+              <Download size={16} />
+              <div>
+                <strong>
+                  {extension.status === "checking"
+                    ? "Checking for the browser extension…"
+                    : "Install the browser extension to start focus"}
+                </strong>
+                <span>
+                  Focus mode blocks distracting sites through the Liveit
+                  extension. Without it there is nothing to enforce.
+                </span>
+              </div>
+              {extension.status !== "checking" && (
+                <Link to="/app/extension" className="btn btn-primary">
+                  Download extension
+                </Link>
+              )}
+            </div>
+          )}
+
           <div className="timer-actions">
-            <button
-              type="button"
-              className="btn btn-primary timer-main"
-              onClick={toggle}
-            >
-              {running ? <Pause size={15} /> : <Play size={15} />}
-              {running ? "Pause" : secondsLeft === 0 ? "Start again" : "Start"}
-            </button>
+            {extensionBlocked && !running ? (
+              extension.status === "checking" ? (
+                <button
+                  type="button"
+                  className="btn btn-primary timer-main"
+                  disabled
+                >
+                  Checking extension…
+                </button>
+              ) : (
+                <Link
+                  to="/app/extension"
+                  className="btn btn-primary timer-main"
+                >
+                  <Download size={15} /> Download to start
+                </Link>
+              )
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary timer-main"
+                onClick={toggle}
+              >
+                {running ? <Pause size={15} /> : <Play size={15} />}
+                {running ? "Pause" : secondsLeft === 0 ? "Start again" : "Start"}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-icon"

@@ -390,9 +390,6 @@ export function LandingPage() {
           <a href="#faq">FAQ</a>
         </nav>
         <div className="landing-nav-right">
-          <Link to="/demo" className="landing-nav-link">
-            Live demo
-          </Link>
           {user ? (
             <a className="landing-nav-link" href="/app">
               Open dashboard
@@ -464,11 +461,6 @@ export function LandingPage() {
             </>
           )}
         </div>
-
-        <Link to="/demo" className="landing-demo-link">
-          Explore the live demo
-          <ArrowRight size={15} />
-        </Link>
 
         <p className="landing-note">
           {user

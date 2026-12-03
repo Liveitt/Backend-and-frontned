@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Cell,
@@ -9,7 +9,7 @@ import {
   Tooltip,
 } from "recharts";
 import { ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Film, Globe2, LayoutDashboard, MousePointerClick, Target, Timer } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { Heatmap } from "../components/Heatmap";
@@ -23,8 +23,9 @@ import { TodayBalance } from "../components/TodayBalance";
 import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
+import { EXTENSION_SKIP_KEY, useExtensionStatus } from "../extension";
 import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, PatternsResponse, Range } from "../types";
-import { formatMinutes, formatNumber, longDate } from "../utils";
+import { clientPlatform, formatMinutes, formatNumber, longDate } from "../utils";
 
 const SLICE = [
   "#e9e3d9",
@@ -87,6 +88,23 @@ export function HomePage() {
   });
   const closeDay = useCallback(() => setSelectedDay(null), []);
   const reduceMotion = useReducedMotion();
+  const navigate = useNavigate();
+  const platform = useMemo(clientPlatform, []);
+  const extension = useExtensionStatus();
+  const [extensionSkipped] = useState(() => {
+    try {
+      return window.localStorage.getItem(EXTENSION_SKIP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  // First open: send desktop visitors to the extension download before the
+  // dashboard. Once they choose “continue without extension”, don't repeat it.
+  useEffect(() => {
+    if (!platform.isDesktop || extension.status !== "missing") return;
+    if (!extensionSkipped) navigate("/app/extension", { replace: true });
+  }, [extension.status, extensionSkipped, navigate, platform.isDesktop]);
 
   useEffect(() => {
     try {
@@ -193,6 +211,19 @@ export function HomePage() {
   const browserHasData = !!browser.data?.has_data;
   const error =
     (activity.error && !activity.data) || (analytics.error && !analytics.data);
+
+  // On desktop, resolve the extension before painting the dashboard so the
+  // first-open download redirect never flashes the wrong screen.
+  if (platform.isDesktop && extension.status === "checking") {
+    return <PageSkeleton />;
+  }
+  if (
+    platform.isDesktop &&
+    extension.status === "missing" &&
+    !extensionSkipped
+  ) {
+    return <PageSkeleton />;
+  }
 
   if (error && !browserHasData) {
     return (
