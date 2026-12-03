@@ -138,37 +138,49 @@ export function ExtensionPage() {
             <div>
               <h2 className="card-title">Step 2 · Load it in your browser</h2>
               <p className="card-sub">
-                One-time developer-mode install; no store account needed.
+                A one-time install that takes about a minute.
               </p>
             </div>
           </div>
           <ol className="browser-steps">
             <li>
-              Unzip the download. Keep the folder somewhere permanent.
+              <span>01</span>
+              <p>Unzip the download. Keep the folder somewhere permanent.</p>
             </li>
             <li>
-              Open{" "}
-              <code>
-                {platform.isFirefox ? "about:debugging#/runtime/this-firefox" : "chrome://extensions"}
-              </code>{" "}
-              and turn on{" "}
-              <strong>
-                {platform.isFirefox ? "Temporary Add-ons" : "Developer mode"}
-              </strong>
-              .
+              <span>02</span>
+              <p>
+                Open{" "}
+                <code>
+                  {platform.isFirefox
+                    ? "about:debugging#/runtime/this-firefox"
+                    : "chrome://extensions"}
+                </code>{" "}
+                and turn on{" "}
+                <strong>
+                  {platform.isFirefox ? "Temporary Add-ons" : "Developer mode"}
+                </strong>
+                .
+              </p>
             </li>
             <li>
-              Choose{" "}
-              <strong>
-                {platform.isFirefox
-                  ? "Load Temporary Add-on"
-                  : "Load unpacked"}
-              </strong>{" "}
-              and select the unzipped folder.
+              <span>03</span>
+              <p>
+                Choose{" "}
+                <strong>
+                  {platform.isFirefox
+                    ? "Load Temporary Add-on"
+                    : "Load unpacked"}
+                </strong>{" "}
+                and select the unzipped folder.
+              </p>
             </li>
             <li>
-              Pin Liveit to the toolbar. It starts counting as soon as you
-              browse.
+              <span>04</span>
+              <p>
+                Pin Liveit to the toolbar. It starts counting as soon as you
+                browse.
+              </p>
             </li>
           </ol>
         </motion.section>
@@ -183,25 +195,34 @@ export function ExtensionPage() {
             <div>
               <h2 className="card-title">Step 3 · Connect this browser</h2>
               <p className="card-sub">
-                A device token binds to this browser on first use.
+                Pair it with your account using a private device token.
               </p>
             </div>
           </div>
           <ol className="browser-steps">
             <li>
-              Open{" "}
-              <Link to="/app/settings" className="inline-link">
-                Settings → Device connection
-              </Link>{" "}
-              and create a token named <strong>“Browser extension”</strong>.
+              <span>01</span>
+              <p>
+                Open{" "}
+                <Link to="/app/settings" className="inline-link">
+                  Settings → Device connection
+                </Link>{" "}
+                and create a token named <strong>“Browser extension”</strong>.
+              </p>
             </li>
             <li>
-              Open the extension options (toolbar icon → Settings) and paste the
-              token. The server address is already filled in.
+              <span>02</span>
+              <p>
+                Open the extension options (toolbar icon → Settings) and paste
+                the token. The server address is already filled in.
+              </p>
             </li>
             <li>
-              Press <strong>Test</strong>, save, then reload this page so the
-              dashboard can detect the extension.
+              <span>03</span>
+              <p>
+                Press <strong>Test</strong>, save, then reload this page so the
+                dashboard can detect the extension.
+              </p>
             </li>
           </ol>
 
