@@ -3,7 +3,7 @@ import type { HeatCell, Heatmap as HeatmapData } from "../types";
 import { formatMinutes, formatNumber, pad, parseDay, shortDate } from "../utils";
 
 const GREENS = [
-  "rgba(255,255,255,0.045)",
+  "rgba(233,227,217,0.075)",
   "#0a2313",
   "#0e351a",
   "#135024",
@@ -129,13 +129,13 @@ export function Heatmap({
           const total = cells.reduce((sum, cell) => sum + cell.value, 0);
           return (
             <div
-              className="month-block"
+              className={`month-block${total === 0 ? " empty-month" : ""}`}
               key={key}
               style={{ animationDelay: `${index * 35}ms` }}
             >
               <div className="month-block-head">
                 <span>{label}</span>
-                <em>{formatMinutes(total)}</em>
+                <em>{total === 0 ? "no data" : formatMinutes(total)}</em>
               </div>
               <div className="month-weekdays" aria-hidden="true">
                 {MINI_WEEKDAYS.map((day, index) => (

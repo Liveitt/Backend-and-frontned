@@ -6,8 +6,8 @@
   --border-strong: rgba(233, 227, 217, 0.13);
   --text: #e9e3d9;
   --muted: #aaa294;
-  --dim: #8a8275;
-  --faint: #6f685d;
+  --dim: #9a9183;
+  --faint: #8f8678;
   --green: #efe8dc;
   --green-bright: #f5efe5;
   --green-deep: #4a433a;
@@ -1027,9 +1027,9 @@ ol {
 .heatmap-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--faint);
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -1173,8 +1173,8 @@ ol {
 }
 
 .hm-label {
-  font-size: 9.5px;
-  color: var(--faint);
+  font-size: 10px;
+  color: var(--dim);
   text-align: right;
   padding-right: 8px;
   font-variant-numeric: tabular-nums;
@@ -1218,8 +1218,8 @@ ol {
 }
 
 .hm-axis span {
-  font-size: 9.5px;
-  color: var(--faint);
+  font-size: 10px;
+  color: var(--dim);
   line-height: 1;
   overflow: visible;
   white-space: nowrap;
@@ -1253,9 +1253,9 @@ ol {
 .legend {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 9.5px;
-  color: var(--faint);
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--dim);
 }
 
 .legend i {
@@ -3637,9 +3637,17 @@ ol {
 
 .month-block-head em {
   font-style: normal;
-  font-size: 9.5px;
-  color: var(--faint);
+  font-size: 10px;
+  color: var(--dim);
   font-variant-numeric: tabular-nums;
+}
+
+.month-block.empty-month .month-block-head span {
+  color: var(--muted);
+}
+
+.month-block.empty-month .month-block-head em {
+  color: var(--faint);
 }
 
 .month-weekdays {
@@ -3651,8 +3659,9 @@ ol {
 
 .month-weekdays span {
   text-align: center;
-  font-size: 8px;
-  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--muted);
   line-height: 1;
 }
 
@@ -3697,7 +3706,7 @@ ol {
 .day-cell {
   aspect-ratio: 1;
   border-radius: 3px;
-  background: rgba(233, 227, 217, 0.045);
+  background: rgba(233, 227, 217, 0.075);
   cursor: default;
 }
 
@@ -3706,8 +3715,8 @@ ol {
 }
 
 .day-cell.future {
-  background: transparent;
-  border: 1px solid #322d27;
+  background: rgba(233, 227, 217, 0.015);
+  border: 1px dashed rgba(233, 227, 217, 0.12);
 }
 
 .day-cell:not(.future):hover {
@@ -3749,8 +3758,8 @@ ol {
 }
 
 .month-day.future {
-  background: transparent;
-  border: 1px solid #322d27;
+  background: rgba(233, 227, 217, 0.015);
+  border: 1px dashed rgba(233, 227, 217, 0.12);
 }
 
 .month-day:not(.future):hover {
@@ -12241,5 +12250,71 @@ samp {
 @media (max-width: 680px) {
   .tracker-refresh {
     margin-left: 0;
+  }
+}
+
+/* Keep the collapsed rail self-explanatory: stack tiny labels under each icon. */
+@media (min-width: 901px) {
+  .sidebar.collapsed .nav-item {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 2px;
+    text-align: center;
+  }
+
+  .sidebar.collapsed .nav-label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 8.5px;
+    font-weight: 550;
+    letter-spacing: 0.01em;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar.collapsed .nav-item.active .nav-label {
+    color: #ffffff;
+  }
+
+  .sidebar.collapsed .nav-search {
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 2px;
+    text-align: center;
+  }
+
+  .sidebar.collapsed .nav-search-label {
+    display: block;
+    color: var(--muted);
+    font-size: 8.5px;
+    font-weight: 550;
+  }
+
+  .sidebar.collapsed .nav-search-kbd {
+    display: none;
+  }
+
+  .sidebar.collapsed .nav-item:hover {
+    transform: none;
+  }
+}
+
+.plan-add-btn {
+  box-shadow: 0 0 0 1px rgba(233, 227, 217, 0.12);
+}
+
+/* A desktop collapse preference must not hide labels on the mobile tab bar. */
+@media (max-width: 900px) {
+  .sidebar.collapsed .nav-item {
+    flex-direction: column;
+    padding: 8px 10px;
+  }
+
+  .sidebar.collapsed .nav-label,
+  .sidebar.collapsed .nav-search-label {
+    display: block;
   }
 }

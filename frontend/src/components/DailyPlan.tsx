@@ -23,6 +23,7 @@ export function DailyPlan() {
   const [pending, setPending] = useState<string | null>(null);
   const [intentionSaving, setIntentionSaving] = useState(false);
   const savedIntention = useRef("");
+  const goalInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!data) return;
@@ -53,7 +54,11 @@ export function DailyPlan() {
   const addGoal = async (event: FormEvent) => {
     event.preventDefault();
     const value = title.trim();
-    if (!value || pending) return;
+    if (pending) return;
+    if (!value) {
+      goalInput.current?.focus();
+      return;
+    }
     setPending("new");
     try {
       await api<Goal>("/goals", {
@@ -255,6 +260,7 @@ export function DailyPlan() {
           </label>
           <input
             id="plan-new-goal"
+            ref={goalInput}
             type="text"
             maxLength={240}
             value={title}
@@ -265,7 +271,7 @@ export function DailyPlan() {
           <button
             type="submit"
             className="btn btn-primary plan-add-btn"
-            disabled={!data || !title.trim() || pending === "new"}
+            disabled={!data || pending === "new"}
           >
             <Plus size={14} /> Add
           </button>

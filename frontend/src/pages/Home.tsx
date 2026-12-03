@@ -318,31 +318,33 @@ export function HomePage() {
                     {bLabel} · one square = one day
                   </p>
                 </div>
-                <Segmented
-                  options={[
-                    { value: "four", label: "4M" },
-                    { value: "year", label: "Year" },
-                    { value: "month", label: "Month" },
-                  ]}
-                  value={bRange}
-                  onChange={(value) =>
-                    setBRange(value as "four" | "year" | "month")
-                  }
-                  layoutId="browse-range"
-                  label="Browse map range"
-                />
-                <span className="heatmap-hint">
-                  <span
-                    className="legend-swatch"
-                    style={{ background: "#0a2313" }}
-                  />{" "}
-                  quiet
-                  <span
-                    className="legend-swatch"
-                    style={{ background: "#30d158" }}
-                  />{" "}
-                  deep
-                </span>
+                <div className="heatmap-card-actions">
+                  <Segmented
+                    options={[
+                      { value: "four", label: "4M" },
+                      { value: "year", label: "Year" },
+                      { value: "month", label: "Month" },
+                    ]}
+                    value={bRange}
+                    onChange={(value) =>
+                      setBRange(value as "four" | "year" | "month")
+                    }
+                    layoutId="browse-range"
+                    label="Browse map range"
+                  />
+                  <span className="heatmap-hint">
+                    <span
+                      className="legend-swatch"
+                      style={{ background: "#0a2313" }}
+                    />{" "}
+                    quiet
+                    <span
+                      className="legend-swatch"
+                      style={{ background: "#30d158" }}
+                    />{" "}
+                    deep
+                  </span>
+                </div>
               </div>
               <Heatmap data={bHeat} noun="browsing" remainder="" />
             </motion.section>
