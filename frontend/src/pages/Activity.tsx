@@ -63,6 +63,8 @@ export function ActivityPage() {
     overview.data.range.length > 0 || overview.data.today.length > 0;
 
   const browserStatus = setupStatus.data?.browser;
+  const browserHasData =
+    !!browserReport.data?.has_data || !!browserStatus?.connected;
   const refreshAll = () => {
     overview.reload();
     overall.reload();
@@ -441,7 +443,7 @@ export function ActivityPage() {
           </motion.section>
         )}
         {!phoneHasData &&
-          (browserReport.data?.has_data ? (
+          (browserHasData ? (
             <SetupBanner
               title="Phone tracker hasn't synced yet"
               body={`Laptop browsing is connected${
