@@ -4,58 +4,19 @@ import { Copy, Download, Globe2, RefreshCw, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
-import { AppIcon } from "../components/AppIcon";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
 import type {
-  AppsOverview,
   DeviceCreateResponse,
   DeviceListResponse,
   FocusLockResponse,
   ProfileResponse,
 } from "../types";
 
-interface Flags {
-  apps: boolean;
-  opens: boolean;
-  touches: boolean;
-  reels: boolean;
-}
-
-function ToggleRow({
-  label,
-  detail,
-  checked,
-  onChange,
-}: {
-  label: string;
-  detail: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <label className="toggle-row">
-      <span className="toggle-copy">
-        <strong>{label}</strong>
-        <em>{detail}</em>
-      </span>
-      <span className="switch">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <span className="switch-track" aria-hidden="true" />
-      </span>
-    </label>
-  );
-}
-
 export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
-  const apps = useApi<AppsOverview>("/apps?days=90");
   const lock = useApi<FocusLockResponse>("/focus/lock");
   const devices = useApi<DeviceListResponse>("/devices");
   const { user, logout } = useAuth();
@@ -120,7 +81,7 @@ export function SettingsPage() {
   const revokeAllDevices = async () => {
     if (
       !window.confirm(
-        "Revoke every device token for this account? Every phone and browser will stop syncing until you create new tokens.",
+        "Revoke every device token for this account? Every browser will stop syncing until you create new tokens.",
       )
     ) {
       return;
@@ -139,19 +100,12 @@ export function SettingsPage() {
 
   const [signingOut, setSigningOut] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
-  const [allowed, setAllowed] = useState<string[]>([]);
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
   const [domainDraft, setDomainDraft] = useState("");
   const allowQueue = useRef<Promise<unknown>>(Promise.resolve());
   // Editable goal fields are hydrated once. Reloading the profile after an
   // unrelated toggle used to overwrite whatever the user was still editing.
   const hydratedSettings = useRef(false);
-  const [flags, setFlags] = useState<Flags>({
-    apps: true,
-    opens: true,
-    touches: true,
-    reels: true,
-  });
   const [goals, setGoals] = useState({
     focus: 150,
     budget: 240,
@@ -161,8 +115,6 @@ export function SettingsPage() {
   });
   const [savingGoals, setSavingGoals] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [syncInterval, setSyncInterval] = useState(15);
-  const [overlay, setOverlay] = useState(false);
 
   const focusActive = Boolean(lock.data?.active);
 
@@ -178,13 +130,6 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!data) return;
-    setFlags({
-      apps: data.track_apps,
-      opens: data.track_opens,
-      touches: data.track_touches,
-      reels: data.track_reels,
-    });
-    setAllowed(data.focus_allowed_packages ?? []);
     setAllowedDomains(data.focus_allowed_domains ?? []);
     if (!hydratedSettings.current) {
       hydratedSettings.current = true;
@@ -195,39 +140,8 @@ export function SettingsPage() {
         lateEnd: data.late_night_end ?? 6,
         weekStart: data.week_start ?? 0,
       });
-      setSyncInterval(data.sync_interval_minutes ?? 15);
-      setOverlay(data.overlay_bubble ?? false);
     }
   }, [data]);
-
-  const update = (patch: Partial<Flags>) => {
-    const next = { ...flags, ...patch };
-    setFlags(next);
-    void api("/profile", {
-      method: "PATCH",
-      body: JSON.stringify({
-        track_apps: next.apps,
-        track_opens: next.opens,
-        track_touches: next.touches,
-        track_reels: next.reels,
-      }),
-    }).catch(() => {
-      toast("Could not update tracking");
-      reload();
-    });
-  };
-
-  const patchProfile = (body: Record<string, unknown>) => {
-    void api("/profile", {
-      method: "PATCH",
-      body: JSON.stringify(body),
-    })
-      .then(() => {
-        clearApiCache();
-        reload();
-      })
-      .catch(() => toast("Could not update settings"));
-  };
 
   const saveGoals = async () => {    setSavingGoals(true);
     try {
@@ -298,7 +212,7 @@ export function SettingsPage() {
     }
     if (
       !window.confirm(
-        "Sign out everywhere and revoke every device token? Every phone and browser stops syncing until you sign in again and create new tokens.",
+        "Sign out everywhere and revoke every device token? Every browser stops syncing until you sign in again and create new tokens.",
       )
     ) {
       return;
@@ -315,29 +229,6 @@ export function SettingsPage() {
     } finally {
       setSigningOutAll(false);
     }
-  };
-
-  const toggleAllowed = (packageName: string) => {
-    const next = allowed.includes(packageName)
-      ? allowed.filter((item) => item !== packageName)
-      : [...allowed, packageName];
-    setAllowed(next);
-    allowQueue.current = allowQueue.current
-      .catch(() => undefined)
-      .then(() =>
-        api("/profile", {
-          method: "PATCH",
-          body: JSON.stringify({ focus_allowed_packages: next }),
-        }),
-      )
-      .then(() => {
-        clearApiCache();
-        reload();
-      })
-      .catch(() => {
-        toast("Could not update focus apps");
-        reload();
-      });
   };
 
   const normalizeDomain = (value: string) =>
@@ -393,22 +284,6 @@ export function SettingsPage() {
     saveDomains(allowedDomains.filter((item) => item !== domain));
   };
 
-  const tracked = apps.data?.range ?? [];
-  const focusApps = [
-    ...tracked.map((app) => ({
-      package: app.package,
-      app_name: app.app_name,
-      category: app.category,
-    })),
-    ...allowed
-      .filter((pkg) => !tracked.some((app) => app.package === pkg))
-      .map((pkg) => ({
-        package: pkg,
-        app_name: pkg,
-        category: "Allowed earlier",
-      })),
-  ];
-
   if (error && !data) {
     return <ErrorState message={error} onRetry={reload} />;
   }
@@ -423,7 +298,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="Preferences"
         title="Settings"
-        subtitle="What the tracker records, which apps survive focus mode, and the account it belongs to."
+        subtitle="Which sites survive focus mode and the account it belongs to."
       />
 
       <div className="settings-stack">
@@ -499,7 +374,7 @@ export function SettingsPage() {
             <div>
               <h2 className="card-title">Goals & rhythm</h2>
               <p className="card-sub">
-                Targets that shape Home, Insights, Average usage and Focus.
+                Targets that shape Home, Browser and Focus.
               </p>
             </div>
           </div>
@@ -524,7 +399,7 @@ export function SettingsPage() {
               <small>Days that reach this count toward the focus goal.</small>
             </label>
             <label>
-              <span>Daily screen budget</span>
+              <span>Daily browsing budget</span>
               <div className="settings-number">
                 <input
                   type="number"
@@ -621,56 +496,15 @@ export function SettingsPage() {
             <div>
               <h2 className="card-title">Focus mode</h2>
               <p className="card-sub">
-                Exempt the apps and websites that should stay reachable while a
-                focus timer runs. Everything else is blocked.
+                Exempt the websites that should stay reachable while a focus
+                timer runs. Everything else is blocked.
               </p>
             </div>
             <span className="badge">
-              {allowed.length} apps · {allowedDomains.length} sites
+              {allowedDomains.length}{" "}
+              {allowedDomains.length === 1 ? "site" : "sites"}
             </span>
           </div>
-
-          <div className="focus-domain-head focus-app-head">
-            <div>
-              <h3>Allowed apps</h3>
-              <p>
-                Apps that stay available on the phone while a focus block runs.
-              </p>
-            </div>
-            <span className="badge">{allowed.length} exempt</span>
-          </div>
-
-          {apps.loading && !apps.data ? (
-            <p className="empty-note">Loading your apps…</p>
-          ) : focusApps.length === 0 ? (
-            <p className="empty-note">
-              No apps tracked yet. Once your phone syncs, they appear here so you
-              can pick the ones that stay available.
-            </p>
-          ) : (
-            <div className="focus-app-list">
-              {focusApps.map((app) => {
-                const checked = allowed.includes(app.package);
-                return (
-                  <label
-                    key={app.package}
-                    className={`focus-app${checked ? " active" : ""}`}
-                  >
-                    <AppIcon pkg={app.package} size={28} />
-                    <span className="focus-app-copy">
-                      <strong>{app.app_name}</strong>
-                      <em>{checked ? "Allowed in focus" : app.category}</em>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleAllowed(app.package)}
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          )}
 
           <div className="focus-domain-section">
             <div className="focus-domain-head">
@@ -723,61 +557,9 @@ export function SettingsPage() {
           </div>
 
           <div className="card-foot-note">
-            Checked apps are always counted as focus time — not other screen
-            time — whenever you use them. If none are checked, productivity apps
-            count as focus by default. Allowed websites stay open in the browser
-            extension during a focus block; every other site is replaced by the
-            focus screen. Changes save instantly and reach the phone and browser
-            within about 15 seconds. With nothing checked, focus mode blocks every
-            app except what the phone needs to stay usable: home, phone, keyboard,
-            notifications and Settings. That escape hatch is deliberate — you can
-            always turn the lock off from this page.
-          </div>
-        </motion.section>
-
-        <motion.section
-          className="card settings-card"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Tracking</h2>
-              <p className="card-sub">
-                The Android tracker reads these flags. Turn off anything you
-                don&apos;t want recorded.
-              </p>
-            </div>
-          </div>
-          <div className="tracking-list">
-            <ToggleRow
-              label="Record app time"
-              detail="Foreground minutes for every app."
-              checked={flags.apps}
-              onChange={(value) => update({ apps: value })}
-            />
-            <ToggleRow
-              label="Count app opens"
-              detail="How many times an app comes to the front."
-              checked={flags.opens}
-              onChange={(value) => update({ opens: value })}
-            />
-            <ToggleRow
-              label="Count touches"
-              detail="Touch interactions inside the foreground app."
-              checked={flags.touches}
-              onChange={(value) => update({ touches: value })}
-            />
-            <ToggleRow
-              label="Count reels"
-              detail="Short-video scrolls in Instagram, YouTube, TikTok and others."
-              checked={flags.reels}
-              onChange={(value) => update({ reels: value })}
-            />
-          </div>
-          <div className="card-foot-note">
-            Changes save instantly and apply on the next phone sync.
+            Allowed websites stay open in the browser extension during a focus
+            block; every other site is replaced by the focus screen. Changes save
+            instantly and reach this browser within about 15 seconds.
           </div>
         </motion.section>
 
@@ -789,10 +571,10 @@ export function SettingsPage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Device connection</h2>
+              <h2 className="card-title">Extension connection</h2>
               <p className="card-sub">
-                Create a separate token for each phone or browser. A token is
-                bound to the first device that uses it and can be revoked alone.
+                Create a separate token for each browser. A token is bound to the
+                first browser that uses it and can be revoked on its own.
               </p>
             </div>
           </div>
@@ -817,7 +599,7 @@ export function SettingsPage() {
                 type="text"
                 maxLength={80}
                 value={deviceName}
-                placeholder="e.g. Android phone"
+                placeholder="e.g. Work laptop"
                 onChange={(event) => setDeviceName(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -864,7 +646,7 @@ export function SettingsPage() {
               ) : devices.data.devices.length === 0 ? (
                 <p className="empty-note">
                   No devices yet. Create a token above, then paste it into the
-                  Android app or browser extension.
+                  browser extension.
                 </p>
               ) : (
                 devices.data.devices.map((device) => (
@@ -923,59 +705,9 @@ export function SettingsPage() {
             </div>
           </div>
           <div className="card-foot-note">
-            A token used from a different device is revoked instantly and every
+            A token used from a different browser is revoked instantly and every
             browser session for this account is signed out. Create one token per
-            device.
-          </div>
-        </motion.section>
-
-        <motion.section
-          className="card settings-card"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Device & sync</h2>
-              <p className="card-sub">
-                How often the Android tracker checks in and what it shows on top
-                of other apps.
-              </p>
-            </div>
-          </div>
-          <div className="settings-device-row">
-            <label>
-              <span>Sync every</span>
-              <select
-                value={syncInterval}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  setSyncInterval(value);
-                  patchProfile({ sync_interval_minutes: value });
-                }}
-              >
-                <option value={5}>5 minutes</option>
-                <option value={10}>10 minutes</option>
-                <option value={15}>15 minutes</option>
-                <option value={30}>30 minutes</option>
-                <option value={60}>60 minutes</option>
-                <option value={120}>120 minutes</option>
-              </select>
-            </label>
-            <ToggleRow
-              label="Overlay bubble"
-              detail="Show a small floating Liveit shortcut over other apps."
-              checked={overlay}
-              onChange={(value) => {
-                setOverlay(value);
-                patchProfile({ overlay_bubble: value });
-              }}
-            />
-          </div>
-          <div className="card-foot-note">
-            The phone applies both settings on its next sync. Shorter intervals
-            give fresher analysis at the cost of more background checks.
+            browser.
           </div>
         </motion.section>
 
@@ -989,7 +721,7 @@ export function SettingsPage() {
             <div>
               <h2 className="card-title">Your data</h2>
               <p className="card-sub">
-                Download the last 365 days of tracked app, browser and focus
+                Download the last 365 days of tracked browser and focus
                 history as a JSON file.
               </p>
             </div>
@@ -998,7 +730,7 @@ export function SettingsPage() {
             <div>
               <strong>Full workspace export</strong>
               <span>
-                Daily totals, app and site rows, visits, focus blocks, goals
+                Daily totals, site rows, visits, focus blocks, goals
                 and preferences. Hostnames only, never page content.
               </span>
             </div>

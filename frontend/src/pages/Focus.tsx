@@ -31,6 +31,12 @@ import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
 import {
+  clearPendingFocus,
+  rememberPendingFocus,
+  takePendingFocus,
+  type PendingFocus,
+} from "../focusSession";
+import {
   ensureExtensionPaired,
   refreshExtensionFocus,
   useExtensionStatus,
@@ -58,7 +64,7 @@ const TECHNIQUES = [
     name: "Deep work",
     focus: 90,
     break: 20,
-    blurb: "One long, uninterrupted block. Phone elsewhere.",
+    blurb: "One long, uninterrupted block. Close the other tabs.",
   },
   {
     id: "sprint",
@@ -103,27 +109,37 @@ export function FocusPage() {
   // from this keeps it accurate when a background tab throttles timers.
   const endAt = useRef<number | null>(null);
   const lockQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Whether this tab successfully wrote the pending block to storage.
+  // If storage says the block is gone, the shell (or another tab) has
+  // already logged it and this page must not log it a second time.
+  const pendingStored = useRef(false);
 
   const technique =
     TECHNIQUES.find((item) => item.id === techniqueId) ?? TECHNIQUES[0];
 
   const logFocus = useCallback(
-    async (minutes: number) => {
+    async (minutes: number, pending: PendingFocus | null = null) => {
       try {
         await api("/focus-sessions", {
           method: "POST",
-          body: JSON.stringify({ minutes, label: technique.name }),
+          body: JSON.stringify({
+            minutes,
+            label: pending?.label ?? technique.name,
+          }),
         });
         reload();
         history.reload();
       } catch {
+        // Put the block back so the shell's flush retries it instead of
+        // losing the session to one bad request.
+        if (pending) rememberPendingFocus({ ...pending, attempts: 1 });
         toast("Could not log that focus block");
       }
     },
     [history.reload, reload, technique.name, toast],
   );
 
-  const setPhoneLock = useCallback(
+  const setFocusLock = useCallback(
     (active: boolean, seconds = 0) => {
       lockQueue.current = lockQueue.current
         .catch(() => undefined)
@@ -152,12 +168,18 @@ export function FocusPage() {
   useEffect(() => {
     const timer = window.setInterval(() => lock.reload(), 30_000);
     const onChange = () => lock.reload();
+    const onLogged = () => {
+      reload();
+      history.reload();
+    };
     window.addEventListener("liveit:focus-lock-changed", onChange);
+    window.addEventListener("liveit:focus-logged", onLogged);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("liveit:focus-lock-changed", onChange);
+      window.removeEventListener("liveit:focus-logged", onLogged);
     };
-  }, [lock.reload]);
+  }, [history.reload, lock.reload, reload]);
 
   // A reload, route change or auto-update must not look like focus stopped.
   // If the server still has an active lock, resume the timer from it.
@@ -179,7 +201,14 @@ export function FocusPage() {
     endAt.current = endsAt;
     setSecondsLeft(Math.max(1, Math.ceil((endsAt - Date.now()) / 1000)));
     setRunning(true);
-  }, [lock.data]);
+    // Persist the resumed block too: if this tab goes away before the
+    // countdown ends, the shell still logs it when the deadline passes.
+    pendingStored.current = rememberPendingFocus({
+      endAt: endsAt,
+      minutes: resumed ? resumed.focus : technique.focus,
+      label: resumed ? resumed.name : technique.name,
+    });
+  }, [lock.data, technique.focus, technique.name]);
 
   // Let the update banner know not to reload the page mid-session.
   useEffect(() => {
@@ -208,7 +237,7 @@ export function FocusPage() {
   }, [lock.data?.active, running]);
 
   // If the lock was active and is now off, the user stopped it from the
-  // extension popup, the phone, or another tab (or it expired while this tab
+  // extension popup or another tab (or it expired while this tab
   // slept). Stop the local timer instead of starting the lock again — renewing
   // here used to undo an emergency stop within 20 seconds.
   useEffect(() => {
@@ -219,6 +248,11 @@ export function FocusPage() {
     if (!lockWasActive.current) return;
     lockWasActive.current = false;
     endAt.current = null;
+    // Stopped from the popup or another tab (or expired while this tab
+    // slept): the block never finished here, so drop its pending
+    // log instead of letting the shell report a full block later.
+    clearPendingFocus();
+    pendingStored.current = false;
     if (!running || phase !== "focus") return;
     setRunning(false);
   }, [lock.data, running, phase]);
@@ -251,8 +285,13 @@ export function FocusPage() {
     setRunning(false);
 
     if (phase === "focus") {
-      void setPhoneLock(false);
-      void logFocus(technique.focus);
+      const pending = takePendingFocus();
+      // If the shell's flush already logged this block a few seconds
+      // after the deadline, the record is gone — do not post it twice.
+      const alreadyLogged = pendingStored.current && pending === null;
+      pendingStored.current = false;
+      void setFocusLock(false);
+      if (!alreadyLogged) void logFocus(technique.focus, pending);
       setRounds((value) => value + 1);
       setPhase("break");
       setSecondsLeft(technique.break * 60);
@@ -266,14 +305,16 @@ export function FocusPage() {
     window.setTimeout(() => {
       completing.current = false;
     }, 300);
-  }, [running, secondsLeft, phase, technique, logFocus, setPhoneLock, toast]);
+  }, [running, secondsLeft, phase, technique, logFocus, setFocusLock, toast]);
 
   const chooseTechnique = (id: string) => {
     const next = TECHNIQUES.find((item) => item.id === id);
     if (!next) return;
-    if (running || lock.data?.active) void setPhoneLock(false);
+    if (running || lock.data?.active) void setFocusLock(false);
     lockWasActive.current = false;
     endAt.current = null;
+    clearPendingFocus();
+    pendingStored.current = false;
     setTechniqueId(id);
     setPhase("focus");
     setSecondsLeft(next.focus * 60);
@@ -285,7 +326,9 @@ export function FocusPage() {
     if (running) {
       lockWasActive.current = false;
       endAt.current = null;
-      void setPhoneLock(false);
+      clearPendingFocus();
+      pendingStored.current = false;
+      void setFocusLock(false);
       setRunning(false);
       return;
     }
@@ -315,14 +358,23 @@ export function FocusPage() {
     if (secondsLeft <= 0) setSecondsLeft(remaining);
     lockWasActive.current = false;
     endAt.current = Date.now() + remaining * 1000;
-    if (phase === "focus") void setPhoneLock(true, remaining);
+    if (phase === "focus") {
+      void setFocusLock(true, remaining);
+      pendingStored.current = rememberPendingFocus({
+        endAt: endAt.current,
+        minutes: technique.focus,
+        label: technique.name,
+      });
+    }
     setRunning(true);
   };
 
   const reset = () => {
-    if (running || lock.data?.active) void setPhoneLock(false);
+    if (running || lock.data?.active) void setFocusLock(false);
     lockWasActive.current = false;
     endAt.current = null;
+    clearPendingFocus();
+    pendingStored.current = false;
     setRunning(false);
     setPhase("focus");
     setSecondsLeft(technique.focus * 60);
@@ -468,24 +520,22 @@ export function FocusPage() {
               </strong>
               <span>
                 {lock.data?.active
-                  ? lock.data.allowed.length === 0 &&
-                    allowedDomainCount === 0
-                    ? "No apps or sites exempt — only phone essentials and this dashboard can open right now."
-                    : "Apps and sites you haven't exempted in Settings are blocked while focus runs."
-                  : "Starting the timer blocks every app you haven't allowed and every site you haven't exempted."}
+                  ? allowedDomainCount === 0
+                    ? "No sites exempt — only this dashboard can open right now."
+                    : "Sites you haven't exempted in Settings are blocked while focus runs."
+                  : "Starting the timer blocks every site you haven't exempted."}
               </span>
             </div>
             <Link to="/app/settings" className="focus-lock-link">
-              {lock.data &&
-              (lock.data.allowed.length > 0 || allowedDomainCount > 0)
-                ? `${lock.data.allowed.length} apps · ${allowedDomainCount} sites`
+              {allowedDomainCount > 0
+                ? `${allowedDomainCount} ${allowedDomainCount === 1 ? "site" : "sites"}`
                 : "Choose exemptions"}
             </Link>
             {lock.data?.active && !running && (
               <button
                 type="button"
                 className="focus-lock-stop"
-                onClick={() => setPhoneLock(false)}
+                onClick={() => setFocusLock(false)}
               >
                 Stop lock
               </button>

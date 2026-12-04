@@ -8354,6 +8354,18 @@ samp {
   height: auto;
 }
 
+/* Crop the sidebar out of the marketing screenshot so no retired
+   phone pages appear in the preview. */
+.showcase-body {
+  overflow: hidden;
+}
+
+.showcase-body img {
+  width: 122%;
+  max-width: none;
+  margin-left: -20%;
+}
+
 .showcase-float {
   position: absolute;
   z-index: 2;
@@ -8608,7 +8620,7 @@ samp {
 .tour-window-body img {
   height: 100%;
   object-fit: cover;
-  object-position: top;
+  object-position: right top;
 }
 
 .tour-window.phone {

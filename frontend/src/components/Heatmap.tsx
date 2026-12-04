@@ -39,9 +39,6 @@ function tooltipTitle(cell: HeatCell): string {
 
 function cellLabel(cell: HeatCell, noun: string, clickable: boolean): string {
   const parts = [`${formatMinutes(cell.value)} ${noun}`];
-  if (cell.phone !== undefined) {
-    parts.push(`${formatMinutes(cell.phone)} on phone`);
-  }
   if (cell.reels) {
     parts.push(`${formatNumber(cell.reels)} reels`);
   }
@@ -334,11 +331,6 @@ export function Heatmap({
           <span>
             <i className="dot-green" /> {formatMinutes(tip.cell.value)} {noun}
           </span>
-          {tip.cell.phone !== undefined && (
-            <span>
-              <i className="dot-grey" /> {formatMinutes(tip.cell.phone)} phone
-            </span>
-          )}
           {tip.cell.hour === undefined && remainder && (
             <span>
               <i className="dot-grey" /> {formatMinutes(tip.cell.screen)}{" "}

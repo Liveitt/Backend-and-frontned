@@ -31,11 +31,11 @@ export function PrivacyPage() {
 
       <LegalSection title="2. What Liveit does">
         <p>
-          Liveit brings your phone&apos;s usage into one private dashboard. An
-          optional Android tracker reads app foreground time and activity
-          events with your permission and sends daily aggregates to the backend
-          you configure. The web app turns those aggregates into heatmaps,
-          reports and focus sessions.
+          Liveit brings your web browsing into one private dashboard. The browser
+          extension records the active tab&apos;s hostname and time with your
+          permission and sends daily aggregates to the backend you configure. The
+          web app turns those aggregates into heatmaps, reports and focus
+          sessions.
         </p>
       </LegalSection>
 
@@ -46,44 +46,34 @@ export function PrivacyPage() {
             <strong>Account data.</strong> When you sign in with Google: your
             name, email address, profile picture and Google account identifier.
             We also store a session record, an essential session cookie and
-            separate device tokens for your phone and browser extension. Each
-            token is bound to a random device identifier, and we keep its
-            creation time, last-seen time and last IP address for security and
-            abuse detection.
+            separate device tokens for each browser extension. Each token is
+            bound to a random device identifier, and we keep its creation time,
+            last-seen time and last IP address for security and abuse detection.
           </li>
           <li>
-            <strong>Usage data from the Android tracker.</strong> App package
-            and display name, category, foreground minutes, opens, touch
-            interaction counts, estimated reel scrolls, open/close sessions,
-            hourly aggregates, and daily totals. This is only sent after you
-            grant Usage access and Accessibility.
-          </li>
-          <li>
-            <strong>Browser extension data.</strong> If you install the optional
-            Chrome/Edge extension: the active tab&apos;s hostname, minutes, visit
-            count and visit start/end times. It stores hostnames only, for
-            example <code>github.com</code>, never full URLs, paths, queries or
-            page content.
+            <strong>Browser extension data.</strong> The active tab&apos;s
+            hostname, minutes, visit count and visit start/end times. It stores
+            hostnames only, for example <code>github.com</code>, never full URLs,
+            paths, queries or page content.
           </li>
           <li>
             <strong>Focus and planning data.</strong> Focus sessions you start
-            in the web timer, your intention and goals, the focus-mode app
-            allowlist, tracking switches, and the focus lock state.
+            in the web timer, your intention and goals, the focus-mode site
+            allowlist, and the focus lock state.
           </li>
           <li>
             <strong>Browser preferences.</strong> A few local-storage values:
-            whether the sidebar is collapsed, whether the “More” navigation is
-            open, whether Home is in simple or detailed view, your recent
-            dashboard pages and whether you dismissed the cookie notice. See
-            section 4 for the full list.
+            whether the sidebar is collapsed, your recent dashboard pages and
+            whether you dismissed the cookie notice. See section 4 for the full
+            list.
           </li>
           <li>
             <strong>Technical data.</strong> Your hosting provider may process
             connection data such as IP address and request timestamps for
             security and to deliver the service. Liveit also writes a local
             security audit log for sign-in, sign-out, focus-lock and focus
-            allowlist changes, containing the event, user id/email, client IP
-            and request id. Tokens and request bodies are never logged.
+            allowlist changes, containing the event, user id/email, client IP and
+            request id. Tokens and request bodies are never logged.
           </li>
         </ul>
       </LegalSection>
@@ -152,31 +142,25 @@ export function PrivacyPage() {
           <li>Screen content, keystrokes, full browsing URLs or page content.</li>
           <li>Contacts, messages, call logs or precise location.</li>
           <li>Advertising identifiers, cross-site tracking or analytics profiles.</li>
-          <li>
-            Usage from private apps such as camera, voice recorder,
-            phone/dialer, contacts and system Settings.
-          </li>
         </ul>
         <p>
-          Without the extension, phone browser time is recorded as time in the
-          browser app. With the extension, only the active tab&apos;s hostname is
-          recorded. Liveit does not see which pages, paths or queries you open.
+          The extension records only the active tab&apos;s hostname. Liveit does
+          not see which pages, paths or queries you open.
         </p>
       </LegalSection>
 
       <LegalSection title="6. Why we use it">
         <p>
           We use this data to provide the service you asked for: syncing your
-          phone, drawing your reports, enforcing focus mode when you start a
-          timer, and keeping your account signed in. We do not sell your data
-          or use it for advertising.
+          browsing, drawing your reports, enforcing focus mode when you start a
+          timer, and keeping your account signed in. We do not sell your data or
+          use it for advertising.
         </p>
         <p>
           Where the law requires a legal basis, we rely on performance of the
           service, our legitimate interest in operating and securing it, and
-          your consent for Android permissions. You can withdraw Android
-          consent at any time by turning off Usage access or Accessibility in
-          Android Settings.
+          your consent for browser permissions. You can withdraw access at any
+          time by removing the extension.
         </p>
       </LegalSection>
 
@@ -293,7 +277,7 @@ export function TermsPage() {
     <LegalLayout
       eyebrow="Legal · Terms"
       title="Terms of Service"
-      intro="The rules for using this Liveit instance and its Android tracker."
+      intro="The rules for using this Liveit instance and its browser extension."
     >
       <LegalSection title="1. Agreement">
         <p>
@@ -305,11 +289,11 @@ export function TermsPage() {
 
       <LegalSection title="2. The service">
         <p>
-          Liveit is a dashboard for phone time, app usage, focus sessions and
-          related reports. It can be self-hosted or operated as a hosted
-          service. Features may change, and the software is provided without a
-          guarantee of uninterrupted availability. Liveit is not a medical,
-          mental-health, employment or parental-control service.
+          Liveit is a dashboard for browsing time, focus sessions and related
+          reports. It can be self-hosted or operated as a hosted service.
+          Features may change, and the software is provided without a guarantee
+          of uninterrupted availability. Liveit is not a medical, mental-health,
+          employment or parental-control service.
         </p>
       </LegalSection>
 
@@ -317,9 +301,9 @@ export function TermsPage() {
         <p>
           The default sign-in method is Google OAuth. You are responsible for
           activity under your account and for keeping access to your Google
-          account and device tokens secure. Each account has its own isolated
-          data on the backend, and each device token is bound to one device. A
-          token used from a different device is revoked and every browser
+          account and browser tokens secure. Each account has its own isolated
+          data on the backend, and each device token is bound to one browser. A
+          token used from a different browser is revoked and every browser
           session for that account is signed out. Do not share tokens.
         </p>
       </LegalSection>
@@ -328,27 +312,25 @@ export function TermsPage() {
         <p>You agree not to:</p>
         <ul className="legal-list">
           <li>use Liveit unlawfully or to harm, monitor or harass another person;</li>
-          <li>install the tracker on a device without the owner&apos;s informed permission;</li>
+          <li>install the extension on a browser without the owner&apos;s informed permission;</li>
           <li>attempt to break authentication, access another workspace, or disrupt the service;</li>
           <li>reverse engineer or copy the software except where the law expressly permits it;</li>
           <li>use the service to build a competing dataset from other people&apos;s data.</li>
         </ul>
       </LegalSection>
 
-      <LegalSection title="5. Android permissions and focus mode">
+      <LegalSection title="5. Browser permissions and focus mode">
         <p>
-          The Android tracker needs Usage access and Accessibility to record app
-          time and enforce focus mode. You grant these permissions yourself and
-          can revoke them in Android Settings at any time.
+          The browser extension needs permission to see the active tab&apos;s
+          hostname so it can record browsing time. You grant this permission
+          yourself and can remove the extension at any time.
         </p>
         <p>
-          Focus mode sends apps that are not on your allowlist back to the home
-          screen. Essentials such as the home screen, phone, keyboard and
-          Settings stay available. It is a focus aid, not an unbypassable
-          parental control, kiosk or safety system. Do not rely on it for
-          emergencies, driving, medical monitoring or protecting another
-          person. You can always disable it from Android Settings or the web
-          timer.
+          Focus mode replaces sites that are not on your allowlist with a focus
+          screen. Sites you allow stay reachable. It is a focus aid, not an
+          unbypassable parental control, kiosk or safety system. Do not rely on
+          it for emergencies, driving, medical monitoring or protecting another
+          person. You can always stop the block from the web timer.
         </p>
       </LegalSection>
 
@@ -359,7 +341,7 @@ export function TermsPage() {
           in the <Link to="/privacy">Privacy Policy</Link>. The cookies and
           local preferences used to keep you signed in and remember your view
           are described in the <Link to="/cookies">Cookie Policy</Link>. You are
-          responsible for having the right to record usage on the device you
+          responsible for having the right to record browsing on the browser you
           connect.
         </p>
       </LegalSection>
@@ -367,9 +349,9 @@ export function TermsPage() {
       <LegalSection title="7. Intellectual property">
         <p>
           Liveit&apos;s name, design, code and content are owned by the operator
-          or its licensors. Google, Android and other third-party marks belong
-          to their owners. These Terms do not grant you ownership of the
-          software; they grant a limited, revocable right to use this instance.
+          or its licensors. Google and other third-party marks belong to their
+          owners. These Terms do not grant you ownership of the software; they
+          grant a limited, revocable right to use this instance.
         </p>
       </LegalSection>
 
@@ -393,12 +375,11 @@ export function TermsPage() {
 
       <LegalSection title="10. Disclaimers">
         <p>
-          Usage figures are estimates derived from Android events and may be
-          incomplete or inaccurate. Reel counts and focus classification are
-          heuristics. The service is provided &quot;as is&quot; and &quot;as
-          available&quot; to the fullest extent permitted by law, without
-          warranties of accuracy, fitness for a particular purpose or
-          non-infringement.
+          Usage figures are estimates derived from browser events and may be
+          incomplete or inaccurate. Focus classification is a heuristic. The
+          service is provided &quot;as is&quot; and &quot;as available&quot; to
+          the fullest extent permitted by law, without warranties of accuracy,
+          fitness for a particular purpose or non-infringement.
         </p>
       </LegalSection>
 
@@ -637,9 +618,9 @@ export function AccessibilityPage() {
             controlled by Google.
           </li>
           <li>
-            The Android Accessibility service is used for usage tracking and
-            focus mode, not as an assistive-technology feature. Its focus
-            blocking can always be disabled in Android Settings.
+            The browser extension records only the active tab&apos;s hostname.
+            Focus blocking can always be stopped from the web timer or by
+            removing the extension.
           </li>
         </ul>
       </LegalSection>
@@ -672,7 +653,7 @@ export function ContactPage() {
 
       <LegalSection title="General support">
         <p>
-          Questions about the dashboard, Android tracker or focus mode:{" "}
+          Questions about the dashboard, browser extension or focus mode:{" "}
           <Mail address={LEGAL.contactEmail} />.
         </p>
       </LegalSection>
@@ -765,8 +746,8 @@ export function DataDeletionPage() {
           permissions, clear cookies and site data for the app domain (including
           the local preferences listed in the{" "}
           <Link to="/cookies">Cookie Policy</Link>), and remove any backups you
-          keep. If the phone tracker is still installed, uninstall it or clear
-          its app data.
+          keep. If the browser extension is still installed, remove it from your
+          browser.
         </p>
       </LegalSection>
 

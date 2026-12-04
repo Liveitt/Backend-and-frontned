@@ -1,0 +1,114 @@
+import { api } from "./api";
+
+const PENDING_KEY = "liveit.focus.pending";
+const MAX_ATTEMPTS = 3;
+
+export interface PendingFocus {
+  /** Epoch ms when the focus block ends. */
+  endAt: number;
+  /** Full block length in minutes, exactly as the timer would log it. */
+  minutes: number;
+  /** Technique name, used as the session label. */
+  label: string;
+  /** Failed POST attempts, so a permanently bad request stops retrying. */
+  attempts?: number;
+}
+
+/**
+ * Remember a running focus block so it can be logged even if the Focus
+ * page unmounts before the countdown ends. Returns whether storage took
+ * the record (false in private mode, where nothing can be recovered).
+ */
+export function rememberPendingFocus(pending: PendingFocus): boolean {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingFocus(): void {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Read the pending block without removing it. */
+export function hasPendingFocus(): boolean {
+  try {
+    return window.localStorage.getItem(PENDING_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read and remove the pending block in one step — the Focus page uses
+ * this at completion so the shell's periodic flush cannot also log it.
+ */
+export function takePendingFocus(): PendingFocus | null {
+  const pending = readPendingFocus();
+  if (pending) clearPendingFocus();
+  return pending;
+}
+
+function readPendingFocus(): PendingFocus | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingFocus>;
+    if (typeof parsed.endAt !== "number" || typeof parsed.minutes !== "number") {
+      window.localStorage.removeItem(PENDING_KEY);
+      return null;
+    }
+    return {
+      endAt: parsed.endAt,
+      minutes: parsed.minutes,
+      label: typeof parsed.label === "string" ? parsed.label : "Focus",
+      attempts: typeof parsed.attempts === "number" ? parsed.attempts : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Log a focus block whose timer is no longer mounted.
+ *
+ * The countdown lives on the Focus page, but the block itself ends on
+ * wall-clock time. Navigating to another page, closing the tab or a
+ * mid-session deploy all used to drop the completed session silently —
+ * focus history, streaks and goal days missed it. The app shell runs this
+ * on a short interval; a block that has not finished yet is left alone.
+ */
+export async function flushPendingFocus(): Promise<void> {
+  const pending = readPendingFocus();
+  if (!pending || Date.now() < pending.endAt) return;
+  if ((pending.attempts ?? 0) >= MAX_ATTEMPTS) {
+    clearPendingFocus();
+    return;
+  }
+  // Clear before posting so a second tab cannot log the same block too.
+  clearPendingFocus();
+  try {
+    // An explicit stop clears `ends_at`; natural expiry leaves it set in
+    // the past. A block that was stopped early from the popup or the
+    // phone must not be reported as a full block later.
+    const lock = await api<{ ends_at_epoch_ms: number | null }>(
+      "/focus/lock",
+    );
+    if (lock.ends_at_epoch_ms == null) return;
+    await api("/focus-sessions", {
+      method: "POST",
+      body: JSON.stringify({ minutes: pending.minutes, label: pending.label }),
+    });
+    window.dispatchEvent(new Event("liveit:focus-logged"));
+  } catch {
+    // Put it back with the attempt counted so the next tick retries
+    // transient failures but gives up on a permanently rejected block.
+    rememberPendingFocus({ ...pending, attempts: (pending.attempts ?? 0) + 1 });
+  }
+}

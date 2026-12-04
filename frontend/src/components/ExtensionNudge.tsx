@@ -7,8 +7,8 @@ import { clientPlatform } from "../utils";
 /**
  * A non-blocking install prompt. The old first-run flow redirected desktop
  * visitors away from the dashboard until they installed the extension, which
- * made the app feel broken for anyone who only wanted to look around or track
- * their phone. This strip lets them keep the dashboard and install later.
+ * made the app feel broken for anyone who only wanted to look around first.
+ * This strip lets them keep the dashboard and install later.
  */
 export function ExtensionNudge() {
   const platform = useMemo(clientPlatform, []);
@@ -27,7 +27,6 @@ export function ExtensionNudge() {
   }
   if (
     location.pathname === "/app/extension" ||
-    location.pathname === "/app/setup" ||
     location.pathname === "/app/focus"
   ) {
     return null;
@@ -51,7 +50,7 @@ export function ExtensionNudge() {
         <strong>Browser tracking is off</strong>
         <p>
           Install the Liveit extension to record sites and block distractions
-          during focus mode. Your phone data still works without it.
+          during focus mode.
         </p>
       </div>
       <div className="extension-nudge-actions">

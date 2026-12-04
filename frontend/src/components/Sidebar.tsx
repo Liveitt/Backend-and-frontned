@@ -1,37 +1,24 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Activity,
-  CalendarDays,
-  ChevronDown,
   Globe2,
   House,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings2,
-  Sparkles,
   Target,
-  Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 
 const PRIMARY = [
   { to: "/app", label: "Home", icon: House, end: true },
-  { to: "/app/activity", label: "Activity", icon: Activity, end: false },
+  { to: "/app/browser", label: "Browser", icon: Globe2, end: false },
   { to: "/app/focus", label: "Focus", icon: Target, end: false },
 ];
 
-const EXPLORE = [
-  { to: "/app/insights", label: "Insights", icon: Sparkles, end: false },
-  { to: "/app/day", label: "Average day", icon: CalendarDays, end: false },
-  { to: "/app/browser", label: "Browser", icon: Globe2, end: false },
-];
-
 const STORAGE_KEY = "liveit.sidebar.collapsed";
-const EXPLORE_KEY = "liveit.sidebar.explore";
 
 function readFlag(key: string, fallback: boolean): boolean {
   try {
@@ -89,23 +76,8 @@ function SidebarLink({ item }: { item: Item }) {
 
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(() => readFlag(STORAGE_KEY, false));
-  const [showExplore, setShowExplore] = useState(() =>
-    readFlag(EXPLORE_KEY, true),
-  );
-  const [moreOpen, setMoreOpen] = useState(false);
-  const location = useLocation();
 
   useEffect(() => writeFlag(STORAGE_KEY, collapsed), [collapsed]);
-  useEffect(() => writeFlag(EXPLORE_KEY, showExplore), [showExplore]);
-  useEffect(() => setMoreOpen(false), [location.pathname]);
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMoreOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [moreOpen]);
 
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const isApple =
@@ -137,42 +109,10 @@ export function Sidebar() {
           <kbd className="nav-search-kbd">{shortcut}</kbd>
         </button>
 
-        <span className="nav-section-label">Daily</span>
+        <span className="nav-section-label">Workspace</span>
         {PRIMARY.map((item) => (
           <SidebarLink key={item.to} item={item} />
         ))}
-
-        <button
-          type="button"
-          className="nav-explore-toggle"
-          aria-expanded={showExplore}
-          onClick={() => setShowExplore((value) => !value)}
-        >
-          <span className="nav-section-label nav-section-label-inline">More</span>
-          <ChevronDown
-            size={13}
-            className={showExplore ? "flip" : ""}
-            aria-hidden="true"
-          />
-        </button>
-        {showExplore && (
-          <div className="nav-explore-items">
-            {EXPLORE.map((item) => (
-              <SidebarLink key={item.to} item={item} />
-            ))}
-          </div>
-        )}
-
-        <button
-          type="button"
-          className={`nav-item nav-more-toggle${moreOpen ? " active" : ""}`}
-          aria-expanded={moreOpen}
-          aria-label="More pages"
-          onClick={() => setMoreOpen((value) => !value)}
-        >
-          <Menu size={17} strokeWidth={1.9} aria-hidden="true" />
-          <span className="nav-label">More</span>
-        </button>
 
         <div className="nav-spacer" />
 
@@ -186,35 +126,6 @@ export function Sidebar() {
           }}
         />
       </nav>
-
-      {moreOpen && (
-        <>
-          <button
-            type="button"
-            className="mobile-more-backdrop"
-            aria-label="Close menu"
-            onClick={() => setMoreOpen(false)}
-          />
-          <div className="mobile-more-sheet" role="menu" aria-label="All pages">
-            <span className="nav-section-label">Explore</span>
-            {EXPLORE.map((item) => (
-              <SidebarLink key={item.to} item={item} />
-            ))}
-            <span className="nav-section-label">Account</span>
-            <SidebarLink
-              item={{ to: "/app/setup", label: "Setup", icon: Wrench, end: false }}
-            />
-            <SidebarLink
-              item={{
-                to: "/app/settings",
-                label: "Settings",
-                icon: Settings2,
-                end: false,
-              }}
-            />
-          </div>
-        </>
-      )}
 
       <div className="sidebar-foot">
         <button

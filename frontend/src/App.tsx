@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { MotionConfig } from "framer-motion";
 import {
   BrowserRouter,
@@ -17,30 +24,125 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { NetworkStatus } from "./components/NetworkStatus";
+import { PageSkeleton } from "./components/States";
 import { ensureExtensionPaired } from "./extension";
-import { LandingPage } from "./pages/Landing";
-import { HomePage } from "./pages/Home";
-import { ExtensionPage } from "./pages/Extension";
-import { InsightsPage } from "./pages/Insights";
-import { DayPage } from "./pages/Day";
-import { ActivityPage } from "./pages/Activity";
-import { AppDetailPage } from "./pages/AppDetail";
-import {
-  BrowserPage,
-  BrowserSitesPage,
-  BrowserSitePage,
-} from "./pages/Browser";
-import { FocusPage } from "./pages/Focus";
-import { SettingsPage } from "./pages/Settings";
-import { SetupPage } from "./pages/Setup";
-import {
-  AccessibilityPage,
-  ContactPage,
-  CookiePolicyPage,
-  DataDeletionPage,
-  PrivacyPage,
-  TermsPage,
-} from "./pages/Legal";
+import { flushPendingFocus } from "./focusSession";
+
+/**
+ * Route-level code splitting.
+ *
+ * The public landing page and the signed-out legal pages share nothing with
+ * the dashboard, so they should not pay for Recharts and every app screen.
+ * A tab that stayed open across a deploy can also ask for an asset hash that
+ * no longer exists; that case gets one automatic reload (once per session)
+ * and then an honest error state instead of a blank screen.
+ */
+const CHUNK_RETRY_KEY = "liveit.chunk-retry";
+
+function chunkFailedOnce(): boolean {
+  try {
+    if (sessionStorage.getItem(CHUNK_RETRY_KEY)) return false;
+    sessionStorage.setItem(CHUNK_RETRY_KEY, "1");
+    return true;
+  } catch {
+    // Storage blocked (private mode): never risk a reload loop.
+    return false;
+  }
+}
+
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  return lazy(async () => {
+    try {
+      const page = await load();
+      // A fresh chunk means the tab is current again; allow one more
+      // automatic reload if a future deploy goes stale mid-session.
+      try {
+        sessionStorage.removeItem(CHUNK_RETRY_KEY);
+      } catch {
+        // Storage blocked — the flag simply stays set.
+      }
+      return page;
+    } catch {
+      if (chunkFailedOnce()) {
+        window.location.reload();
+        return { default: () => null };
+      }
+      return { default: ChunkFailed };
+    }
+  });
+}
+
+function ChunkFailed() {
+  return (
+    <div className="auth-splash" role="alert">
+      <span className="brand-mark">
+        <span className="brand-pulse" />
+      </span>
+      <p>This page couldn&apos;t load.</p>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => window.location.reload()}
+      >
+        Refresh
+      </button>
+    </div>
+  );
+}
+
+function RouteSplash() {
+  return (
+    <div className="auth-splash">
+      <span className="brand-mark">
+        <span className="brand-pulse" />
+      </span>
+      <p>Loading…</p>
+    </div>
+  );
+}
+
+const LandingPage = lazyPage(() =>
+  import("./pages/Landing").then((m) => ({ default: m.LandingPage })),
+);
+const HomePage = lazyPage(() =>
+  import("./pages/Home").then((m) => ({ default: m.HomePage })),
+);
+const ExtensionPage = lazyPage(() =>
+  import("./pages/Extension").then((m) => ({ default: m.ExtensionPage })),
+);
+const BrowserPage = lazyPage(() =>
+  import("./pages/Browser").then((m) => ({ default: m.BrowserPage })),
+);
+const BrowserSitesPage = lazyPage(() =>
+  import("./pages/Browser").then((m) => ({ default: m.BrowserSitesPage })),
+);
+const BrowserSitePage = lazyPage(() =>
+  import("./pages/Browser").then((m) => ({ default: m.BrowserSitePage })),
+);
+const FocusPage = lazyPage(() =>
+  import("./pages/Focus").then((m) => ({ default: m.FocusPage })),
+);
+const SettingsPage = lazyPage(() =>
+  import("./pages/Settings").then((m) => ({ default: m.SettingsPage })),
+);
+const PrivacyPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })),
+);
+const TermsPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.TermsPage })),
+);
+const CookiePolicyPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.CookiePolicyPage })),
+);
+const DataDeletionPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.DataDeletionPage })),
+);
+const AccessibilityPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.AccessibilityPage })),
+);
+const ContactPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.ContactPage })),
+);
 
 function AuthSplash() {
   return (
@@ -125,6 +227,16 @@ function Shell() {
     };
   }, [user?.email]);
 
+  // A focus block ends on wall-clock time, wherever the user happens to
+  // be in the app. The Focus page logs its own completions, but a block
+  // that finishes while another page is open (or after the tab was
+  // closed and reopened) would otherwise never reach focus history.
+  useEffect(() => {
+    void flushPendingFocus();
+    const timer = window.setInterval(() => void flushPendingFocus(), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   return (
     <div className="shell">
       <Sidebar />
@@ -132,7 +244,9 @@ function Shell() {
         <div className="content-inner">
           <FocusStatusBar />
           <ExtensionNudge />
-          <Outlet />
+          <Suspense fallback={<PageSkeleton />}>
+            <Outlet />
+          </Suspense>
         </div>
       </div>
       <CommandPalette />
@@ -148,58 +262,72 @@ export default function App() {
           <BrowserRouter>
             <ScrollToTop />
             <NetworkStatus />
-            <Routes>
-              <Route path="/" element={<LandingPage />} />
-              <Route
-                path="/sites"
-                element={<Navigate to="/app/browser/all-sites" replace />}
-              />
-              <Route
-                path="/browser/all-sites"
-                element={<Navigate to="/app/browser/all-sites" replace />}
-              />
-              <Route
-                path="/browser/all_site"
-                element={<Navigate to="/app/browser/all-sites" replace />}
-              />
-              <Route path="/privacy" element={<PrivacyPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-              <Route path="/cookies" element={<CookiePolicyPage />} />
-              <Route path="/data-deletion" element={<DataDeletionPage />} />
-              <Route path="/accessibility" element={<AccessibilityPage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route
-                path="/app"
-                element={
-                  <Protected>
-                    <Shell />
-                  </Protected>
-                }
-              >
-                <Route index element={<HomePage />} />
-                <Route path="extension" element={<ExtensionPage />} />
-                <Route path="insights" element={<InsightsPage />} />
-                <Route path="day" element={<DayPage />} />
-                <Route path="activity" element={<ActivityPage />} />
-                <Route path="activity/:package" element={<AppDetailPage />} />
-                <Route path="browser" element={<BrowserPage />} />
-                <Route path="browser/all-sites" element={<BrowserSitesPage />} />
+            <Suspense fallback={<RouteSplash />}>
+              <Routes>
+                <Route path="/" element={<LandingPage />} />
                 <Route
-                  path="browser/all_site"
+                  path="/sites"
                   element={<Navigate to="/app/browser/all-sites" replace />}
                 />
                 <Route
-                  path="browser/sites"
+                  path="/browser/all-sites"
                   element={<Navigate to="/app/browser/all-sites" replace />}
                 />
-                <Route path="browser/:domain" element={<BrowserSitePage />} />
-                <Route path="focus" element={<FocusPage />} />
-                <Route path="setup" element={<SetupPage />} />
-                <Route path="settings" element={<SettingsPage />} />
-                <Route path="*" element={<Navigate to="/app" replace />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+                <Route
+                  path="/browser/all_site"
+                  element={<Navigate to="/app/browser/all-sites" replace />}
+                />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/cookies" element={<CookiePolicyPage />} />
+                <Route path="/data-deletion" element={<DataDeletionPage />} />
+                <Route path="/accessibility" element={<AccessibilityPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route
+                  path="/app"
+                  element={
+                    <Protected>
+                      <Shell />
+                    </Protected>
+                  }
+                >
+                  <Route index element={<HomePage />} />
+                  <Route path="extension" element={<ExtensionPage />} />
+                  <Route
+                    path="activity"
+                    element={<Navigate to="/app/browser" replace />}
+                  />
+                  <Route
+                    path="activity/:package"
+                    element={<Navigate to="/app/browser" replace />}
+                  />
+                  <Route
+                    path="insights"
+                    element={<Navigate to="/app" replace />}
+                  />
+                  <Route path="day" element={<Navigate to="/app" replace />} />
+                  <Route
+                    path="setup"
+                    element={<Navigate to="/app/extension" replace />}
+                  />
+                  <Route path="browser" element={<BrowserPage />} />
+                  <Route path="browser/all-sites" element={<BrowserSitesPage />} />
+                  <Route
+                    path="browser/all_site"
+                    element={<Navigate to="/app/browser/all-sites" replace />}
+                  />
+                  <Route
+                    path="browser/sites"
+                    element={<Navigate to="/app/browser/all-sites" replace />}
+                  />
+                  <Route path="browser/:domain" element={<BrowserSitePage />} />
+                  <Route path="focus" element={<FocusPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="*" element={<Navigate to="/app" replace />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
             <UpdateBanner />
             <CookieNotice />
           </BrowserRouter>
