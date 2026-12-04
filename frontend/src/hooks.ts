@@ -116,6 +116,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
   const [nonce, setNonce] = useState(0);
   const [cacheEpoch, setCacheEpoch] = useState(0);
   const lastPath = useRef<string | null>(path);
+  const lastEpoch = useRef(cacheEpoch);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 
@@ -138,7 +139,9 @@ export function useApi<T>(path: string | null): ApiState<T> {
 
     let alive = true;
     const pathChanged = lastPath.current !== path;
+    const epochChanged = lastEpoch.current !== cacheEpoch;
     lastPath.current = path;
+    lastEpoch.current = cacheEpoch;
     const previous = cache.get(path) as T | undefined;
     const cached =
       previous !== undefined
@@ -150,8 +153,8 @@ export function useApi<T>(path: string | null): ApiState<T> {
       setData(cached);
       setLoading(false);
     } else {
-      // Never leave another range's data on screen when the path changes.
-      if (pathChanged) setData(null);
+      // Never leave another range's or account's data on screen.
+      if (pathChanged || epochChanged) setData(null);
       setLoading(true);
     }
     setError(null);
