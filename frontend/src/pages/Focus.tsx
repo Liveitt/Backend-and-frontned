@@ -157,6 +157,12 @@ export function FocusPage() {
     resumeChecked.current = true;
     if (!lock.data.active) return;
     if ((lock.data.ends_at_epoch_ms ?? 0) <= Date.now()) return;
+    // Restore the method that started this lock. Without this, a reload
+    // resumed every lock as Pomodoro and logged the wrong focus minutes.
+    const resumed = TECHNIQUES.find(
+      (item) => item.name === (lock.data?.label || "").trim(),
+    );
+    if (resumed) setTechniqueId(resumed.id);
     setPhase("focus");
     setSecondsLeft(Math.max(1, lock.data.remaining_seconds));
     setRunning(true);

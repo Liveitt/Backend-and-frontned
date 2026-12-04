@@ -20,7 +20,8 @@ router = APIRouter(prefix="/api", tags=["focus"])
 
 class FocusLockUpdate(BaseModel):
     active: bool
-    minutes: int = Field(default=25, ge=1, le=240)
+    # Zero is valid for a stop request (and older extension builds send it).
+    minutes: int = Field(default=25, ge=0, le=240)
     label: str = Field(default="Focus", max_length=80)
 
 
@@ -77,10 +78,14 @@ def set_focus_lock(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
+    # Accept both the dashboard's session cookie and the paired device token
+    # used by the extension popup's emergency stop button.
+    user = resolve_request_user(request, db)
+    set_user_scope(user.id)
     profile = ensure_profile(db)
     if payload.active:
         profile.focus_lock_until = datetime.utcnow() + timedelta(
-            minutes=payload.minutes
+            minutes=max(1, payload.minutes)
         )
         profile.focus_lock_label = payload.label.strip() or "Focus"
     else:

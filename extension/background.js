@@ -208,6 +208,21 @@ function authHeaders(settings, deviceId, extra = {}) {
   return headers;
 }
 
+/**
+ * A fetch without a deadline can hang forever on a half-open connection. That
+ * used to leave the in-flight sync promise unresolved, which blocked every
+ * later sync behind it. Always fail after a bounded wait instead.
+ */
+async function fetchWithTimeout(url, options = {}, timeoutMs = 20_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function normalizeDomain(value) {
   return String(value || "")
     .trim()
@@ -246,11 +261,15 @@ async function refreshFocusLock() {
   };
   try {
     const deviceId = await getDeviceId();
-    const response = await fetch(`${settings.backendUrl}/api/focus/lock`, {
-      cache: "no-store",
-      credentials: "omit",
-      headers: authHeaders(settings, deviceId),
-    });
+    const response = await fetchWithTimeout(
+      `${settings.backendUrl}/api/focus/lock`,
+      {
+        cache: "no-store",
+        credentials: "omit",
+        headers: authHeaders(settings, deviceId),
+      },
+      10_000,
+    );
     if (response.ok) {
       const payload = await response.json();
       next = {
@@ -658,20 +677,23 @@ async function performSync(day = dayKey()) {
 
   try {
     const deviceId = await getDeviceId();
-    const response = await fetch(`${settings.backendUrl}/api/ingest/browser`, {
-      method: "POST",
-      headers: authHeaders(settings, deviceId, {
-        "Content-Type": "application/json",
-      }),
-      body: JSON.stringify({
-        day,
-        browser: browserName(),
-        sites,
-        sessions: sessions.slice(-800),
-      }),
-      cache: "no-store",
-      credentials: "omit",
-    });
+    const response = await fetchWithTimeout(
+      `${settings.backendUrl}/api/ingest/browser`,
+      {
+        method: "POST",
+        headers: authHeaders(settings, deviceId, {
+          "Content-Type": "application/json",
+        }),
+        body: JSON.stringify({
+          day,
+          browser: browserName(),
+          sites,
+          sessions: sessions.slice(-800),
+        }),
+        cache: "no-store",
+        credentials: "omit",
+      },
+    );
     if (!response.ok) {
       return { ok: false, reason: `backend ${response.status}` };
     }
@@ -921,19 +943,31 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "liveit-stop-focus") {
     enqueue(async () => {
       const settings = await getSettings();
-      if (!settings.token || !settings.account) {
+      if (!settings.token) {
         return { ok: false, reason: "not-paired" };
       }
       try {
-        const backend = normalizeBackend(settings.backend);
-        await fetch(`${backend}/api/focus/lock`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${settings.token}`,
+        const deviceId = await getDeviceId();
+        const response = await fetchWithTimeout(
+          `${settings.backendUrl}/api/focus/lock`,
+          {
+            method: "PUT",
+            headers: authHeaders(settings, deviceId, {
+              "Content-Type": "application/json",
+            }),
+            body: JSON.stringify({
+              active: false,
+              minutes: 0,
+              label: "Stopped",
+            }),
+            cache: "no-store",
+            credentials: "omit",
           },
-          body: JSON.stringify({ active: false, minutes: 0, label: "Stopped" }),
-        });
+          10_000,
+        );
+        if (!response.ok) {
+          return { ok: false, reason: `backend ${response.status}` };
+        }
         // Clear local focus cache
         await ext.storage.local.remove(FOCUS_KEY);
         // Update all tabs

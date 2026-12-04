@@ -13,7 +13,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { useExtensionStatus } from "../extension";
+import { useExtensionStatus, useExtensionSync } from "../extension";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
 
@@ -165,6 +165,12 @@ export function SetupPage() {
   useEffect(() => {
     refreshStatus();
   }, []);
+
+  // A sync started from this page (or by the extension) should refresh the
+  // connection badges immediately instead of waiting for a manual check.
+  useExtensionSync(() => {
+    void refreshStatus();
+  });
 
   const check = async () => {
     setChecking(true);

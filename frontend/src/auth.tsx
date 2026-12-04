@@ -47,11 +47,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (response.ok) {
         const payload = (await response.json()) as { user: AuthUser | null };
         setUser(payload.user ?? null);
-      } else {
+      } else if (response.status === 401 || response.status === 403) {
         setUser(null);
       }
+      // A 5xx or a network blip must not sign the user out of the open tab;
+      // keep the last known user and let the next request retry.
     } catch {
-      setUser(null);
+      // Keep the current user on a transient network failure.
     } finally {
       setLoading(false);
     }

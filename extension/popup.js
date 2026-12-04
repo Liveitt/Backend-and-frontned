@@ -132,8 +132,16 @@ options.addEventListener("click", (event) => {
 stopFocus.addEventListener("click", async () => {
   stopFocus.disabled = true;
   stopFocus.textContent = "Stopping...";
-  await send({ type: "liveit-stop-focus" });
-  setTimeout(refresh, 500);
+  const result = await send({ type: "liveit-stop-focus" });
+  stopFocus.disabled = false;
+  stopFocus.textContent = "Stop focus now";
+  if (!result?.ok) {
+    focusTimeLeft.textContent =
+      result?.reason === "not-paired"
+        ? "Connect this browser first"
+        : "Could not stop focus — try the dashboard";
+  }
+  await refresh();
 });
 
 refresh();

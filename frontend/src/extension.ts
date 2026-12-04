@@ -204,9 +204,9 @@ export function useExtensionSync(reload: () => void) {
     let lastRequest = 0;
     let lastReload = 0;
 
-    const request = () => {
+    const request = (force = false) => {
       const now = Date.now();
-      if (now - lastRequest < 500) return;
+      if (!force && now - lastRequest < 500) return;
       lastRequest = now;
       window.postMessage({ type: "liveit-sync-now" }, "*");
     };
@@ -224,10 +224,10 @@ export function useExtensionSync(reload: () => void) {
     const onVisibility = () => {
       // Returning from another site should refresh immediately instead of
       // waiting for the extension's next one-minute alarm.
-      if (document.visibilityState === "visible") request();
+      if (document.visibilityState === "visible") request(true);
     };
     // The extension was installed or enabled while this tab stayed open.
-    const onReady = () => request();
+    const onReady = () => request(true);
 
     window.addEventListener("message", onMessage);
     window.addEventListener("liveit-extension-ready", onReady);

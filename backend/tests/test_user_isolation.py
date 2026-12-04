@@ -374,6 +374,39 @@ class UserIsolationTest(unittest.TestCase):
         # The other account is untouched.
         self.assertEqual(self.two.get("/api/apps?days=1").status_code, 200)
 
+    def test_device_can_stop_focus_lock(self) -> None:
+        device = TestClient(app)
+        headers = self.device_headers(self.one_token, self.one_device)
+        started = device.put(
+            "/api/focus/lock",
+            json={"active": True, "minutes": 5, "label": "Test"},
+            headers=headers,
+        )
+        self.assertEqual(started.status_code, 200)
+        self.assertTrue(started.json()["active"])
+
+        stopped = device.put(
+            "/api/focus/lock",
+            json={"active": False, "minutes": 0, "label": "Stopped"},
+            headers=headers,
+        )
+        self.assertEqual(stopped.status_code, 200)
+        self.assertFalse(stopped.json()["active"])
+
+        # The dashboard's cookie session still works on the same endpoint.
+        web_started = self.one.put(
+            "/api/focus/lock",
+            json={"active": True, "minutes": 5, "label": "Web"},
+        )
+        self.assertEqual(web_started.status_code, 200)
+        self.assertTrue(web_started.json()["active"])
+        web_stopped = self.one.put(
+            "/api/focus/lock",
+            json={"active": False, "minutes": 1, "label": "Stopped"},
+        )
+        self.assertEqual(web_stopped.status_code, 200)
+        self.assertFalse(web_stopped.json()["active"])
+
     def test_device_reads_work_without_a_browser_session(self) -> None:
         device = TestClient(app)
         response = device.get(

@@ -54,6 +54,9 @@ logger = get_logger("main")
 PUBLIC_API_PREFIXES = ("/api/auth", "/api/health", "/api/ready", "/api/ingest")
 # The phone reads these without a browser session: it is the local tracker.
 PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
+# The paired browser extension and phone may also stop a focus lock with their
+# device token (the extension popup's emergency exit).
+PUBLIC_DEVICE_WRITES = {"/api/focus/lock"}
 
 
 def _ensure_profile_columns() -> None:
@@ -569,8 +572,10 @@ async def require_session(request: Request, call_next):
         return await call_next(request)
 
     path = request.url.path
-    public = path.startswith(PUBLIC_API_PREFIXES) or (
-        request.method == "GET" and path in PUBLIC_DEVICE_READS
+    public = (
+        path.startswith(PUBLIC_API_PREFIXES)
+        or (request.method == "GET" and path in PUBLIC_DEVICE_READS)
+        or (request.method == "PUT" and path in PUBLIC_DEVICE_WRITES)
     )
     user_id: int | None = None
     if path.startswith("/api") and not public:

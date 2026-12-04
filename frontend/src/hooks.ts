@@ -17,8 +17,15 @@ interface ApiState<T> {
  * see data instantly even on first page load.
  */
 const cache = new Map<string, unknown>();
-const CACHE_PREFIX = "liveit:api:";
-const CACHE_TIMESTAMP_PREFIX = "liveit:ts:";
+const CACHE_ROOT = "liveit:api:";
+const TIMESTAMP_ROOT = "liveit:ts:";
+// A cached response from an older deploy can have a different shape and crash
+// the page when it is painted before the fresh request returns. Namespacing by
+// build keeps every deploy on its own cache.
+const BUILD =
+  (import.meta.env.VITE_BUILD_SHA as string | undefined)?.slice(0, 12) || "dev";
+const CACHE_PREFIX = `${CACHE_ROOT}${BUILD}:`;
+const CACHE_TIMESTAMP_PREFIX = `${TIMESTAMP_ROOT}${BUILD}:`;
 const STALE_AFTER_MS = 5 * 60 * 1000; // 5 minutes
 
 function getCachedFromStorage<T>(path: string): { data: T | null; isStale: boolean } {
@@ -48,7 +55,7 @@ function clearCachedStorage() {
   try {
     const keys = Object.keys(window.localStorage);
     for (const key of keys) {
-      if (key.startsWith(CACHE_PREFIX) || key.startsWith(CACHE_TIMESTAMP_PREFIX)) {
+      if (key.startsWith(CACHE_ROOT) || key.startsWith(TIMESTAMP_ROOT)) {
         window.localStorage.removeItem(key);
       }
     }
