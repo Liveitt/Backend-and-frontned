@@ -61,6 +61,7 @@ export function SettingsPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [deviceName, setDeviceName] = useState("");
   const [newDeviceToken, setNewDeviceToken] = useState<string | null>(null);
   const [creatingDevice, setCreatingDevice] = useState(false);
@@ -439,15 +440,16 @@ export function SettingsPage() {
             </div>
           </div>
           <div className="account-row">
-            <span className="account-avatar">
-              {user?.picture ? (
+            <span className="account-avatar" aria-hidden="true">
+              {user?.picture && !avatarFailed ? (
                 <img
                   src={user.picture}
                   alt=""
                   referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
                 />
               ) : (
-                (user?.name?.[0] ?? "?")
+                (user?.name?.[0]?.toUpperCase() ?? "?")
               )}
             </span>
             <div className="account-copy">

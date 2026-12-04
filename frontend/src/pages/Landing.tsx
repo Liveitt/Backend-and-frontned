@@ -409,6 +409,10 @@ export function LandingPage() {
             <a className="landing-nav-link" href="/app">
               Open dashboard
             </a>
+          ) : config?.google ? (
+            <a className="landing-nav-link" href="/api/auth/google/login">
+              Sign in
+            </a>
           ) : (
             <a className="landing-nav-link" href="#join">
               Sign in
