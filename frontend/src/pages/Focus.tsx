@@ -417,33 +417,37 @@ export function FocusPage() {
           )}
 
           <div className="timer-actions">
-            {extensionBlocked && !running ? (
-              extension.status === "checking" ? (
-                <button
-                  type="button"
-                  className="btn btn-primary timer-main"
-                  disabled
-                >
-                  Checking extension…
-                </button>
+            <button
+              type="button"
+              className="btn btn-primary timer-main"
+              onClick={toggle}
+              disabled={extensionBlocked && !running}
+              title={
+                extensionBlocked && !running
+                  ? extension.status === "checking"
+                    ? "Checking for the browser extension…"
+                    : "Install the browser extension to start"
+                  : undefined
+              }
+            >
+              {extensionBlocked && !running ? (
+                <>
+                  <Play size={15} />
+                  {extension.status === "checking"
+                    ? "Checking extension…"
+                    : "Start"}
+                </>
+              ) : running ? (
+                <>
+                  <Pause size={15} /> Pause
+                </>
               ) : (
-                <Link
-                  to="/app/extension"
-                  className="btn btn-primary timer-main"
-                >
-                  <Download size={15} /> Download to start
-                </Link>
-              )
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary timer-main"
-                onClick={toggle}
-              >
-                {running ? <Pause size={15} /> : <Play size={15} />}
-                {running ? "Pause" : secondsLeft === 0 ? "Start again" : "Start"}
-              </button>
-            )}
+                <>
+                  <Play size={15} />{" "}
+                  {secondsLeft === 0 ? "Start again" : "Start"}
+                </>
+              )}
+            </button>
             <button
               type="button"
               className="btn btn-icon"

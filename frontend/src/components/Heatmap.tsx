@@ -12,7 +12,6 @@ const GREENS = [
   "#4be07a",
 ];
 
-const MINI_WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 interface Tip {
@@ -88,12 +87,10 @@ export function Heatmap({
     (cell) => cell.value > 0 && !cell.future,
   );
 
-  const renderFour = () => {
-    const sorted = [...data.days].sort((a, b) =>
-      a.date.localeCompare(b.date),
-    );
+  const renderStrip = (mode: "four" | "year") => {
+    const sorted = [...data.days].sort((a, b) => a.date.localeCompare(b.date));
     if (!sorted.length) return null;
-    const leading = sorted.length ? mondayIndex(parseDay(sorted[0].date)) : 0;
+    const leading = mondayIndex(parseDay(sorted[0].date));
     const flat: (HeatCell | null)[] = [
       ...Array.from({ length: leading }, () => null),
       ...sorted,
@@ -125,7 +122,7 @@ export function Heatmap({
     }
 
     return (
-      <div className="four-wrap">
+      <div className={`four-wrap strip-${mode}`}>
         <div className="four-inner">
           <div className="four-month-row" aria-hidden="true">
             {labels.map((label, i) => (
@@ -145,22 +142,30 @@ export function Heatmap({
               <span />
             </div>
             {weeks.map((week, wi) => (
-              <div className="four-week" key={wi}>
+              <div
+                className="four-week"
+                key={wi}
+                style={{ animationDelay: `${Math.min(wi * 35, 600)}ms` }}
+              >
                 {week.map((cell, di) => {
                   if (!cell) {
                     return <span key={di} className="four-cell blank" />;
                   }
+                  const order = wi * 7 + di;
+                  const lit = cell.value > 0 && !cell.future;
                   return (
                     <button
                       type="button"
                       key={cell.date}
                       className={`four-cell${cell.future ? " future" : ""}${
                         cell.date === todayIso ? " today" : ""
-                      }${cell.value > 0 && !cell.future ? " lit" : ""}`}
+                      }${lit ? " lit" : ""}`}
                       style={{
-                        background: cell.future
-                          ? undefined
-                          : swatch(cell.level),
+                        background: cell.future ? undefined : swatch(cell.level),
+                        animationDelay: `${Math.min(order * 7, 900)}ms`,
+                        ["--glow" as string]: lit
+                          ? `0 0 ${6 + cell.level * 3}px rgba(49, 187, 87, ${0.12 + cell.level * 0.06})`
+                          : undefined,
                       }}
                       onClick={() => open(cell)}
                       onMouseEnter={(event) => showTip(event, cell)}
@@ -181,89 +186,92 @@ export function Heatmap({
     );
   };
 
+  const renderFour = () => renderStrip("four");
+
   const renderYear = () => {
     const year = parseDay(data.start).getFullYear();
-    const monthKeys =
-      data.mode === "year"
-        ? Array.from({ length: 12 }, (_, month) => year * 12 + month)
-        : [
-            ...new Set(
-              data.days.map((cell) => {
-                const day = parseDay(cell.date);
-                return day.getFullYear() * 12 + day.getMonth();
-              }),
-            ),
-          ].sort((a, b) => a - b);
-
-    const months = monthKeys.map((key, index) => {
-      const monthYear = Math.floor(key / 12);
-      const month = key % 12;
-      const cells = data.days.filter((cell) => {
-        const day = parseDay(cell.date);
-        return day.getFullYear() === monthYear && day.getMonth() === month;
-      });
+    const months = Array.from({ length: 12 }, (_, month) => {
+      const cells = data.days
+        .filter((cell) => {
+          const d = parseDay(cell.date);
+          return d.getFullYear() === year && d.getMonth() === month;
+        })
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const total = cells.reduce((sum, cell) => sum + cell.value, 0);
+      const leading = cells.length ? mondayIndex(parseDay(cells[0].date)) : 0;
+      const flat: (HeatCell | null)[] = [
+        ...Array.from({ length: leading }, () => null),
+        ...cells,
+      ];
+      while (flat.length % 7 !== 0) flat.push(null);
+      const weeks: (HeatCell | null)[][] = [];
+      for (let i = 0; i < flat.length; i += 7) {
+        weeks.push(flat.slice(i, i + 7));
+      }
       return {
-        key,
-        index,
-        label: new Date(monthYear, month, 1).toLocaleDateString("en-US", {
+        label: new Date(year, month, 1).toLocaleDateString("en-US", {
           month: "short",
         }),
         cells,
+        weeks,
+        total,
       };
     });
 
     return (
-      <div
-        className={`year-blocks${
-          months.length === 5 || months.length === 6
-            ? ` months-${months.length}`
-            : ""
-        }`}
-      >
-        {months.map(({ key, index, label, cells }) => {
-          const leading = cells.length ? mondayIndex(parseDay(cells[0].date)) : 0;
-          const total = cells.reduce((sum, cell) => sum + cell.value, 0);
-          return (
-            <div
-              className={`month-block${total === 0 ? " empty-month" : ""}`}
-              key={key}
-              style={{ animationDelay: `${index * 35}ms` }}
-            >
-              <div className="month-block-head">
-                <span>{label}</span>
-                <em>{total === 0 ? "no data" : formatMinutes(total)}</em>
-              </div>
-              <div className="month-weekdays" aria-hidden="true">
-                {MINI_WEEKDAYS.map((day, index) => (
-                  <span key={`${day}-${index}`}>{day}</span>
-                ))}
-              </div>
-              <div className="month-days">
-                {Array.from({ length: leading }).map((_, index) => (
-                  <span className="day-cell blank" key={`lead-${index}`} />
-                ))}
-                {cells.map((cell) => (
-                  <button
-                    type="button"
-                    key={cell.date}
-                    className={`day-cell${cell.future ? " future" : ""}${
-                      cell.date === todayIso ? " today" : ""
-                    }`}
-                    style={{
-                      background: cell.future ? undefined : swatch(cell.level),
-                    }}
-                    onClick={() => open(cell)}
-                    onMouseEnter={(event) => showTip(event, cell)}
-                    onMouseLeave={() => setTip(null)}
-                    aria-label={cellLabel(cell, noun, !!onSelectDay)}
-                    aria-disabled={cell.future}
-                    tabIndex={cell.future ? -1 : 0}
-                  />
-                ))}
-              </div>
+      <div className="year-grid">
+        {months.map((month, monthIndex) => (
+          <div
+            className={`year-month${month.total === 0 ? " is-empty" : ""}`}
+            key={month.label + monthIndex}
+            style={{ animationDelay: `${Math.min(monthIndex * 30, 360)}ms` }}
+          >
+            <div className="year-month-head">
+              <span>{month.label}</span>
+              <em>
+                {month.total === 0 ? "—" : formatMinutes(month.total)}
+              </em>
             </div>
-          );
-        })}
+            <div className="year-month-body">
+              {month.weeks.map((week, wi) => (
+                <div className="four-week" key={wi}>
+                  {week.map((cell, di) => {
+                    if (!cell) {
+                      return <span key={di} className="four-cell blank" />;
+                    }
+                    const lit = cell.value > 0 && !cell.future;
+                    return (
+                      <button
+                        type="button"
+                        key={cell.date}
+                        className={`four-cell${cell.future ? " future" : ""}${
+                          cell.date === todayIso ? " today" : ""
+                        }${lit ? " lit" : ""}`}
+                        style={{
+                          background: cell.future
+                            ? undefined
+                            : swatch(cell.level),
+                          animationDelay: `${Math.min((monthIndex * 42 + wi * 7 + di) * 3, 700)}ms`,
+                          ["--glow" as string]: lit
+                            ? `0 0 ${6 + cell.level * 3}px rgba(49, 187, 87, ${0.12 + cell.level * 0.06})`
+                            : undefined,
+                        }}
+                        onClick={() => open(cell)}
+                        onMouseEnter={(event) => showTip(event, cell)}
+                        onMouseLeave={() => setTip(null)}
+                        onFocus={(event) => showTip(event, cell)}
+                        onBlur={() => setTip(null)}
+                        aria-label={cellLabel(cell, noun, !!onSelectDay)}
+                        aria-disabled={cell.future}
+                        tabIndex={cell.future ? -1 : 0}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     );
   };
@@ -271,6 +279,7 @@ export function Heatmap({
   const renderMonth = () => {
     const cells = data.days;
     const leading = cells.length ? mondayIndex(parseDay(cells[0].date)) : 0;
+    const trailing = (7 - ((leading + cells.length) % 7)) % 7;
 
     return (
       <div className="month-calendar-wrap">
@@ -284,33 +293,42 @@ export function Heatmap({
             <span className="month-day blank" key={`lead-${index}`} />
           ))}
           {cells.map((cell, index) => {
-            const dark = cell.level >= 4;
+            const d = parseDay(cell.date);
+            const lit = cell.value > 0 && !cell.future;
             return (
               <button
                 type="button"
                 key={cell.date}
                 className={`month-day${cell.future ? " future" : ""}${
                   cell.date === todayIso ? " today" : ""
-                }`}
+                }${lit ? " lit" : ""}`}
                 style={{
                   background: cell.future ? undefined : swatch(cell.level),
-                  color: dark ? "#04130a" : "#e9e3d9",
-                  animationDelay: `${index * 4}ms`,
+                  color: cell.level >= 4 ? "#04130a" : "#e9e3d9",
+                  animationDelay: `${Math.min(index * 6, 400)}ms`,
+                  ["--glow" as string]: lit
+                    ? `0 0 ${8 + cell.level * 4}px rgba(49, 187, 87, ${0.14 + cell.level * 0.05})`
+                    : undefined,
                 }}
                 onClick={() => open(cell)}
                 onMouseEnter={(event) => showTip(event, cell)}
                 onMouseLeave={() => setTip(null)}
+                onFocus={(event) => showTip(event, cell)}
+                onBlur={() => setTip(null)}
                 aria-label={cellLabel(cell, noun, !!onSelectDay)}
                 aria-disabled={cell.future}
                 tabIndex={cell.future ? -1 : 0}
               >
-                <span className="md-date">{parseDay(cell.date).getDate()}</span>
+                <span className="md-date">{d.getDate()}</span>
                 <span className="md-value">
                   {cell.value ? formatMinutes(cell.value) : ""}
                 </span>
               </button>
             );
           })}
+          {Array.from({ length: trailing }).map((_, index) => (
+            <span className="month-day blank" key={`trail-${index}`} />
+          ))}
         </div>
       </div>
     );

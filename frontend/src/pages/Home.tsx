@@ -8,7 +8,7 @@ import {
   Sector,
   Tooltip,
 } from "recharts";
-import { ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Film, Globe2, LayoutDashboard, MousePointerClick, Target, Timer } from "lucide-react";
+import { ArrowRight, BarChart3, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Eye, Film, Globe2, LayoutDashboard, MousePointerClick, Target, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
@@ -40,9 +40,9 @@ const SLICE = [
 ];
 
 const RANGE_OPTIONS = [
+  { value: "month", label: "Month" },
   { value: "four", label: "4M" },
   { value: "year", label: "Year" },
-  { value: "month", label: "Month" },
   { value: "week", label: "Week" },
 ];
 
@@ -74,7 +74,7 @@ function PieTip({ active, payload }: any) {
 }
 
 export function HomePage() {
-  const [range, setRange] = useState<Range>("four");
+  const [range, setRange] = useState<Range>("month");
   const [view, setView] = useState<"bars" | "circle">("circle");
   const [showAll, setShowAll] = useState(false);
   const [activeSlice, setActiveSlice] = useState<number | null>(null);
@@ -137,7 +137,7 @@ export function HomePage() {
   // The rhythm panel only exists in the detailed view, so skip its read in
   // simple mode and save a roundtrip on the default page.
   const patterns = useApi<PatternsResponse>(simple ? null : "/patterns?days=7");
-  const [bRange, setBRange] = useState<"four" | "year" | "month">("four");
+  const [bRange, setBRange] = useState<"four" | "year" | "month">("month");
   const bNow = new Date();
   const bTodayUtc = Date.UTC(
     bNow.getFullYear(),
@@ -341,7 +341,13 @@ export function HomePage() {
             >
               <div className="card-head browse-head">
                 <div>
-                  <h2 className="card-title">Browse map</h2>
+                  <h2 className="card-title">
+                    Browse map
+                    <span className="live-pill" title="Updates automatically">
+                      <i />
+                      Live
+                    </span>
+                  </h2>
                   <p className="card-sub">
                     {bHeat.start && bHeat.end
                       ? `${new Date(`${bHeat.start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date(`${bHeat.end}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · `
@@ -354,9 +360,9 @@ export function HomePage() {
                 <div className="heatmap-card-actions">
                   <Segmented
                     options={[
+                      { value: "month", label: "Month" },
                       { value: "four", label: "4M" },
                       { value: "year", label: "Year" },
-                      { value: "month", label: "Month" },
                     ]}
                     value={bRange}
                     onChange={(value) =>
@@ -379,6 +385,32 @@ export function HomePage() {
                 </div>
               </div>
               <Heatmap data={bHeat} noun="browsing" remainder="" />
+              {(() => {
+                const best = [...bDaily].sort((a, b) => b.minutes - a.minutes)[0];
+                return (
+                  <div className="browse-foot">
+                    {best && best.minutes > 0 ? (
+                      <span>
+                        Best{" "}
+                        <strong>
+                          {new Date(`${best.date}T12:00:00`).toLocaleDateString(
+                            "en-US",
+                            { weekday: "short", month: "short", day: "numeric" },
+                          )}
+                        </strong>{" "}
+                        · {formatMinutes(best.minutes)}
+                      </span>
+                    ) : (
+                      <span>No browsing yet — squares light up as you browse</span>
+                    )}
+                    <span className="sep">·</span>
+                    <span>one square = one day</span>
+                    <span className="browse-foot-right">
+                      hover any square for detail
+                    </span>
+                  </div>
+                );
+              })()}
             </motion.section>
 
             <motion.div
@@ -660,7 +692,8 @@ export function HomePage() {
                   : "Show simple overview"
               }
             >
-              {simple ? "📊 Detailed" : "👁️ Simple"}
+              {simple ? <BarChart3 size={15} /> : <Eye size={15} />}
+              {simple ? "Detailed" : "Simple"}
             </button>
           </>
         }

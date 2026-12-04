@@ -40,10 +40,13 @@ export function ActivityPage() {
     }
   });
   
-  const toggleView = () => {
-    setSimple(!simple);
+  const setViewMode = (detailed: boolean) => {
+    setSimple(!detailed);
     try {
-      window.localStorage.setItem("liveit.activity.simple", (!simple) ? "1" : "0");
+      window.localStorage.setItem(
+        "liveit.activity.simple",
+        detailed ? "0" : "1",
+      );
     } catch {
       /* private mode */
     }
@@ -124,15 +127,16 @@ export function ActivityPage() {
           : "Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
         }
         actions={
-          <button
-            type="button"
-            className={`btn ${!simple ? 'btn-primary' : ''}`}
-            onClick={toggleView}
-            aria-pressed={!simple}
-            title={simple ? "Show detailed analytics" : "Show simple overview"}
-          >
-            {simple ? "📊 Show Detailed Analysis" : "👁️ Simple View"}
-          </button>
+          <Segmented
+            options={[
+              { value: "simple", label: "Simple" },
+              { value: "detailed", label: "Detailed" },
+            ]}
+            value={simple ? "simple" : "detailed"}
+            onChange={(value) => setViewMode(value === "detailed")}
+            layoutId="activity-view"
+            label="Activity view"
+          />
         }
       />
 
@@ -366,7 +370,7 @@ export function ActivityPage() {
             ) : (
               <div className="simple-view-hint">
                 <p>
-                  <strong>Want deeper insights?</strong> Click "📊 Show Detailed Analysis" above 
+                  <strong>Want deeper insights?</strong> Switch to “Detailed” above
                   to see usage patterns, timelines, and category breakdowns.
                 </p>
               </div>
