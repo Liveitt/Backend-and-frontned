@@ -175,6 +175,19 @@ export function FocusPage() {
     };
   }, [lock.data?.active, running]);
 
+  // Warn user before leaving page during active focus session
+  useEffect(() => {
+    if (!lock.data?.active && !running) return;
+    
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      return (event.returnValue = "Focus mode is active. Are you sure you want to leave?");
+    };
+    
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [lock.data?.active, running]);
+
   // If the server lock expired while this timer is still running (for example
   // because a background tab throttled the countdown), put it back so sites
   // do not quietly unblock before the timer ends.

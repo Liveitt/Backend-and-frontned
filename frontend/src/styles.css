@@ -4,8 +4,9 @@
   --panel: rgba(233, 227, 217, 0.04);
   --border: rgba(233, 227, 217, 0.075);
   --border-strong: rgba(233, 227, 217, 0.13);
-  --text: #e9e3d9;
-  --muted: #aaa294;
+  --text: #f5efe5;
+  --text-secondary: #e9e3d9;
+  --muted: #b8b0a0;
   --dim: #9a9183;
   --faint: #8f8678;
   --green: #30d158;
@@ -54,9 +55,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14.5px;
-  line-height: 1.55;
-  letter-spacing: -0.004em;
+  font-size: 15px;
+  line-height: 1.6;
+  letter-spacing: -0.003em;
   font-feature-settings: "kern" 1, "liga" 1;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -13373,3 +13374,744 @@ samp {
     margin-left: 0;
   }
 }
+
+
+/* ---------- simple view enhancements ---------- */
+
+.home-stats-simple {
+  grid-template-columns: repeat(2, 1fr) !important;
+}
+
+.simple-view-hint {
+  padding: 14px 20px;
+  margin: 0 26px 18px;
+  border-radius: 10px;
+  background: var(--green-soft);
+  border: 1px solid rgba(48, 209, 88, 0.2);
+}
+
+.simple-view-hint p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.simple-view-hint strong {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.btn-toggle-view {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-toggle-view::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--green-soft), transparent);
+  opacity: 0;
+  transition: opacity 0.3s var(--spring);
+}
+
+.btn-toggle-view:hover::before {
+  opacity: 1;
+}
+
+@media (max-width: 680px) {
+  .home-stats-simple {
+    grid-template-columns: 1fr !important;
+  }
+  
+  .simple-view-hint {
+    margin: 0 18px 16px;
+    padding: 12px 16px;
+  }
+  
+  .simple-view-hint p {
+    font-size: 11.5px;
+  }
+}
+
+
+/* ---------- improved landing hero ---------- */
+
+.landing-benefits {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  max-width: 520px;
+  margin: 32px auto 40px;
+}
+
+.benefit-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(48, 209, 88, 0.08);
+  border: 1px solid rgba(48, 209, 88, 0.2);
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+  transition: all 0.3s var(--spring);
+}
+
+.benefit-item:hover {
+  background: rgba(48, 209, 88, 0.12);
+  border-color: rgba(48, 209, 88, 0.3);
+  transform: translateY(-2px);
+}
+
+.benefit-item svg {
+  flex-shrink: 0;
+  color: var(--green);
+}
+
+.google-btn-large {
+  padding: 16px 32px !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  min-height: 54px;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.google-btn-large:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.landing-note-inline {
+  margin-top: 16px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.landing-legal-consent {
+  margin-top: 24px;
+  font-size: 11px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.landing-legal-consent a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: rgba(233, 227, 217, 0.3);
+  transition: all 0.2s ease;
+}
+
+.landing-legal-consent a:hover {
+  color: var(--text);
+  text-decoration-color: var(--text);
+}
+
+@media (max-width: 680px) {
+  .landing-benefits {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin: 24px auto 32px;
+  }
+  
+  .benefit-item {
+    padding: 10px 14px;
+    font-size: 12.5px;
+  }
+  
+  .google-btn-large {
+    padding: 14px 24px !important;
+    font-size: 15px !important;
+    min-height: 50px;
+  }
+}
+
+/* ---------- engagement improvements ---------- */
+
+.landing-hero h1 {
+  animation: fadeInUp 0.8s var(--spring) both;
+}
+
+.landing-hero .landing-sub {
+  animation: fadeInUp 0.8s var(--spring) 0.1s both;
+}
+
+.landing-benefits {
+  animation: fadeInUp 0.8s var(--spring) 0.2s both;
+}
+
+.landing-cta {
+  animation: fadeInUp 0.8s var(--spring) 0.3s both;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero h1,
+  .landing-hero .landing-sub,
+  .landing-benefits,
+  .landing-cta {
+    animation: none;
+  }
+  
+  .benefit-item:hover,
+  .google-btn-large:hover {
+    transform: none;
+  }
+}
+
+/* ---------- sticky header on scroll ---------- */
+
+.landing-nav.scrolled {
+  background: rgba(23, 21, 18, 0.95);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(233, 227, 217, 0.1);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+
+/* ---------- trust section ---------- */
+
+.landing-trust {
+  max-width: 900px;
+  margin: 80px auto 60px;
+  padding: 0 32px;
+  text-align: center;
+}
+
+.trust-label {
+  margin: 0 0 32px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.trust-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+
+.trust-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 20px;
+  background: rgba(233, 227, 217, 0.03);
+  border: 1px solid rgba(233, 227, 217, 0.08);
+  border-radius: 14px;
+  transition: all 0.3s var(--spring);
+}
+
+.trust-stat:hover {
+  background: rgba(233, 227, 217, 0.05);
+  border-color: rgba(233, 227, 217, 0.12);
+  transform: translateY(-4px);
+}
+
+.trust-stat strong {
+  font-family: var(--font-serif);
+  font-size: 36px;
+  font-weight: 600;
+  color: var(--green);
+  line-height: 1;
+}
+
+.trust-stat span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 680px) {
+  .landing-trust {
+    margin: 60px auto 40px;
+  }
+  
+  .trust-stats {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  
+  .trust-stat {
+    padding: 20px;
+  }
+  
+  .trust-stat strong {
+    font-size: 32px;
+  }
+}
+
+
+/* ========================================
+   IMPROVED TYPOGRAPHY FOR READABILITY
+   ======================================== */
+
+/* ---------- Base Typography Scale ---------- */
+
+/* Main headings - Page titles */
+.page-title,
+.landing h1,
+h1 {
+  font-size: 48px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+}
+
+/* Section headings */
+.card-title,
+h2 {
+  font-size: 22px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+  margin-bottom: 8px !important;
+}
+
+/* Subsection headings */
+h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  margin-bottom: 8px;
+}
+
+/* Body text - paragraphs */
+p,
+.card-sub,
+.landing-sub {
+  font-size: 15px !important;
+  line-height: 1.65 !important;
+  letter-spacing: -0.002em !important;
+  margin-bottom: 12px !important;
+}
+
+/* Large body text - important descriptions */
+.landing-sub,
+.page-sub {
+  font-size: 17px !important;
+  line-height: 1.7 !important;
+  opacity: 0.95;
+}
+
+/* Small text - labels, hints */
+.eyebrow,
+.badge,
+.field-hint,
+.landing-note {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.01em !important;
+  font-weight: 500 !important;
+}
+
+/* Very small text - timestamps, footnotes */
+.timestamp,
+.legal-footnote,
+small {
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+}
+
+/* ---------- Button Text ---------- */
+
+button,
+.btn,
+.google-btn {
+  font-size: 15px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.002em !important;
+}
+
+.btn-primary,
+.google-btn-large {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+}
+
+/* ---------- Navigation Text ---------- */
+
+.landing-menu a,
+.sidebar-link {
+  font-size: 15px !important;
+  line-height: 1.5 !important;
+  font-weight: 500 !important;
+}
+
+/* ---------- Table Text ---------- */
+
+table th {
+  font-size: 13px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: uppercase;
+}
+
+table td {
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+}
+
+/* ---------- Stats & Numbers ---------- */
+
+.stat-value,
+.mini-value,
+.home-stat strong,
+.trust-stat strong {
+  font-size: 32px !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em !important;
+}
+
+.stat-label,
+.home-stat span {
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  font-weight: 500 !important;
+}
+
+/* ---------- Form Inputs ---------- */
+
+input,
+textarea,
+select {
+  font-size: 15px !important;
+  line-height: 1.5 !important;
+  padding: 12px 14px !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  font-size: 14px !important;
+  opacity: 0.6;
+}
+
+label {
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  font-weight: 600 !important;
+  margin-bottom: 8px !important;
+  display: block;
+}
+
+/* ---------- Lists ---------- */
+
+ul,
+ol {
+  font-size: 15px !important;
+  line-height: 1.65 !important;
+}
+
+li {
+  margin-bottom: 8px;
+}
+
+/* ---------- Code & Monospace ---------- */
+
+code,
+pre,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 14px !important;
+  line-height: 1.6 !important;
+}
+
+/* ---------- Emphasis & Strong ---------- */
+
+strong,
+b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+em,
+i {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+/* ---------- Links ---------- */
+
+a {
+  font-size: inherit;
+  text-decoration: none;
+  color: inherit;
+  transition: color 0.2s ease;
+}
+
+a:hover {
+  color: var(--green);
+}
+
+/* ---------- Responsive Typography ---------- */
+
+@media (max-width: 1024px) {
+  h1,
+  .landing h1 {
+    font-size: 42px !important;
+  }
+  
+  h2,
+  .card-title {
+    font-size: 20px !important;
+  }
+  
+  p,
+  .card-sub {
+    font-size: 15px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Tablet & Mobile optimization */
+  
+  h1,
+  .landing h1 {
+    font-size: 36px !important;
+    line-height: 1.25 !important;
+  }
+  
+  h2,
+  .card-title {
+    font-size: 19px !important;
+  }
+  
+  h3 {
+    font-size: 17px !important;
+  }
+  
+  p,
+  .card-sub,
+  body {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+  }
+  
+  .landing-sub,
+  .page-sub {
+    font-size: 16px !important;
+  }
+  
+  button,
+  .btn {
+    font-size: 15px !important;
+    padding: 12px 18px !important;
+    min-height: 48px;
+  }
+  
+  .stat-value,
+  .mini-value {
+    font-size: 28px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Small mobile - maximum readability */
+  
+  body {
+    font-size: 15px !important;
+  }
+  
+  h1,
+  .landing h1 {
+    font-size: 32px !important;
+    line-height: 1.3 !important;
+  }
+  
+  h2,
+  .card-title {
+    font-size: 18px !important;
+  }
+  
+  p {
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+  }
+  
+  button,
+  .btn {
+    font-size: 15px !important;
+    min-height: 48px;
+  }
+}
+
+/* ---------- Accessibility Overrides ---------- */
+
+/* User prefers larger text */
+@media (prefers-contrast: more) {
+  body {
+    font-size: 16px !important;
+  }
+  
+  p {
+    font-size: 16px !important;
+    line-height: 1.7 !important;
+  }
+  
+  button,
+  .btn {
+    font-size: 16px !important;
+  }
+}
+
+/* ---------- Touch Target Sizes ---------- */
+
+button,
+.btn,
+a.btn,
+input[type="button"],
+input[type="submit"] {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 12px 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Links should have adequate tap area */
+a {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---------- Line Length for Readability ---------- */
+
+p,
+.card-sub,
+.landing-sub,
+.legal-section p {
+  max-width: 75ch; /* Optimal line length: 50-75 characters */
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ---------- Contrast Helpers ---------- */
+
+.text-primary {
+  color: var(--text) !important;
+  font-weight: 600;
+}
+
+.text-secondary {
+  color: var(--text-secondary) !important;
+}
+
+.text-muted {
+  color: var(--muted) !important;
+}
+
+.text-large {
+  font-size: 17px !important;
+  line-height: 1.7 !important;
+}
+
+.text-small {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+/* ---------- Focus Indicators ---------- */
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ---------- Selection ---------- */
+
+::selection {
+  background: var(--green);
+  color: var(--bg);
+  text-shadow: none;
+}
+
+/* ---------- Card & Panel Text ---------- */
+
+.card {
+  padding: 24px 28px !important;
+}
+
+.card-head {
+  padding: 24px 28px 18px !important;
+  margin-bottom: 0 !important;
+}
+
+.card-title {
+  margin-bottom: 6px !important;
+}
+
+.card-sub {
+  margin-top: 6px !important;
+  margin-bottom: 0 !important;
+  opacity: 0.9;
+}
+
+/* ---------- Legal Page Typography ---------- */
+
+.legal-layout p {
+  font-size: 15px !important;
+  line-height: 1.7 !important;
+  margin-bottom: 16px !important;
+}
+
+.legal-layout h2 {
+  font-size: 24px !important;
+  margin-top: 32px !important;
+  margin-bottom: 12px !important;
+}
+
+.legal-layout li {
+  font-size: 15px !important;
+  line-height: 1.65 !important;
+  margin-bottom: 10px !important;
+}
+
+/* ---------- Empty States ---------- */
+
+.empty-note,
+.waiting-hero p {
+  font-size: 15px !important;
+  line-height: 1.65 !important;
+  color: var(--muted) !important;
+}
+
+/* ---------- Error Messages ---------- */
+
+.error-message,
+.landing-alert {
+  font-size: 14px !important;
+  line-height: 1.6 !important;
+  font-weight: 500 !important;
+}
+
+/* ========================================
+   END TYPOGRAPHY IMPROVEMENTS
+   ======================================== */

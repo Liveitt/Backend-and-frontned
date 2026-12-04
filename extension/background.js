@@ -711,6 +711,9 @@ async function status() {
       active: Boolean(focus?.active),
       label: focus?.label || "Focus",
       endsAtEpochMs: focus?.endsAtEpochMs || null,
+      remainingSeconds: focus?.active && focus?.endsAtEpochMs 
+        ? Math.max(0, Math.floor((focus.endsAtEpochMs - Date.now()) / 1000))
+        : 0,
       allowedDomains: focus?.allowedDomains || [],
     },
   };
@@ -880,6 +883,38 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === "liveit-focus") {
     getFocusLock(true).then(sendResponse);
+    return true;
+  }
+  if (message?.type === "liveit-stop-focus") {
+    enqueue(async () => {
+      const settings = await getSettings();
+      if (!settings.token || !settings.account) {
+        return { ok: false, reason: "not-paired" };
+      }
+      try {
+        const backend = normalizeBackend(settings.backend);
+        await fetch(`${backend}/api/focus/lock`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${settings.token}`,
+          },
+          body: JSON.stringify({ active: false, minutes: 0, label: "Stopped" }),
+        });
+        // Clear local focus cache
+        await ext.storage.local.remove(FOCUS_KEY);
+        // Update all tabs
+        const focus = await getFocusLock(true);
+        const tabs = await ext.tabs.query({});
+        for (const tab of tabs) {
+          if (!tab.id || !tab.url) continue;
+          await enforceFocus(tab.id, tab.url).catch(() => {});
+        }
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, reason: String(error.message || error) };
+      }
+    }).then(sendResponse);
     return true;
   }
   return false;

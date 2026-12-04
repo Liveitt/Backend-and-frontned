@@ -9,6 +9,9 @@ const lastSync = document.getElementById("lastSync");
 const sync = document.getElementById("sync");
 const options = document.getElementById("options");
 const dashboard = document.getElementById("dashboard");
+const focusEmergency = document.getElementById("focusEmergency");
+const focusTimeLeft = document.getElementById("focusTimeLeft");
+const stopFocus = document.getElementById("stopFocus");
 
 function formatMinutes(value) {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
@@ -63,14 +66,32 @@ function renderSites(items) {
   }
 }
 
+function formatTimeLeft(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 async function refresh() {
   const result = await send({ type: "liveit-status" });
   if (!result) {
     state.textContent = "starting";
     return;
   }
-  state.textContent = result.focus?.active ? "focus mode" : "tracking";
-  state.classList.toggle("focus", Boolean(result.focus?.active));
+  
+  const focusActive = Boolean(result.focus?.active);
+  state.textContent = focusActive ? "focus mode" : "tracking";
+  state.classList.toggle("focus", focusActive);
+  
+  // Show/hide emergency focus exit
+  if (focusActive) {
+    focusEmergency.style.display = "block";
+    const remaining = result.focus?.remainingSeconds || 0;
+    focusTimeLeft.textContent = `${formatTimeLeft(remaining)} remaining`;
+  } else {
+    focusEmergency.style.display = "none";
+  }
+  
   total.textContent = formatMinutes(result.totalMinutes);
   totalSub.textContent = `browser time today · ${result.totalOpens ?? 0} visit${(result.totalOpens ?? 0) === 1 ? "" : "s"}`;
   current.textContent = result.current
@@ -106,6 +127,13 @@ sync.addEventListener("click", async () => {
 options.addEventListener("click", (event) => {
   event.preventDefault();
   ext.runtime.openOptionsPage();
+});
+
+stopFocus.addEventListener("click", async () => {
+  stopFocus.disabled = true;
+  stopFocus.textContent = "Stopping...";
+  await send({ type: "liveit-stop-focus" });
+  setTimeout(refresh, 500);
 });
 
 refresh();

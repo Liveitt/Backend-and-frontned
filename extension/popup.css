@@ -223,3 +223,68 @@ button:disabled {
   line-height: 1.6;
   color: var(--faint);
 }
+
+/* Emergency Focus Exit */
+.focus-emergency {
+  background: linear-gradient(135deg, #2a1810 0%, #1a0f0a 100%);
+  border: 1px solid #d62828;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 16px 0;
+}
+
+.focus-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ff6b6b;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.focus-warning svg {
+  color: #d62828;
+}
+
+.focus-time {
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff5e8;
+  text-align: center;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-emergency {
+  width: 100%;
+  background: #d62828;
+  color: white;
+  border: none;
+  padding: 10px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.btn-emergency:hover {
+  background: #b82020;
+}
+
+.btn-emergency:active {
+  background: #a01818;
+}
+
+.btn-emergency:disabled {
+  background: #6a4848;
+  cursor: not-allowed;
+}
+
+.focus-hint {
+  font-size: 11px;
+  color: #938a7d;
+  text-align: center;
+  margin: 8px 0 0 0;
+}

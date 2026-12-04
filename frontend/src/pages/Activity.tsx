@@ -32,6 +32,23 @@ export function ActivityPage() {
   const navigate = useNavigate();
   const [popularRange, setPopularRange] = useState<"week" | "month">("week");
   const [analysisDays, setAnalysisDays] = useState("30");
+  const [simple, setSimple] = useState(() => {
+    try {
+      return window.localStorage.getItem("liveit.activity.simple") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  
+  const toggleView = () => {
+    setSimple(!simple);
+    try {
+      window.localStorage.setItem("liveit.activity.simple", (!simple) ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
+  
   const overview = useApi<AppsOverview>("/apps?days=90");
   const overall = useApi<AppAnalysis>(`/usage/analysis?days=${analysisDays}`);
   const categories = useApi<ReportResponse>(`/report?days=${analysisDays}`);
@@ -98,7 +115,21 @@ export function ActivityPage() {
       <PageHeader
         eyebrow={todayLabel}
         title="Activity"
-        subtitle="Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
+        subtitle={simple 
+          ? "Quick view of today's usage and top apps"
+          : "Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
+        }
+        actions={
+          <button
+            type="button"
+            className={`btn ${!simple ? 'btn-primary' : ''}`}
+            onClick={toggleView}
+            aria-pressed={!simple}
+            title={simple ? "Show detailed analytics" : "Show simple overview"}
+          >
+            {simple ? "📊 Show Detailed Analysis" : "👁️ Simple View"}
+          </button>
+        }
       />
 
       <div className="home-stack">
@@ -114,19 +145,21 @@ export function ActivityPage() {
             <motion.section className="card popular-card">
               <div className="card-head">
                 <div>
-                  <h2 className="card-title">Most used app</h2>
-                  <p className="card-sub">By app time</p>
+                  <h2 className="card-title">{simple ? "Top App" : "Most used app"}</h2>
+                  <p className="card-sub">{simple ? `This ${popularRange}` : "By app time"}</p>
                 </div>
-                <Segmented
-                  options={[
-                    { value: "week", label: "Week" },
-                    { value: "month", label: "Month" },
-                  ]}
-                  value={popularRange}
-                  onChange={(value) => setPopularRange(value as "week" | "month")}
-                  layoutId="popular-range"
-                  label="Popular app range"
-                />
+                {!simple && (
+                  <Segmented
+                    options={[
+                      { value: "week", label: "Week" },
+                      { value: "month", label: "Month" },
+                    ]}
+                    value={popularRange}
+                    onChange={(value) => setPopularRange(value as "week" | "month")}
+                    layoutId="popular-range"
+                    label="Popular app range"
+                  />
+                )}
               </div>
               {featured ? (
                 <button
@@ -305,55 +338,66 @@ export function ActivityPage() {
                   Every app together · last {analysisDays} days
                 </p>
               </div>
-              <Segmented
-                options={[
-                  { value: "7", label: "7D" },
-                  { value: "30", label: "30D" },
-                  { value: "90", label: "90D" },
-                ]}
-                value={analysisDays}
-                onChange={setAnalysisDays}
-                layoutId="overall-range"
-                label="Overall analysis range"
-              />
-            </div>
-
-            {overall.data ? (
-              <AnalysisBlock data={overall.data} />
-            ) : overall.loading ? (
-              <p className="empty-note">Loading analysis…</p>
-            ) : (
-              <p className="empty-note">No usage in this range yet.</p>
-            )}
-          </motion.section>
-
-          <motion.section className="card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">By category</h2>
-                <p className="card-sub">
-                  Social, productivity, entertainment and the rest · last{" "}
-                  {analysisDays} days
-                </p>
-              </div>
-              {categories.data && (
-                <span className="badge">
-                  {categories.data.categories.length} categories
-                </span>
+              {!simple && (
+                <Segmented
+                  options={[
+                    { value: "7", label: "7D" },
+                    { value: "30", label: "30D" },
+                    { value: "90", label: "90D" },
+                  ]}
+                  value={analysisDays}
+                  onChange={setAnalysisDays}
+                  layoutId="overall-range"
+                  label="Overall analysis range"
+                />
               )}
             </div>
 
-            {categories.data ? (
-              <CategoryBreakdown categories={categories.data.categories} />
-            ) : categories.loading ? (
-              <p className="empty-note">Loading categories…</p>
+            {!simple && overall.data ? (
+              <AnalysisBlock data={overall.data} />
+            ) : !simple && overall.loading ? (
+              <p className="empty-note">Loading analysis…</p>
+            ) : !simple ? (
+              <p className="empty-note">No usage in this range yet.</p>
             ) : (
-              <p className="empty-note">No category data in this range.</p>
+              <div className="simple-view-hint">
+                <p>
+                  <strong>Want deeper insights?</strong> Click "📊 Show Detailed Analysis" above 
+                  to see usage patterns, timelines, and category breakdowns.
+                </p>
+              </div>
             )}
           </motion.section>
+
+          {!simple && (
+            <motion.section className="card">
+              <div className="card-head">
+                <div>
+                  <h2 className="card-title">By category</h2>
+                  <p className="card-sub">
+                    Social, productivity, entertainment and the rest · last{" "}
+                    {analysisDays} days
+                  </p>
+                </div>
+                {categories.data && (
+                  <span className="badge">
+                    {categories.data.categories.length} categories
+                  </span>
+                )}
+              </div>
+
+              {categories.data ? (
+                <CategoryBreakdown categories={categories.data.categories} />
+              ) : categories.loading ? (
+                <p className="empty-note">Loading categories…</p>
+              ) : (
+                <p className="empty-note">No category data in this range.</p>
+              )}
+            </motion.section>
+          )}
             </>
           )}
-        {browserReport.data?.has_data && (
+        {!simple && browserReport.data?.has_data && (
           <motion.section className="card">
             <div className="card-head">
               <div>

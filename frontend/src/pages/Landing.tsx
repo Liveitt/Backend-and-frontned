@@ -336,6 +336,7 @@ export function LandingPage() {
   const focusActive = Boolean(lock.data?.active);
   const [config, setConfig] = useState<{ google: boolean } | null>(null);
   const [tour, setTour] = useState("overview");
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const authError = new URLSearchParams(window.location.search).get("auth");
   const failedRedirect = new URLSearchParams(window.location.search).get(
@@ -350,6 +351,14 @@ export function LandingPage() {
         else setConfig({ google: false });
       })
       .catch(() => setConfig({ google: false }));
+  }, []);
+  
+  useEffect(() => {
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 50);
+    };
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   const signOut = async () => {
@@ -374,7 +383,7 @@ export function LandingPage() {
 
   return (
     <main className="landing">
-      <header className="landing-nav">
+      <header className={`landing-nav ${isScrolled ? 'scrolled' : ''}`}>
         <a className="landing-brand" href="/">
           <span className="brand-mark">
             <span className="brand-pulse" />
@@ -403,25 +412,42 @@ export function LandingPage() {
       </header>
 
       <section className="landing-hero">
-        <span className="eyebrow">Screen time, with intention</span>
+        <span className="eyebrow">Take back your time</span>
         <h1>
-          See the shape
+          Know where your
           <br />
-          <em>of your day.</em>
+          <em>attention goes.</em>
         </h1>
         <p className="landing-sub">
-          Liveit turns your phone and browser activity into a clear picture of
-          your attention — then helps you protect the hours that matter. One
-          private workspace for your screen time, your focus sessions and the
-          progress you can actually see.
+          A private dashboard that shows exactly how you spend your time on phone and browser — 
+          then helps you focus on what actually matters. No judgment. Just clarity.
         </p>
+        
+        <div className="landing-benefits">
+          <div className="benefit-item">
+            <Check size={18} />
+            <span>Track time automatically</span>
+          </div>
+          <div className="benefit-item">
+            <Check size={18} />
+            <span>Visual focus heatmap</span>
+          </div>
+          <div className="benefit-item">
+            <Check size={18} />
+            <span>Block distractions</span>
+          </div>
+          <div className="benefit-item">
+            <Check size={18} />
+            <span>100% private data</span>
+          </div>
+        </div>
 
         <div className="landing-cta" id="join">
           {user ? (
             <>
-              <a className="google-btn" href="/app">
-                Open dashboard
-                <ArrowRight size={16} />
+              <a className="google-btn google-btn-large" href="/app">
+                Open Your Dashboard
+                <ArrowRight size={18} />
               </a>
               <button
                 type="button"
@@ -434,35 +460,33 @@ export function LandingPage() {
                     : undefined
                 }
               >
-                {focusActive ? "Focus mode · sign-out locked" : "Sign out"}
+                {focusActive ? "Focus mode active" : "Sign out"}
               </button>
             </>
           ) : config === null || loading ? (
-            <span className="google-btn is-loading">Preparing sign-in…</span>
+            <span className="google-btn google-btn-large is-loading">Loading...</span>
           ) : (
             <>
               {config.google ? (
-                <a className="google-btn" href="/api/auth/google/login">
+                <a className="google-btn google-btn-large" href="/api/auth/google/login">
                   <GoogleMark />
-                  Continue with Google
+                  Start Free with Google
                 </a>
               ) : (
-                <span className="google-btn is-loading">
-                  Sign-in is temporarily unavailable
+                <span className="google-btn google-btn-large is-loading">
+                  Sign-in temporarily unavailable
                 </span>
               )}
+              <p className="landing-note-inline">
+                Free forever · No credit card · 2-minute setup
+              </p>
             </>
           )}
         </div>
 
-        <p className="landing-note">
-          {user
-            ? `Signed in as ${user.email}.`
-            : "Free to use. No ads. Your data stays yours."}
-        </p>
         <p className="landing-legal-consent">
-          By continuing, you agree to our <Link to="/terms">Terms</Link> and
-          acknowledge our <Link to="/privacy">Privacy Policy</Link>.
+          By continuing, you agree to our <Link to="/terms">Terms</Link> and{" "}
+          <Link to="/privacy">Privacy Policy</Link>.
         </p>
 
         {message && (
@@ -470,6 +494,24 @@ export function LandingPage() {
             {message}
           </p>
         )}
+      </section>
+      
+      <section className="landing-trust">
+        <p className="trust-label">Trusted by people who value their time</p>
+        <div className="trust-stats">
+          <div className="trust-stat">
+            <strong>100%</strong>
+            <span>Private</span>
+          </div>
+          <div className="trust-stat">
+            <strong>0</strong>
+            <span>Ads</span>
+          </div>
+          <div className="trust-stat">
+            <strong>Free</strong>
+            <span>Forever</span>
+          </div>
+        </div>
       </section>
 
       <RevealGroup className="landing-showcase">
