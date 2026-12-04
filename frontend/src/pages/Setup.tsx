@@ -13,6 +13,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { useExtensionStatus } from "../extension";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
 
@@ -147,6 +148,8 @@ export function SetupPage() {
   const [browserChecking, setBrowserChecking] = useState(false);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SetupStatus | null>(null);
+  const extension = useExtensionStatus();
+  const extensionInstalled = extension.status === "installed";
 
   const refreshStatus = async () => {
     try {
@@ -245,7 +248,9 @@ export function SetupPage() {
     >
       {sourceStatus.browser.connected
         ? `Connected · ${sourceStatus.browser.days}d`
-        : "Not connected"}
+        : extensionInstalled
+          ? "Installed · waiting for sync"
+          : "Not connected"}
     </span>
   ) : null;
 
@@ -385,62 +390,90 @@ export function SetupPage() {
             {browserBadge}
           </div>
 
-          <div className="setup-download-panel">
-            <div className="setup-download-copy">
-              <span className="setup-download-eyebrow">
-                Recommended for{" "}
-                {platform.isFirefox
-                  ? "Firefox"
-                  : platform.isChromium
-                    ? "Chrome / Edge"
-                    : "your browser"}
-              </span>
-              <strong>
-                {platform.isFirefox ? "Firefox build" : "Chrome / Edge build"}
-              </strong>
-              <p>
-                Unzip it, load it once, and leave it running. Hostnames only —
-                never page content or full URLs.
-              </p>
+          {extensionInstalled ? (
+            <div className="setup-download-panel">
+              <div className="setup-download-copy">
+                <span className="setup-download-eyebrow">Installed</span>
+                <strong>Extension connected</strong>
+                <p>
+                  Your browser records will appear here shortly. The first sync
+                  runs automatically — keep browsing for a moment.
+                </p>
+              </div>
+              <div className="setup-download-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    window.postMessage({ type: "liveit-sync-now" }, "*")
+                  }
+                >
+                  <RefreshCw size={14} />
+                  Sync now
+                </button>
+                <Link to="/app/browser" className="btn">
+                  Open browser
+                </Link>
+              </div>
             </div>
-            <div className="setup-download-actions">
-              {platform.isFirefox ? (
-                <>
-                  <a
-                    className="btn btn-primary"
-                    href="/liveit-firefox.zip"
-                    download
-                  >
-                    <Download size={14} />
-                    Download Firefox
-                  </a>
-                  <a
-                    className="btn"
-                    href="/liveit-browser-extension.zip"
-                    download
-                  >
-                    <Download size={14} />
-                    Chrome / Edge
-                  </a>
-                </>
-              ) : (
-                <>
-                  <a
-                    className="btn btn-primary"
-                    href="/liveit-browser-extension.zip"
-                    download
-                  >
-                    <Download size={14} />
-                    Download extension
-                  </a>
-                  <a className="btn" href="/liveit-firefox.zip" download>
-                    <Download size={14} />
-                    Firefox build
-                  </a>
-                </>
-              )}
+          ) : (
+            <div className="setup-download-panel">
+              <div className="setup-download-copy">
+                <span className="setup-download-eyebrow">
+                  Recommended for{" "}
+                  {platform.isFirefox
+                    ? "Firefox"
+                    : platform.isChromium
+                      ? "Chrome / Edge"
+                      : "your browser"}
+                </span>
+                <strong>
+                  {platform.isFirefox ? "Firefox build" : "Chrome / Edge build"}
+                </strong>
+                <p>
+                  Unzip it, load it once, and leave it running. Hostnames only —
+                  never page content or full URLs.
+                </p>
+              </div>
+              <div className="setup-download-actions">
+                {platform.isFirefox ? (
+                  <>
+                    <a
+                      className="btn btn-primary"
+                      href="/liveit-firefox.zip"
+                      download
+                    >
+                      <Download size={14} />
+                      Download Firefox
+                    </a>
+                    <a
+                      className="btn"
+                      href="/liveit-browser-extension.zip"
+                      download
+                    >
+                      <Download size={14} />
+                      Chrome / Edge
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <a
+                      className="btn btn-primary"
+                      href="/liveit-browser-extension.zip"
+                      download
+                    >
+                      <Download size={14} />
+                      Download extension
+                    </a>
+                    <a className="btn" href="/liveit-firefox.zip" download>
+                      <Download size={14} />
+                      Firefox build
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           <ol className="setup-steps setup-steps-rich">
             <li className="setup-step">

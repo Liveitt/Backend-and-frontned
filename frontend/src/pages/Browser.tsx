@@ -9,21 +9,67 @@ import { motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Download,
   Globe2,
   Puzzle,
+  RefreshCw,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import { useExtensionSync } from "../extension";
+import { useExtensionStatus, useExtensionSync } from "../extension";
 import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
 import type { BrowserReport } from "../types";
 
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);
+  const extension = useExtensionStatus();
+  const requestSync = () =>
+    window.postMessage({ type: "liveit-sync-now" }, "*");
+
+  if (extension.status === "checking") {
+    return (
+      <section className="setup-banner browser-setup-banner">
+        <span className="setup-banner-icon">
+          <RefreshCw size={18} />
+        </span>
+        <div className="setup-banner-copy">
+          <strong>Checking this browser…</strong>
+          <p>Looking for the Liveit extension and its first sync.</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (extension.status === "installed") {
+    return (
+      <section className="setup-banner browser-setup-banner">
+        <span className="setup-banner-icon">
+          <CheckCircle2 size={18} />
+        </span>
+        <div className="setup-banner-copy">
+          <strong>Extension installed</strong>
+          <p>
+            Your records will appear here shortly. The first sync runs
+            automatically — keep browsing for a moment and this page will fill
+            itself.
+          </p>
+        </div>
+        <div className="setup-actions">
+          <button type="button" className="btn btn-primary" onClick={requestSync}>
+            <RefreshCw size={14} /> Sync now
+          </button>
+          <Link to="/app/extension" className="btn">
+            Check connection
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <>
       <section className="setup-banner browser-setup-banner">
@@ -93,12 +139,11 @@ function BrowserSetup() {
           <li>
             <span>02</span>
             <div>
-              <strong>Paste your device token</strong>
+              <strong>It connects automatically</strong>
               <p>
-                In Liveit → Settings → Device connection create a token named
-                “Browser extension”, then open the extension options and paste
-                it there. The server address is already filled in; change it
-                only if you run your own.
+                Keep the Liveit dashboard open while signed in. The extension
+                pairs with your account and starts syncing; there is no token
+                to copy.
               </p>
             </div>
           </li>
@@ -107,8 +152,8 @@ function BrowserSetup() {
             <div>
               <strong>Use the browser normally</strong>
               <p>
-                The extension stores today’s totals and syncs every five
-                minutes. Open a few sites, then come back here.
+                The extension stores today’s totals and syncs every minute.
+                Open a few sites, then come back here.
               </p>
             </div>
           </li>
