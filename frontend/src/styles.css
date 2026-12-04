@@ -14126,3 +14126,10 @@ textarea:focus-visible {
     max-width: 400px;
   }
 }
+
+.browser-sync-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}

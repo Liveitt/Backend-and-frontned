@@ -488,6 +488,12 @@ function scheduleTick() {
   return enqueue(tick);
 }
 
+// One sync per day at a time. Without this, a sync triggered while the
+// dashboard is the active tab used to schedule another tick, which scheduled
+// another sync, and so on forever — pegging a core and growing memory until
+// the browser was unusable.
+const activeSyncs = new Map();
+
 function scheduleSync(day) {
   return enqueue(() => syncDay(day));
 }
@@ -530,11 +536,12 @@ async function tick() {
     return;
   }
 
-  // The dashboard is never a tracked site. Opening or refreshing it should
-  // push the live session to the backend so the page shows current time.
+  // The dashboard is never a tracked site. The page asks for its own sync
+  // when it loads; syncing here as well created an endless sync → tick → sync
+  // loop that consumed all available CPU and memory.
+  const settings = await getSettings();
   if (isDashboardHost(active.host, settings)) {
     await flush();
-    await syncDay(today);
     return;
   }
 
@@ -555,7 +562,24 @@ function browserName() {
   return "Chrome";
 }
 
-async function syncDay(day = dayKey()) {
+/**
+ * Coalesce every trigger for the same day (page sync-now, the minute alarm,
+ * pairing, a click) into the one sync already in flight. This keeps a burst
+ * of requests from stacking up while still letting the next request run once
+ * the current one finishes.
+ */
+function syncDay(day = dayKey()) {
+  const running = activeSyncs.get(day);
+  if (running) return running;
+
+  const task = performSync(day).finally(() => {
+    if (activeSyncs.get(day) === task) activeSyncs.delete(day);
+  });
+  activeSyncs.set(day, task);
+  return task;
+}
+
+async function performSync(day = dayKey()) {
   const settings = await getSettings();
 
   const data = await readDay(day);
@@ -604,7 +628,6 @@ async function syncDay(day = dayKey()) {
     }));
 
   if (!sites.length) {
-    if (day === dayKey()) scheduleTick();
     return { ok: false, reason: "empty" };
   }
 
@@ -620,7 +643,6 @@ async function syncDay(day = dayKey()) {
   }
 
   if (!settings.token) {
-    if (day === dayKey()) scheduleTick();
     return { ok: false, reason: "missing-token" };
   }
 
@@ -641,13 +663,11 @@ async function syncDay(day = dayKey()) {
       credentials: "omit",
     });
     if (!response.ok) {
-      if (day === dayKey()) scheduleTick();
       return { ok: false, reason: `backend ${response.status}` };
     }
     data.lastSync = Date.now();
     await writeDay(day, data);
     await updateBadge(day);
-    if (day === dayKey()) scheduleTick();
     return {
       ok: true,
       day,
@@ -655,7 +675,6 @@ async function syncDay(day = dayKey()) {
       minutes: sites.reduce((sum, site) => sum + site.minutes, 0),
     };
   } catch (error) {
-    if (day === dayKey()) scheduleTick();
     return { ok: false, reason: String(error?.message || error) };
   }
 }
@@ -738,6 +757,9 @@ ext.runtime.onInstalled.addListener(() => {
   ensureAlarms();
   pruneDays();
   getFocusLock(true);
+  // Push whatever is already on disk immediately, so a freshly installed
+  // extension fills the dashboard without waiting for the first alarm.
+  scheduleSync();
   scheduleTick();
 });
 
@@ -745,6 +767,7 @@ ext.runtime.onStartup.addListener(() => {
   ensureAlarms();
   pruneDays();
   getFocusLock(true);
+  scheduleSync();
   scheduleTick();
 });
 

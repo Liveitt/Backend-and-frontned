@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
 import type { DeviceCreateResponse } from "./types";
@@ -177,22 +177,57 @@ export async function ensureExtensionPaired(
   return task;
 }
 
-/** Ask the extension to refresh immediately after a sync request. */
+/**
+ * Ask the extension to refresh immediately after a sync request.
+ *
+ * The reload callback is held in a ref so this effect never re-subscribes to
+ * the listener just because a parent re-rendered. Requests and reloads are
+ * throttled so a page load, pairing and a manual click can never turn into a
+ * sync/reload storm.
+ */
 export function useExtensionSync(reload: () => void) {
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+
   useEffect(() => {
+    let lastRequest = 0;
+    let lastReload = 0;
+
+    const request = () => {
+      const now = Date.now();
+      if (now - lastRequest < 500) return;
+      lastRequest = now;
+      window.postMessage({ type: "liveit-sync-now" }, "*");
+    };
+
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
-      if (
-        event.data?.type === "liveit-sync-done" ||
-        event.data?.type === "liveit-pair-done"
-      ) {
-        reload();
-      }
+      const type = event.data?.type;
+      if (type !== "liveit-sync-done" && type !== "liveit-pair-done") return;
+      const now = Date.now();
+      if (now - lastReload < 500) return;
+      lastReload = now;
+      reloadRef.current();
     };
+
+    const onVisibility = () => {
+      // Returning from another site should refresh immediately instead of
+      // waiting for the extension's next one-minute alarm.
+      if (document.visibilityState === "visible") request();
+    };
+    // The extension was installed or enabled while this tab stayed open.
+    const onReady = () => request();
+
     window.addEventListener("message", onMessage);
-    window.postMessage({ type: "liveit-sync-now" }, "*");
-    return () => window.removeEventListener("message", onMessage);
-  }, [reload]);
+    window.addEventListener("liveit-extension-ready", onReady);
+    document.addEventListener("visibilitychange", onVisibility);
+    request();
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("liveit-extension-ready", onReady);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 }
 
 /** Tell the extension to re-read the focus lock and enforce it right now. */

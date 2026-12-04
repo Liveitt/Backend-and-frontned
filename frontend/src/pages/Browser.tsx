@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -20,15 +20,74 @@ import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import { useExtensionStatus, useExtensionSync } from "../extension";
+import { useAuth } from "../auth";
+import {
+  ensureExtensionPaired,
+  useExtensionStatus,
+  useExtensionSync,
+} from "../extension";
 import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
 import type { BrowserReport } from "../types";
 
+type LinkState = "checking" | "paired" | "error";
+
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);
+  const { user } = useAuth();
   const extension = useExtensionStatus();
+  const [link, setLink] = useState<LinkState>("checking");
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   const requestSync = () =>
     window.postMessage({ type: "liveit-sync-now" }, "*");
+
+  useEffect(() => {
+    if (extension.status !== "installed" || !user?.email) return;
+    let alive = true;
+    setLink("checking");
+    void ensureExtensionPaired(user.email).then((result) => {
+      if (!alive) return;
+      setLink(result === "paired" ? "paired" : "error");
+      if (result === "paired") {
+        window.postMessage({ type: "liveit-sync-now" }, "*");
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [extension.status, user?.email]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.data?.type !== "liveit-sync-done") return;
+      const value = event.data.value || {};
+      if (value.ok) {
+        setSyncNote("Sync complete — loading your records…");
+      } else if (value.reason === "empty") {
+        setSyncNote(
+          "No sites yet. Open any website in another tab for a few seconds, then press Sync now.",
+        );
+      } else if (value.reason === "missing-token") {
+        setSyncNote(
+          "This browser isn't connected yet. Open the extension page to connect it.",
+        );
+      } else {
+        setSyncNote("Sync didn't finish. Try again in a moment.");
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const connect = async () => {
+    setLink("checking");
+    const result = await ensureExtensionPaired(user?.email ?? null);
+    setLink(result === "paired" ? "paired" : "error");
+    if (result === "paired") {
+      setSyncNote("Connected. Loading your records…");
+      requestSync();
+    }
+  };
 
   if (extension.status === "checking") {
     return (
@@ -45,21 +104,73 @@ function BrowserSetup() {
   }
 
   if (extension.status === "installed") {
+    if (link === "checking") {
+      return (
+        <section className="setup-banner browser-setup-banner">
+          <span className="setup-banner-icon">
+            <RefreshCw size={18} />
+          </span>
+          <div className="setup-banner-copy">
+            <strong>Connecting this browser…</strong>
+            <p>Pairing the extension with your account and requesting a sync.</p>
+          </div>
+        </section>
+      );
+    }
+
+    if (link === "error") {
+      return (
+        <section className="setup-banner browser-setup-banner">
+          <span className="setup-banner-icon">
+            <RefreshCw size={18} />
+          </span>
+          <div className="setup-banner-copy">
+            <strong>Extension installed, not connected yet</strong>
+            <p>
+              The extension is present but has not paired with this account.
+              Connect it once and your records will start syncing.
+            </p>
+            {syncNote && <p className="browser-sync-note">{syncNote}</p>}
+          </div>
+          <div className="setup-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void connect()}
+            >
+              <CheckCircle2 size={14} /> Connect this browser
+            </button>
+            <Link to="/app/extension" className="btn">
+              Open extension page
+            </Link>
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section className="setup-banner browser-setup-banner">
         <span className="setup-banner-icon">
           <CheckCircle2 size={18} />
         </span>
         <div className="setup-banner-copy">
-          <strong>Extension installed</strong>
+          <strong>Extension connected</strong>
           <p>
-            Your records will appear here shortly. The first sync runs
-            automatically — keep browsing for a moment and this page will fill
-            itself.
+            Your records will appear here shortly. Open any website in another
+            tab for a few seconds, then come back — this page syncs
+            automatically.
           </p>
+          {syncNote && <p className="browser-sync-note">{syncNote}</p>}
         </div>
         <div className="setup-actions">
-          <button type="button" className="btn btn-primary" onClick={requestSync}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setSyncNote("Syncing…");
+              requestSync();
+            }}
+          >
             <RefreshCw size={14} /> Sync now
           </button>
           <Link to="/app/extension" className="btn">
