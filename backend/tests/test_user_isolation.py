@@ -305,6 +305,20 @@ class UserIsolationTest(unittest.TestCase):
         self.assertEqual(revoked.status_code, 401)
         self.assertEqual(self.one.get("/api/apps?days=1").status_code, 401)
 
+    def test_long_browser_domain_is_truncated_not_rejected(self) -> None:
+        payload = self.browser_payload()
+        payload["sites"][0]["domain"] = ("a" * 200) + ".example.com"
+        payload["sites"][0]["label"] = "L" * 170
+        response = self.one.post(
+            "/api/ingest/browser",
+            json=payload,
+            headers=self.device_headers(self.one_token, self.one_device),
+        )
+        self.assertEqual(response.status_code, 200)
+        domains = self.one.get("/api/browser?days=1").json()["domains"]
+        self.assertEqual(len(domains[0]["domain"]), 180)
+        self.assertLessEqual(len(domains[0]["label"]), 120)
+
     def test_new_device_is_separate_and_revocable(self) -> None:
         created = self.one.post("/api/devices", json={"name": "Second device"})
         self.assertEqual(created.status_code, 201)
