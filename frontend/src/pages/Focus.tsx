@@ -98,7 +98,7 @@ export function FocusPage() {
   const [rounds, setRounds] = useState(0);
   const completing = useRef(false);
   const resumeChecked = useRef(false);
-  const renewAt = useRef(0);
+  const lockWasActive = useRef(false);
   const lockQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const technique =
@@ -194,17 +194,20 @@ export function FocusPage() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [lock.data?.active, running]);
 
-  // If the server lock expired while this timer is still running (for example
-  // because a background tab throttled the countdown), put it back so sites
-  // do not quietly unblock before the timer ends.
+  // If the lock was active and is now off, the user stopped it from the
+  // extension popup, the phone, or another tab (or it expired while this tab
+  // slept). Stop the local timer instead of starting the lock again — renewing
+  // here used to undo an emergency stop within 20 seconds.
   useEffect(() => {
-    if (!running || phase !== "focus" || !lock.data || lock.data.active) {
+    if (lock.data?.active) {
+      lockWasActive.current = true;
       return;
     }
-    if (Date.now() < renewAt.current) return;
-    renewAt.current = Date.now() + 20_000;
-    void setPhoneLock(true, secondsLeft);
-  }, [running, phase, lock.data, secondsLeft, setPhoneLock]);
+    if (!lockWasActive.current) return;
+    lockWasActive.current = false;
+    if (!running || phase !== "focus") return;
+    setRunning(false);
+  }, [lock.data, running, phase]);
 
   useEffect(() => {
     if (!running) return;
@@ -244,6 +247,7 @@ export function FocusPage() {
     const next = TECHNIQUES.find((item) => item.id === id);
     if (!next) return;
     if (running || lock.data?.active) void setPhoneLock(false);
+    lockWasActive.current = false;
     setTechniqueId(id);
     setPhase("focus");
     setSecondsLeft(next.focus * 60);
@@ -253,6 +257,7 @@ export function FocusPage() {
 
   const toggle = async () => {
     if (running) {
+      lockWasActive.current = false;
       void setPhoneLock(false);
       setRunning(false);
       return;
@@ -281,12 +286,14 @@ export function FocusPage() {
         ? (phase === "focus" ? technique.focus : technique.break) * 60
         : secondsLeft;
     if (secondsLeft <= 0) setSecondsLeft(remaining);
+    lockWasActive.current = false;
     if (phase === "focus") void setPhoneLock(true, remaining);
     setRunning(true);
   };
 
   const reset = () => {
     if (running || lock.data?.active) void setPhoneLock(false);
+    lockWasActive.current = false;
     setRunning(false);
     setPhase("focus");
     setSecondsLeft(technique.focus * 60);
