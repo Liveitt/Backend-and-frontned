@@ -339,11 +339,16 @@ export function HomePage() {
               initial="hidden"
               animate="show"
             >
-              <div className="card-head">
+              <div className="card-head browse-head">
                 <div>
                   <h2 className="card-title">Browse map</h2>
                   <p className="card-sub">
-                    {bLabel} · one square = one day
+                    {bHeat.start && bHeat.end
+                      ? `${new Date(`${bHeat.start}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date(`${bHeat.end}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · `
+                      : `${bLabel} · `}
+                    {formatMinutes(bTotal)} total ·{" "}
+                    {bdata.summary.active_days} active{" "}
+                    {bdata.summary.active_days === 1 ? "day" : "days"}
                   </p>
                 </div>
                 <div className="heatmap-card-actions">
@@ -360,16 +365,15 @@ export function HomePage() {
                     layoutId="browse-range"
                     label="Browse map range"
                   />
-                  <span className="heatmap-hint">
-                    <span
-                      className="legend-swatch"
-                      style={{ background: "#0a2313" }}
-                    />{" "}
+                  <span className="heatmap-hint" aria-hidden="true">
                     quiet
-                    <span
-                      className="legend-swatch"
-                      style={{ background: "#30d158" }}
-                    />{" "}
+                    <span className="heatmap-scale">
+                      <i style={{ background: "#282420" }} />
+                      <i style={{ background: "#14462a" }} />
+                      <i style={{ background: "#1a6338" }} />
+                      <i style={{ background: "#239246" }} />
+                      <i style={{ background: "#31bb57" }} />
+                    </span>
                     deep
                   </span>
                 </div>
@@ -689,16 +693,15 @@ export function HomePage() {
             </div>
             <div className="heatmap-card-actions">
               {!simple && (
-                <span className="heatmap-hint">
-                  <span
-                    className="legend-swatch"
-                    style={{ background: "#0a2313" }}
-                  />{" "}
+                <span className="heatmap-hint" aria-hidden="true">
                   quiet
-                  <span
-                    className="legend-swatch"
-                    style={{ background: "#30d158" }}
-                  />{" "}
+                  <span className="heatmap-scale">
+                    <i style={{ background: "#282420" }} />
+                    <i style={{ background: "#14462a" }} />
+                    <i style={{ background: "#1a6338" }} />
+                    <i style={{ background: "#239246" }} />
+                    <i style={{ background: "#31bb57" }} />
+                  </span>
                   deep
                 </span>
               )}

@@ -1,15 +1,15 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type FocusEvent, type MouseEvent } from "react";
 import type { HeatCell, Heatmap as HeatmapData } from "../types";
 import { formatMinutes, formatNumber, pad, parseDay, shortDate } from "../utils";
 
 const GREENS = [
-  "rgba(233,227,217,0.075)",
-  "#0a2313",
-  "#0e351a",
-  "#135024",
-  "#1a7333",
-  "#22a144",
-  "#30d158",
+  "#282420",
+  "#12301e",
+  "#14462a",
+  "#1a6338",
+  "#239246",
+  "#31bb57",
+  "#4be07a",
 ];
 
 const MINI_WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -64,7 +64,10 @@ export function Heatmap({
   const [tip, setTip] = useState<Tip | null>(null);
   const todayIso = new Date().toLocaleDateString("en-CA");
 
-  const showTip = (event: MouseEvent<HTMLElement>, cell: HeatCell) => {
+  const showTip = (
+    event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>,
+    cell: HeatCell,
+  ) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setTip({
       x: Math.min(
@@ -84,6 +87,99 @@ export function Heatmap({
   const active = [...data.days, ...data.hours].filter(
     (cell) => cell.value > 0 && !cell.future,
   );
+
+  const renderFour = () => {
+    const sorted = [...data.days].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+    if (!sorted.length) return null;
+    const leading = sorted.length ? mondayIndex(parseDay(sorted[0].date)) : 0;
+    const flat: (HeatCell | null)[] = [
+      ...Array.from({ length: leading }, () => null),
+      ...sorted,
+    ];
+    while (flat.length % 7 !== 0) flat.push(null);
+    const weekCount = Math.max(1, flat.length / 7);
+    const weeks: (HeatCell | null)[][] = Array.from(
+      { length: weekCount },
+      (_, w) => flat.slice(w * 7, w * 7 + 7),
+    );
+
+    const labels: string[] = Array.from({ length: weekCount }, () => "");
+    weeks.forEach((week, w) => {
+      for (const cell of week) {
+        if (!cell) continue;
+        const d = parseDay(cell.date);
+        if (d.getDate() <= 7) {
+          const label = d.toLocaleDateString("en-US", { month: "short" });
+          const prev = labels.slice(0, w).reverse().find(Boolean);
+          if (prev !== label) labels[w] = label;
+          break;
+        }
+      }
+    });
+    if (!labels[0]) {
+      labels[0] = parseDay(sorted[0].date).toLocaleDateString("en-US", {
+        month: "short",
+      });
+    }
+
+    return (
+      <div className="four-wrap">
+        <div className="four-inner">
+          <div className="four-month-row" aria-hidden="true">
+            {labels.map((label, i) => (
+              <span key={i} className="four-month">
+                {label}
+              </span>
+            ))}
+          </div>
+          <div className="four-body">
+            <div className="four-side" aria-hidden="true">
+              <span>Mon</span>
+              <span />
+              <span>Wed</span>
+              <span />
+              <span>Fri</span>
+              <span />
+              <span />
+            </div>
+            {weeks.map((week, wi) => (
+              <div className="four-week" key={wi}>
+                {week.map((cell, di) => {
+                  if (!cell) {
+                    return <span key={di} className="four-cell blank" />;
+                  }
+                  return (
+                    <button
+                      type="button"
+                      key={cell.date}
+                      className={`four-cell${cell.future ? " future" : ""}${
+                        cell.date === todayIso ? " today" : ""
+                      }${cell.value > 0 && !cell.future ? " lit" : ""}`}
+                      style={{
+                        background: cell.future
+                          ? undefined
+                          : swatch(cell.level),
+                      }}
+                      onClick={() => open(cell)}
+                      onMouseEnter={(event) => showTip(event, cell)}
+                      onMouseLeave={() => setTip(null)}
+                      onFocus={(event) => showTip(event, cell)}
+                      onBlur={() => setTip(null)}
+                      aria-label={cellLabel(cell, noun, !!onSelectDay)}
+                      aria-disabled={cell.future}
+                      tabIndex={cell.future ? -1 : 0}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderYear = () => {
     const year = parseDay(data.start).getFullYear();
@@ -292,7 +388,7 @@ export function Heatmap({
       )} logged. Darker green means more ${noun}.${onSelectDay ? " Click a day for its full report." : ""}`}
     >
       {data.mode === "year" && renderYear()}
-      {data.mode === "four" && renderYear()}
+      {data.mode === "four" && renderFour()}
       {data.mode === "month" && renderMonth()}
       {data.mode === "week" && renderWeek()}
 
