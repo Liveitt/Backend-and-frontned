@@ -103,6 +103,7 @@ window.addEventListener("message", (event) => {
           type: "liveit-sync-done",
           ok: Boolean(result?.ok),
           reason: result?.reason || null,
+          detail: result?.detail || null,
         },
         "*",
       );

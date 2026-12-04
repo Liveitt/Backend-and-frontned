@@ -20,16 +20,19 @@ PRIVATE_DOMAINS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 
 
 class BrowserSitePayload(BaseModel):
-    domain: str = Field(min_length=1, max_length=180)
-    label: str = Field(default="", max_length=120)
+    # Hostnames can be up to 253 characters. The handler truncates to the
+    # storage width, but accepting the real maximum avoids a 422 from one long
+    # domain failing the whole sync.
+    domain: str = Field(min_length=1, max_length=253)
+    label: str = Field(default="", max_length=180)
     category: str = Field(default="Browsing", max_length=60)
     minutes: int = Field(default=0, ge=0, le=1440)
     opens: int = Field(default=0, ge=0, le=1_000_000)
 
 
 class BrowserSessionPayload(BaseModel):
-    domain: str = Field(min_length=1, max_length=180)
-    label: str = Field(default="", max_length=120)
+    domain: str = Field(min_length=1, max_length=253)
+    label: str = Field(default="", max_length=180)
     start: datetime
     end: datetime
     minutes: int = Field(default=1, ge=1, le=1440)
@@ -38,9 +41,9 @@ class BrowserSessionPayload(BaseModel):
 class BrowserIngestPayload(BaseModel):
     day: date | None = None
     browser: str = Field(default="Chrome", max_length=40)
-    sites: list[BrowserSitePayload] = Field(default_factory=list, max_length=600)
+    sites: list[BrowserSitePayload] = Field(default_factory=list, max_length=2000)
     sessions: list[BrowserSessionPayload] | None = Field(
-        default=None, max_length=1200
+        default=None, max_length=2000
     )
 
 
@@ -53,9 +56,12 @@ def _clean_domain(value: str) -> str:
     return domain[:180]
 
 
+def _label_text(value: str, fallback: str) -> str:
+    return (value or fallback).strip()[:120] or fallback[:120]
+
+
 def _label(site: BrowserSitePayload) -> str:
-    value = (site.label or site.domain).strip()
-    return value[:120] or _clean_domain(site.domain)
+    return _label_text(site.label or site.domain, _clean_domain(site.domain))
 
 
 @router.post("/ingest/browser")

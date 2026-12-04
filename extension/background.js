@@ -674,30 +674,48 @@ async function performSync(day = dayKey()) {
     siteMap.set(live.domain, site);
   }
 
+  // Keep the payload inside the server's limits. A single over-long domain or
+  // an over-counted day used to make the whole sync fail validation (422).
+  const clampDomain = (value) => String(value || "").slice(0, 180);
+  const clampLabel = (value) => String(value || "").slice(0, 120);
+  const clampMinutes = (value) =>
+    Math.min(1440, Math.max(0, Math.round(Number(value) || 0)));
+
   // Sync sites with real minutes, but also sites that were only opened
   // briefly: their visit counts still prove the tracker is alive.
   const sites = [...siteMap.values()]
     .filter((site) => site.minutes > 0 || (site.opens || 0) > 0)
     .map((site) => ({
-      domain: site.domain,
-      label: site.label,
-      category: site.category,
-      minutes: site.minutes,
-      opens: site.opens,
-    }));
+      domain: clampDomain(site.domain),
+      label: clampLabel(site.label || site.domain),
+      category: String(site.category || "Browsing").slice(0, 60),
+      minutes: clampMinutes(site.minutes),
+      opens: Math.min(
+        1_000_000,
+        Math.max(0, Math.round(Number(site.opens) || 0)),
+      ),
+    }))
+    .sort((left, right) => right.minutes - left.minutes)
+    .slice(0, 1000);
 
   if (!sites.length) {
     return { ok: false, reason: "empty" };
   }
 
-  const sessions = [...data.sessions];
+  const sessions = [...data.sessions].map((session) => ({
+    domain: clampDomain(session.domain),
+    label: clampLabel(session.label || session.domain),
+    start: session.start,
+    end: session.end,
+    minutes: Math.min(1440, Math.max(1, Math.round(session.minutes || 1))),
+  }));
   if (live && liveMinutes > 0) {
     sessions.push({
-      domain: live.domain,
-      label: live.label,
+      domain: clampDomain(live.domain),
+      label: clampLabel(live.label || live.domain),
       start: localIso(live.start),
       end: localIso(liveEnd),
-      minutes: liveMinutes,
+      minutes: Math.min(1440, Math.max(1, liveMinutes)),
     });
   }
 
@@ -725,7 +743,32 @@ async function performSync(day = dayKey()) {
       },
     );
     if (!response.ok) {
-      return { ok: false, reason: `backend ${response.status}` };
+      if (response.status === 401 || response.status === 403) {
+        // The token was revoked, rotated, or bound to another device. Drop it
+        // so the dashboard can pair this browser again automatically.
+        await setSettings({ token: "", account: "" });
+        return { ok: false, reason: "auth-expired" };
+      }
+      let detail = "";
+      try {
+        const body = await response.json();
+        if (Array.isArray(body?.detail)) {
+          detail = body.detail
+            .map((item) => item?.msg || item?.type || "")
+            .filter(Boolean)
+            .join("; ")
+            .slice(0, 240);
+        } else if (body?.detail) {
+          detail = String(body.detail).slice(0, 240);
+        }
+      } catch {
+        /* the body may not be JSON */
+      }
+      return {
+        ok: false,
+        reason: `backend ${response.status}`,
+        detail: detail || null,
+      };
     }
     data.lastSync = Date.now();
     await writeDay(day, data);

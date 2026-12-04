@@ -84,13 +84,44 @@ function Shell() {
   // should never have to copy a device token by hand.
   useEffect(() => {
     if (!user?.email) return;
+    const account = user.email;
     let alive = true;
-    void ensureExtensionPaired(user.email).then((result) => {
-      if (!alive || result !== "paired") return;
-      window.postMessage({ type: "liveit-sync-now" }, "*");
-    });
+    let repaired = false;
+
+    const pair = (force = false) =>
+      ensureExtensionPaired(account, force).then((result) => {
+        if (alive && result === "paired") {
+          window.postMessage({ type: "liveit-sync-now" }, "*");
+        }
+        return result;
+      });
+
+    void pair();
+
+    // A revoked, rotated or device-mismatched token makes every sync fail
+    // with 401/403. Re-pair this browser once, automatically, instead of
+    // leaving the user with "Sync didn't finish" forever.
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.data?.type !== "liveit-sync-done") return;
+      const reason = String(event.data?.reason || "");
+      if (
+        reason !== "auth-expired" &&
+        reason !== "backend 401" &&
+        reason !== "backend 403" &&
+        reason !== "device-mismatch"
+      ) {
+        return;
+      }
+      if (repaired) return;
+      repaired = true;
+      void pair(true);
+    };
+
+    window.addEventListener("message", onMessage);
     return () => {
       alive = false;
+      window.removeEventListener("message", onMessage);
     };
   }, [user?.email]);
 

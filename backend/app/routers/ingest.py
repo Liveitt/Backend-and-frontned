@@ -43,7 +43,9 @@ def _is_private(package: str) -> bool:
 
 class AppPayload(BaseModel):
     package: str = Field(min_length=1, max_length=180)
-    app_name: str = Field(min_length=1, max_length=120)
+    # Display names can be longer than the storage width; truncate on write
+    # instead of rejecting the whole day's sync.
+    app_name: str = Field(min_length=1, max_length=253)
     category: str = Field(default="Other", max_length=60)
     minutes: int = Field(default=0, ge=0, le=1440)
     opens: int = Field(default=0, ge=0, le=1_000_000)
@@ -59,7 +61,7 @@ class HourlyPayload(BaseModel):
 
 class SessionPayload(BaseModel):
     package: str = Field(min_length=1, max_length=180)
-    app_name: str = Field(default="App", max_length=120)
+    app_name: str = Field(default="App", max_length=253)
     start: datetime
     end: datetime
     minutes: int = Field(default=1, ge=1, le=1440)
@@ -69,9 +71,9 @@ class UsagePayload(BaseModel):
     day: date | None = None
     screen_minutes: int | None = Field(default=None, ge=0, le=1440)
     focus_minutes: int | None = Field(default=None, ge=0, le=1440)
-    apps: list[AppPayload] = Field(default_factory=list, max_length=300)
+    apps: list[AppPayload] = Field(default_factory=list, max_length=600)
     hourly: list[HourlyPayload] | None = Field(default=None, max_length=24)
-    sessions: list[SessionPayload] | None = Field(default=None, max_length=1200)
+    sessions: list[SessionPayload] | None = Field(default=None, max_length=2000)
 
 
 @router.post("/ingest/usage")
@@ -121,7 +123,7 @@ def ingest_usage(
                 user_id=user_id,
                 day=day,
                 package=app.package,
-                app_name=app.app_name,
+                app_name=app.app_name[:120],
                 category=app.category,
                 minutes=app.minutes,
                 opens=app.opens,
@@ -197,7 +199,7 @@ def ingest_usage(
                     user_id=user_id,
                     day=day,
                     package=session.package,
-                    app_name=session.app_name,
+                    app_name=session.app_name[:120],
                     start=session.start,
                     end=session.end,
                     minutes=session.minutes,

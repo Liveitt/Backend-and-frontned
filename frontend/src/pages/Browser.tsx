@@ -62,16 +62,35 @@ function BrowserSetup() {
       if (event.data?.type !== "liveit-sync-done") return;
       // bridge.js posts { type, ok, reason } at the top level for sync-done.
       const value = event.data;
+      const reason = String(value.reason || "");
       if (value.ok) {
         setSyncNote("Sync complete — loading your records…");
-      } else if (value.reason === "empty") {
+      } else if (reason === "empty") {
         setSyncNote(
           "No sites yet. Open any website in another tab for a few seconds, then press Sync now.",
         );
-      } else if (value.reason === "missing-token") {
+      } else if (reason === "missing-token") {
         setSyncNote(
-          "This browser isn't connected yet. Open the extension page to connect it.",
+          "This browser isn't connected yet. Use “Reconnect” below.",
         );
+      } else if (
+        reason === "auth-expired" ||
+        reason === "backend 401" ||
+        reason === "backend 403" ||
+        reason === "device-mismatch"
+      ) {
+        setSyncNote("This browser's connection expired. Reconnecting…");
+      } else if (reason === "backend 422") {
+        setSyncNote(
+          "The server rejected this sync. Update the extension, then reload this page.",
+        );
+      } else if (reason === "backend 429") {
+        setSyncNote("Sync is cooling down. Try again in a minute.");
+      } else if (reason.startsWith("backend 5")) {
+        setSyncNote("The server had a problem. Try again in a moment.");
+        if (value.detail) console.warn("Liveit sync failed:", value.detail);
+      } else if (reason === "extension-unavailable") {
+        setSyncNote("Reload this page to reconnect the extension.");
       } else {
         setSyncNote("Sync didn't finish. Try again in a moment.");
       }
@@ -80,13 +99,20 @@ function BrowserSetup() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  const connect = async () => {
+  const connect = async (force = false) => {
     setLink("checking");
-    const result = await ensureExtensionPaired(user?.email ?? null);
+    setSyncNote(force ? "Reconnecting this browser…" : null);
+    const result = await ensureExtensionPaired(user?.email ?? null, force);
     setLink(result === "paired" ? "paired" : "error");
     if (result === "paired") {
       setSyncNote("Connected. Loading your records…");
       requestSync();
+    } else {
+      setSyncNote(
+        result === "missing"
+          ? "The extension isn't responding. Reload this page and try again."
+          : "Could not reconnect. Sign out and back in, then try again.",
+      );
     }
   };
 
@@ -137,7 +163,7 @@ function BrowserSetup() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => void connect()}
+              onClick={() => void connect(true)}
             >
               <CheckCircle2 size={14} /> Connect this browser
             </button>
@@ -173,6 +199,13 @@ function BrowserSetup() {
             }}
           >
             <RefreshCw size={14} /> Sync now
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void connect(true)}
+          >
+            Reconnect
           </button>
           <Link to="/app/extension" className="btn">
             Check connection

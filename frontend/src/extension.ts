@@ -151,10 +151,12 @@ const pairing = new Map<string, Promise<"paired" | "error">>();
  */
 export async function ensureExtensionPaired(
   account: string | null,
+  force = false,
 ): Promise<"paired" | "missing" | "error"> {
   const link = await getExtensionLink();
   if (!link) return "missing";
   if (
+    !force &&
     link.tokenSet &&
     account &&
     link.account === account &&
