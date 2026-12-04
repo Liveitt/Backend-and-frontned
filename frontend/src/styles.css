@@ -8,9 +8,15 @@
   --muted: #aaa294;
   --dim: #9a9183;
   --faint: #8f8678;
-  --green: #efe8dc;
+  --green: #30d158;
+  --green-hover: #3ae267;
+  --green-soft: rgba(48, 209, 88, 0.12);
   --green-bright: #f5efe5;
   --green-deep: #4a433a;
+  --accent: #efe8dc;
+  --accent-hover: #f5efe5;
+  --warning: #f59e0b;
+  --error: #ef4444;
   --radius: 18px;
   --radius-sm: 12px;
   --font:
@@ -20,6 +26,9 @@
     Palatino, Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
 *,
@@ -552,37 +561,45 @@ ol {
   letter-spacing: -0.005em;
   white-space: nowrap;
   transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    transform 0.14s ease;
+    background 0.18s var(--spring),
+    border-color 0.18s var(--spring),
+    transform 0.14s var(--spring),
+    box-shadow 0.18s var(--spring);
 }
 
 .btn svg {
   flex: none;
   display: block;
+  transition: transform 0.18s var(--spring);
 }
 
 .btn:hover {
   background: #322d27;
   border-color: #4a433a;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn:hover svg {
+  transform: translateX(2px);
 }
 
 .btn:active {
   transform: scale(0.975);
-}
-
-.btn-primary {
-  background: #e9e3d9;
-  border-color: #e9e3d9;
-  color: #1e1c18;
-  font-weight: 600;
   box-shadow: none;
 }
 
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1e1c18;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
 .btn-primary:hover {
-  background: #ffffff;
-  border-color: #ffffff;
-  box-shadow: 0 0 28px rgba(255, 255, 255, 0.14);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  box-shadow: var(--shadow-md);
 }
 
 .btn-icon {
@@ -678,15 +695,18 @@ ol {
   border: 1px solid #322d27;
   border-radius: var(--radius);
   background: #1e1c18;
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition:
-    border-color 0.2s ease,
-    transform 0.25s var(--spring);
+    border-color 0.2s var(--spring),
+    transform 0.25s var(--spring),
+    box-shadow 0.25s var(--spring);
 }
 
 .card:hover {
   border-color: #3a3a3a;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
 }
 
 .card-head {

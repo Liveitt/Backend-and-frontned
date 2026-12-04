@@ -97,6 +97,8 @@ export function FocusPage() {
   const [running, setRunning] = useState(false);
   const [rounds, setRounds] = useState(0);
   const completing = useRef(false);
+  const resumeChecked = useRef(false);
+  const renewAt = useRef(0);
   const lockQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const technique =
@@ -147,6 +149,43 @@ export function FocusPage() {
     const timer = window.setInterval(() => lock.reload(), 30_000);
     return () => window.clearInterval(timer);
   }, [lock.data?.active, lock.reload]);
+
+  // A reload, route change or auto-update must not look like focus stopped.
+  // If the server still has an active lock, resume the timer from it.
+  useEffect(() => {
+    if (resumeChecked.current || !lock.data) return;
+    resumeChecked.current = true;
+    if (!lock.data.active) return;
+    if ((lock.data.ends_at_epoch_ms ?? 0) <= Date.now()) return;
+    setPhase("focus");
+    setSecondsLeft(Math.max(1, lock.data.remaining_seconds));
+    setRunning(true);
+  }, [lock.data]);
+
+  // Let the update banner know not to reload the page mid-session.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (lock.data?.active || running) {
+      root.dataset.liveitFocusActive = "1";
+    } else {
+      delete root.dataset.liveitFocusActive;
+    }
+    return () => {
+      delete root.dataset.liveitFocusActive;
+    };
+  }, [lock.data?.active, running]);
+
+  // If the server lock expired while this timer is still running (for example
+  // because a background tab throttled the countdown), put it back so sites
+  // do not quietly unblock before the timer ends.
+  useEffect(() => {
+    if (!running || phase !== "focus" || !lock.data || lock.data.active) {
+      return;
+    }
+    if (Date.now() < renewAt.current) return;
+    renewAt.current = Date.now() + 20_000;
+    void setPhoneLock(true, secondsLeft);
+  }, [running, phase, lock.data, secondsLeft, setPhoneLock]);
 
   useEffect(() => {
     if (!running) return;

@@ -90,6 +90,10 @@ export function HomePage() {
       return true;
     }
   });
+  
+  const toggleView = () => {
+    setSimple(!simple);
+  };
   const closeDay = useCallback(() => setSelectedDay(null), []);
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
@@ -640,28 +644,33 @@ export function HomePage() {
       <PageHeader
         eyebrow={longDate(activity.data.today.date)}
         title="Overview"
-        subtitle="Where the day actually goes — focus, other screen, and the apps in between."
+        subtitle={simple 
+          ? "Quick snapshot of your day - focus time and top apps" 
+          : "Where the day actually goes — focus, other screen, and the apps in between."
+        }
         actions={
           <div className="page-actions-group">
-            <Segmented
-              options={RANGE_OPTIONS}
-              value={range}
-              onChange={(value) => setRange(value as Range)}
-              layoutId="home-range"
-              label="Overview range"
-            />
+            {!simple && (
+              <Segmented
+                options={RANGE_OPTIONS}
+                value={range}
+                onChange={(value) => setRange(value as Range)}
+                layoutId="home-range"
+                label="Overview range"
+              />
+            )}
             <button
               type="button"
-              className="btn home-view-btn"
-              onClick={() => setSimple((value) => !value)}
-              aria-pressed={simple}
+              className={`btn ${!simple ? 'btn-primary' : ''}`}
+              onClick={toggleView}
+              aria-pressed={!simple}
               title={
                 simple
-                  ? "Show every chart on this page"
-                  : "Hide the deeper charts and keep the essentials"
+                  ? "Show detailed analytics and charts"
+                  : "Show simple overview"
               }
             >
-              {simple ? "Detailed view" : "Simple view"}
+              {simple ? "📊 Show Detailed Analysis" : "👁️ Simple View"}
             </button>
           </div>
         }
@@ -682,26 +691,32 @@ export function HomePage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Focus map</h2>
+              <h2 className="card-title">
+                {simple ? "Your Focus" : "Focus map"}
+              </h2>
               <p className="card-sub">
-                {activity.data.heatmap.label} · {heatUnit} · click a day for the
-                full breakdown
+                {simple 
+                  ? "Click any day to see details" 
+                  : `${activity.data.heatmap.label} · ${heatUnit} · click a day for the full breakdown`
+                }
               </p>
             </div>
             <div className="heatmap-card-actions">
-              <span className="heatmap-hint">
-                <span
-                  className="legend-swatch"
-                  style={{ background: "#0a2313" }}
-                />{" "}
-                quiet
-                <span
-                  className="legend-swatch"
-                  style={{ background: "#30d158" }}
-                />{" "}
-                deep
-              </span>
-              {range === "four" && (
+              {!simple && (
+                <span className="heatmap-hint">
+                  <span
+                    className="legend-swatch"
+                    style={{ background: "#0a2313" }}
+                  />{" "}
+                  quiet
+                  <span
+                    className="legend-swatch"
+                    style={{ background: "#30d158" }}
+                  />{" "}
+                  deep
+                </span>
+              )}
+              {!simple && range === "four" && (
                 <button
                   type="button"
                   className="heatmap-nav"
@@ -712,7 +727,7 @@ export function HomePage() {
                   <ChevronRight size={16} />
                 </button>
               )}
-              {range === "year" && (
+              {!simple && range === "year" && (
                 <button
                   type="button"
                   className="heatmap-nav"
@@ -732,7 +747,7 @@ export function HomePage() {
         </motion.section>
 
         <motion.div
-          className="home-stats"
+          className={`home-stats ${simple ? 'home-stats-simple' : ''}`}
           custom={1}
           variants={rise}
           initial="hidden"
@@ -740,7 +755,7 @@ export function HomePage() {
         >
           <div className="home-stat">
             <Target size={13} className="home-stat-icon" aria-hidden="true" />
-            <span>Focus average</span>
+            <span>{simple ? "Focus Time" : "Focus average"}</span>
             <strong>
               <CountUp
                 value={summary.avg_focus_minutes / 60}
@@ -748,30 +763,34 @@ export function HomePage() {
                 suffix="h"
               />
             </strong>
-            <em>per calendar day</em>
+            <em>{simple ? "daily" : "per calendar day"}</em>
           </div>
           <div className="home-stat">
             <Clock3 size={13} className="home-stat-icon" aria-hidden="true" />
-            <span>Most used app</span>
+            <span>{simple ? "Top App" : "Most used app"}</span>
             <strong>{topApp?.app_name ?? "—"}</strong>
             <em>{topApp ? `${formatMinutes(topApp.minutes)} per day` : "no data"}</em>
           </div>
-          <div className="home-stat">
-            <Timer size={13} className="home-stat-icon" aria-hidden="true" />
-            <span>Focus {focusLabel}</span>
-            <strong>
-              <CountUp value={activity.data.stats.focus_minutes / 60} suffix="h" />
-            </strong>
-            <em>deep work</em>
-          </div>
-          <div className="home-stat">
-            <Film size={13} className="home-stat-icon" aria-hidden="true" />
-            <span>Reels scrolled</span>
-            <strong>
-              <CountUp value={summary.total_reels} />
-            </strong>
-            <em>short videos</em>
-          </div>
+          {!simple && (
+            <>
+              <div className="home-stat">
+                <Timer size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Focus {focusLabel}</span>
+                <strong>
+                  <CountUp value={activity.data.stats.focus_minutes / 60} suffix="h" />
+                </strong>
+                <em>deep work</em>
+              </div>
+              <div className="home-stat">
+                <Film size={13} className="home-stat-icon" aria-hidden="true" />
+                <span>Reels scrolled</span>
+                <strong>
+                  <CountUp value={summary.total_reels} />
+                </strong>
+                <em>short videos</em>
+              </div>
+            </>
+          )}
         </motion.div>
 
         {!simple && patterns.data?.patterns && (
@@ -800,10 +819,14 @@ export function HomePage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Where the time went</h2>
+              <h2 className="card-title">
+                {simple ? "Top Apps" : "Where the time went"}
+              </h2>
               <p className="card-sub">
-                {showAll && !simple ? "All recorded apps" : "Top apps"} ·{" "}
-                {periodLabel}
+                {simple 
+                  ? `Your most used apps · ${periodLabel}`
+                  : (showAll && !simple ? "All recorded apps" : "Top apps") + ` · ${periodLabel}`
+                }
               </p>
             </div>
             {!simple && (

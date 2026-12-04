@@ -31,9 +31,11 @@ export function UpdateBanner() {
           return;
         }
         if (build !== loadedBuild.current && alive) {
-          // Returning to an old tab is the safest moment to swap in the new
-          // bundle automatically. While the tab stays visible, offer a button.
-          if (reloadIfChanged) {
+          // Never interrupt an active focus session. Otherwise, returning to
+          // an old tab is the safest moment to swap in the new bundle.
+          const focusActive =
+            document.documentElement.dataset.liveitFocusActive === "1";
+          if (reloadIfChanged && !focusActive) {
             window.location.reload();
             return;
           }
