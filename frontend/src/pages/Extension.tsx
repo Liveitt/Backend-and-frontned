@@ -294,7 +294,7 @@ export function ExtensionPage() {
                   : linkState === "checking"
                     ? "Connecting this browser…"
                     : detected
-                      ? "Update the extension to v0.8"
+                      ? "Update the extension to the latest version"
                       : "Extension not detected"}
               </strong>
               <span>
