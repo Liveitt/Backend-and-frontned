@@ -43,6 +43,7 @@ class StorageIsolationTest(unittest.TestCase):
             user = User(google_sub="storage-test", email="storage@example.com")
             db.add(user)
             db.flush()
+            self.user_id = user.id
             db.add(
                 AuthSession(
                     token=None,
@@ -79,15 +80,30 @@ class StorageIsolationTest(unittest.TestCase):
         self.client_cm.__exit__(None, None, None)
 
     def counts(self) -> dict[str, int]:
-        with SessionLocal() as db:
-            return {
-                "app_usage": len(db.scalars(select(AppUsage)).all()),
-                "app_sessions": len(db.scalars(select(AppSession)).all()),
-                "hourly": len(db.scalars(select(HourlyStat)).all()),
-                "browser_usage": len(db.scalars(select(BrowserUsage)).all()),
-                "browser_sessions": len(db.scalars(select(BrowserSession)).all()),
-                "focus_sessions": len(db.scalars(select(FocusSession)).all()),
-            }
+        """Row counts for this test's account only.
+
+        Every test module shares one database file (the engine binds on
+        first import), so counting global rows would make this test
+        depend on which module happened to run first.
+        """
+        user_id = self.user_id
+
+        def count(model) -> int:
+            with SessionLocal() as db:
+                return len(
+                    db.scalars(
+                        select(model).where(model.user_id == user_id)
+                    ).all()
+                )
+
+        return {
+            "app_usage": count(AppUsage),
+            "app_sessions": count(AppSession),
+            "hourly": count(HourlyStat),
+            "browser_usage": count(BrowserUsage),
+            "browser_sessions": count(BrowserSession),
+            "focus_sessions": count(FocusSession),
+        }
 
     def phone_payload(self, minutes: int) -> dict:
         start = datetime.combine(self.day, time(10, 0))
@@ -211,7 +227,10 @@ class StorageIsolationTest(unittest.TestCase):
 
         with SessionLocal() as db:
             stat = db.scalar(
-                select(DailyStat).where(DailyStat.day == self.day)
+                select(DailyStat).where(
+                    DailyStat.day == self.day,
+                    DailyStat.user_id == self.user_id,
+                )
             )
             self.assertIsNotNone(stat)
             self.assertEqual(stat.raw_screen_minutes, 60)

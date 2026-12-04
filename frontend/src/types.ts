@@ -32,6 +32,8 @@ export interface AppUsage {
   opens: number;
   touches: number;
   reels: number;
+  /** Present on /api/activity rows: which day these totals came from. */
+  date?: string;
 }
 
 export interface TodaySummary {
@@ -59,7 +61,8 @@ export interface ActivityStats {
   peak_day: { date: string; minutes: number } | null;
   current_streak: number;
   longest_streak: number;
-  delta_pct: number;
+  /** Null when the previous week had no focus to compare against. */
+  delta_pct: number | null;
   reels: number;
   touches: number;
   opens: number;
@@ -115,7 +118,10 @@ export interface AnalyticsApp {
   package: string;
   app_name: string;
   category: string;
+  /** Total minutes over the whole period. */
   minutes: number;
+  /** `minutes` spread evenly across the period's days. */
+  daily_avg_minutes: number;
   opens: number;
   touches: number;
   reels: number;
@@ -133,7 +139,8 @@ export interface AnalyticsResponse {
     total_focus_minutes: number;
     avg_focus_minutes: number;
     avg_score: number;
-    focus_delta_pct: number;
+    /** Null when the previous period had no focus to compare against. */
+    focus_delta_pct: number | null;
     total_screen_minutes: number;
     total_reels: number;
     focus_ratio: number;

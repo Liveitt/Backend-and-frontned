@@ -81,7 +81,6 @@ def daily_report(
     focus_days = {stat.day for stat in stats if stat.focus_minutes > 0}
     tracked_days = len(phone_days | focus_days)
     day_denom = max(1, len(phone_days))
-    focus_denom = max(1, len(focus_days))
 
     total_phone = sum(_phone_minutes(stat) for stat in stats)
     total_screen = sum(stat.screen_minutes for stat in stats)
@@ -96,7 +95,10 @@ def daily_report(
 
     avg_phone = round(total_phone / day_denom)
     avg_screen = round(total_screen / day_denom)
-    avg_focus = round(total_focus / focus_denom)
+    # One denominator for the whole "average day" block: focus divided by
+    # days-with-focus sat next to focus-app divided by days-with-phone, so
+    # the Day page could claim "100m focus including 6m in focus apps".
+    avg_focus = round(total_focus / day_denom)
     avg_focus_app = round(total_focus_app / day_denom)
     avg_reels = round(total_reels / day_denom)
     avg_opens = round(total_opens / day_denom)

@@ -547,7 +547,35 @@ export function FocusPage() {
               <Target size={13} /> {rounds} {rounds === 1 ? "round" : "rounds"}{" "}
               this method
             </span>
-            <span>{formatMinutes(data.today.focus_minutes)} focused today</span>
+            <span className="focus-meta-goal">
+              {formatMinutes(data.today.focus_minutes)} of{" "}
+              {formatMinutes(data.goal_minutes)} goal
+              <span
+                className="balance-bar"
+                style={{ width: 76 }}
+                role="progressbar"
+                aria-label="Daily focus goal"
+                aria-valuemin={0}
+                aria-valuemax={data.goal_minutes}
+                aria-valuenow={Math.min(
+                  data.today.focus_minutes,
+                  data.goal_minutes,
+                )}
+              >
+                <span
+                  style={{
+                    transform: `scaleX(${Math.min(
+                      1,
+                      Math.max(
+                        0,
+                        data.today.focus_minutes /
+                          Math.max(1, data.goal_minutes),
+                      ),
+                    )})`,
+                  }}
+                />
+              </span>
+            </span>
           </div>
         </motion.section>
 

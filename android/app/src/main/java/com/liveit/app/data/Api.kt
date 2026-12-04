@@ -103,14 +103,14 @@ object Api {
         val end = System.currentTimeMillis()
         return runCatching {
             usage.queryUsageStats(
-                UsageStatsManager.INTERVAL_DAILY,
+                UsageStatsManager.INTERVAL_BEST,
                 end - TimeUnit.DAYS.toMillis(1),
                 end,
             ).orEmpty()
         }.getOrDefault(emptyList()).isNotEmpty()
     }
 
-    fun syncBlocking(context: Context): SyncResult {
+    fun syncBlocking(context: Context, day: LocalDate = LocalDate.now()): SyncResult {
         if (!usageAccess(context)) {
             return SyncResult(false, "Usage access is not granted", retryable = false)
         }
@@ -121,13 +121,16 @@ object Api {
         }
 
         val usage = context.getSystemService(UsageStatsManager::class.java)
-        val day = LocalDate.now()
         val start = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val now = System.currentTimeMillis()
 
         val byPackage = mutableMapOf<String, Long>()
         runCatching {
-            usage.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
+            // INTERVAL_BEST picks the finest bucket the device keeps
+            // (hourly where available). INTERVAL_DAILY buckets are only
+            // written lazily on several OEMs, so a daily query for "so
+            // far today" returned stale — and too small — totals.
+            usage.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, now).orEmpty()
                 .filter { it.totalTimeInForeground > 0 }
                 .forEach { stat ->
                     byPackage.merge(stat.packageName, stat.totalTimeInForeground, Long::plus)
@@ -141,6 +144,10 @@ object Api {
         val hourlyFocusMs = LongArray(24)
         val zone = ZoneId.systemDefault()
         val openSince = mutableMapOf<String, Long>()
+        // Foreground time read from the event stream (RESUMED→PAUSED).
+        // Merged into the totals below, so a device whose UsageStats
+        // buckets lag still records what was actually used.
+        val eventForegroundMs = mutableMapOf<String, Long>()
         val sessions = JSONArray()
         val manager = context.packageManager
 
@@ -155,6 +162,7 @@ object Api {
             if (pkg == context.packageName || isPrivatePackage(pkg)) {
                 return
             }
+            eventForegroundMs.merge(pkg, to - from, Long::plus)
             val focus = categoryFor(pkg) == "Productivity" || categoryFor(pkg) == "Work"
             var cursor = from
             while (cursor < to) {
@@ -187,7 +195,12 @@ object Api {
             openSince.clear()
         }
 
-        runCatching {
+        // A failed event query must not look like "no hours and no
+        // sessions": the backend replaces those rows whenever the arrays
+        // are present, so an empty array here would silently wipe the
+        // day's charts while the sync still reported success. Sending
+        // null makes the backend skip the replace and keep what it has.
+        val eventsRead = runCatching {
             val events = usage.queryEvents(start, now)
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
@@ -197,6 +210,12 @@ object Api {
                         event.packageName?.let { pkg ->
                             if (!isPrivatePackage(pkg)) {
                                 opens.merge(pkg, 1, Int::plus)
+                                // A dropped PAUSED must not erase the whole
+                                // span: close anything still open for this
+                                // package at the new resume timestamp.
+                                openSince.remove(pkg)?.let { from ->
+                                    accumulate(pkg, from, event.timeStamp)
+                                }
                                 openSince[pkg] = event.timeStamp
                             }
                         }
@@ -215,7 +234,7 @@ object Api {
                 }
             }
             closeAll(now)
-        }
+        }.isSuccess
 
         val hourly = JSONArray()
         for (hour in 0..23) {
@@ -234,7 +253,18 @@ object Api {
         val apps = JSONArray()
         var screenMinutes = 0
 
-        byPackage.entries
+        // UsageStats buckets and the event stream each lag on different
+        // devices; taking the larger of the two per package (and keeping
+        // packages only one source saw) is what makes the recorded total
+        // match what was actually used instead of the smaller guess.
+        val foregroundByPackage = HashMap(byPackage)
+        eventForegroundMs.forEach { (pkg, eventMs) ->
+            if (eventMs > (foregroundByPackage[pkg] ?: 0L)) {
+                foregroundByPackage[pkg] = eventMs
+            }
+        }
+
+        foregroundByPackage.entries
             .filter { (pkg, _) ->
                 pkg != context.packageName && !isPrivatePackage(pkg)
             }
@@ -279,8 +309,8 @@ object Api {
             .put("day", day.toString())
             .put("screen_minutes", screenMinutes.coerceAtMost(1_440))
             .put("apps", apps)
-            .put("hourly", hourly)
-            .put("sessions", sessions)
+            .put("hourly", if (eventsRead) hourly else JSONObject.NULL)
+            .put("sessions", if (eventsRead) sessions else JSONObject.NULL)
 
         val request = authorized(
             context,
@@ -296,7 +326,18 @@ object Api {
                     Prefs.prune(context)
                     SyncResult(true, "Synced ${apps.length()} apps")
                 } else {
-                    SyncResult(false, "Liveit returned ${response.code}")
+                    // Only transient failures are worth retrying: a 401
+                    // (revoked token), 400 (bad day) or 404 (wrong URL)
+                    // would otherwise make WorkManager retry forever,
+                    // burning battery while the real error never surfaces.
+                    val transient = response.code in 500..599 ||
+                        response.code == 408 ||
+                        response.code == 429
+                    SyncResult(
+                        false,
+                        "Liveit returned ${response.code}",
+                        retryable = transient,
+                    )
                 }
             }
         } catch (error: IOException) {

@@ -6,7 +6,9 @@ import {
   CalendarDays,
   Clock3,
   Globe2,
+  Lightbulb,
   MousePointerClick,
+  Target,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
@@ -17,7 +19,12 @@ import { DailyPlan } from "../components/DailyPlan";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import { useExtensionSync } from "../extension";
-import type { BrowserReport, HeatCell, Heatmap as HeatmapData } from "../types";
+import type {
+  BrowserReport,
+  HeatCell,
+  Heatmap as HeatmapData,
+  ProfileResponse,
+} from "../types";
 import { formatMinutes, formatNumber, longDate } from "../utils";
 
 const SLICE = [
@@ -59,7 +66,7 @@ function PieTip({ active, payload }: any) {
       <strong>{item.name}</strong>
       <span>
         <i style={{ background: item.payload?.fill ?? "#7a7266" }} />
-        {formatMinutes(item.value)} / day · {Math.round((item.percent ?? 0) * 100)}%
+        {formatMinutes(item.value)} · {Math.round((item.percent ?? 0) * 100)}%
       </span>
     </div>
   );
@@ -119,6 +126,9 @@ export function HomePage() {
 
   const browser = useApi<BrowserReport>(`/browser?days=${bDays}&light=1`);
   useExtensionSync(browser.reload);
+  // The browsing budget lives on the profile; Settings edits it and this
+  // card is where the person actually sees it.
+  const profile = useApi<ProfileResponse>("/profile");
 
   useEffect(() => {
     const refresh = () => {
@@ -258,6 +268,18 @@ export function HomePage() {
   ];
   const bTopSite = bdata.domains[0];
   const best = [...bDaily].sort((a, b) => b.minutes - a.minutes)[0];
+  const budget = profile.data?.screen_budget ?? 240;
+  const usedToday = byDate.get(today.toLocaleDateString("en-CA"))?.minutes ?? 0;
+  const overBudget = usedToday > budget;
+  const budgetLeft = Math.max(0, budget - usedToday);
+  const budgetNudge =
+    usedToday <= 0
+      ? "No browsing yet today — the budget starts with your first check-in."
+      : overBudget
+        ? `You're ${formatMinutes(
+            usedToday - budget,
+          )} over today's browsing budget. A good moment to close the tab.`
+        : `${formatMinutes(budgetLeft)} left in today's browsing budget.`;
 
   return (
     <motion.main className="page">
@@ -269,6 +291,67 @@ export function HomePage() {
 
       <div className="home-stack">
         <DailyPlan />
+
+        <motion.section
+          className="card balance-card"
+          custom={0}
+          variants={rise}
+          initial="hidden"
+          animate="show"
+          aria-labelledby="browse-budget-title"
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title" id="browse-budget-title">
+                <Target size={15} aria-hidden="true" /> Today&apos;s browsing
+                budget
+              </h2>
+              <p className="card-sub">
+                The limit you set in Settings, spent so far today.
+              </p>
+            </div>
+            <Link to="/app/settings" className="btn">
+              Adjust
+            </Link>
+          </div>
+          <div className="balance-body">
+            <div className={`balance-row${overBudget ? " over" : ""}`}>
+              <div className="balance-row-head">
+                <span>
+                  <Clock3 size={13} aria-hidden="true" /> Used today
+                </span>
+                <strong>
+                  {formatMinutes(usedToday)} / {formatMinutes(budget)}
+                </strong>
+              </div>
+              <div
+                className="balance-bar"
+                role="progressbar"
+                aria-label="Daily browsing budget"
+                aria-valuemin={0}
+                aria-valuemax={budget}
+                aria-valuenow={Math.min(usedToday, budget)}
+              >
+                <span
+                  style={{
+                    transform: `scaleX(${Math.min(
+                      1,
+                      Math.max(0, usedToday / Math.max(1, budget)),
+                    )})`,
+                  }}
+                />
+              </div>
+              <em className={overBudget ? "balance-left over" : "balance-left"}>
+                {overBudget
+                  ? `${formatMinutes(usedToday - budget)} over`
+                  : `${formatMinutes(budgetLeft)} left today`}
+              </em>
+            </div>
+            <p className={`balance-nudge ${overBudget ? "warn" : "calm"}`}>
+              <Lightbulb size={14} aria-hidden="true" /> {budgetNudge}
+            </p>
+          </div>
+        </motion.section>
 
         <motion.section
           className="card"

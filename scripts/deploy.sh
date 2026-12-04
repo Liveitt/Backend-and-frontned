@@ -104,6 +104,13 @@ fi
 step "Checking backend syntax"
 python3 -m compileall -q backend/app
 
+step "Running backend tests"
+if [ -x backend/.venv/bin/python ]; then
+  (cd backend && .venv/bin/python -m unittest discover tests -q)
+else
+  echo "  (backend/.venv is missing — skipping tests)"
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
   step "Dry run — would deploy with: $FASTAPI_BIN deploy ."
   exit 0

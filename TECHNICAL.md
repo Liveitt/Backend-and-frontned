@@ -79,12 +79,12 @@ No CSS framework is used. The design is custom.
 | **Service worker** | Background tracker and sync loop |
 | **Chrome tabs API** | Active tab hostname and focus blocking |
 | **Chrome alarms API** | One-minute wake-up and sync timer |
-| **Chrome idle API** | Stop counting when the computer is idle |
+| **Chrome idle API** | Stop counting after 15 minutes without input — reading and watching keep counting |
 | **Chrome webNavigation** | Catch blocked navigations earlier |
 | **Content script bridge** | Lets the dashboard request a live sync |
 | **Extension blocker page** | Full-page focus screen instead of the blocked site |
 
-Extension version: **0.4.1**.
+Extension version: **0.9.3**.
 
 ### Deployment
 
@@ -122,8 +122,8 @@ Extension version: **0.4.1**.
 ┌──────────────────────────────────────────────────────┐
 │                 React web dashboard                  │
 │                                                      │
-│  Home · Insights · Avg usage · Activity · Browser    │
-│  Focus · Setup · Settings · Demo                     │
+│  Home · Browser · Extension · Focus · Settings        │
+│  Landing · Legal                                      │
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -136,9 +136,8 @@ Liveit/
 ├── frontend/
 │   ├── public/               # extension zips, screenshots, static files
 │   └── src/
-│       ├── pages/            # Home, Insights, Browser, Focus, Settings…
+│       ├── pages/            # Home, Browser, Extension, Focus, Settings, Landing, Legal
 │       ├── components/       # charts, heatmap, pattern grid, layout
-│       ├── demoData.ts       # sample data for /demo
 │       ├── types.ts          # shared TypeScript types
 │       ├── hooks.ts          # API loading hook and cache
 │       ├── api.ts            # fetch wrapper
@@ -185,7 +184,7 @@ Liveit/
 
 ### Phone usage
 
-1. Android reads foreground app time with `UsageStatsManager`.
+1. Android reads foreground app time with `UsageStatsManager` (finest available buckets) and cross-checks it against the RESUMED/PAUSED event stream, keeping the larger of the two per app so a lagging source never under-reports.
 2. It also reads opens from usage events.
 3. Accessibility events count touches and short-video scrolls.
 4. Every sync, the app posts a daily snapshot to:
@@ -276,15 +275,12 @@ make check-storage
 
 | Page | What it shows |
 |---|---|
-| **Home** | Today so far, focus heatmap, weekly rhythm, app breakdown, average day |
-| **Insights** | Week-over-week changes, focus score, app/category movers, late-night use, streaks |
-| **Avg usage** | Average phone or browser day, 24-hour dial, hourly bars, weekday/hour pattern |
-| **Activity** | Today’s app usage, opens, clicks, reels, per-app analysis, categories |
+| **Home** | Today's plan, today's browsing budget, the browse heatmap, summary stats and the per-site donut |
 | **Browser** | Browser totals, site table, per-site deep analysis, live sync |
-| **Focus** | Timer, focus lock, focus history, methods, streaks |
-| **Setup** | Install extension, grant Android permissions, check for data |
-| **Settings** | Goals, budgets, late-night window, week start, tracking, focus exemptions, sync, export |
-| **Demo** | Public sample workspace, no sign-in required |
+| **Extension** | Extension detection, one-click pairing and manual token fallback |
+| **Focus** | Timer, focus lock, daily goal progress, focus history, methods, streaks |
+| **Settings** | Goals, budgets, late-night window, week start, focus exemptions, extension connection, export |
+| **Landing / Legal** | The public product page and the signed-out legal pages |
 
 ---
 
@@ -356,7 +352,7 @@ Minutes are converted into levels 1–6 based on thresholds. The heatmap uses gr
 
 ### Streaks
 
-- A focus day is a day with at least **90 focus minutes**.
+- A focus day is a day that reached **your daily focus goal** (Settings, default 150 minutes) — the same number "Goal days" counts, so the two never disagree.
 - Current streak counts backwards from today.
 - Longest streak scans the full history.
 - Budget streak uses days where phone time is within the screen budget.
@@ -399,9 +395,9 @@ Insights compare the selected period with the period immediately before it:
 - Closes a visit when:
   - The tab changes
   - The browser loses focus
-  - The computer goes idle
+  - The computer goes idle (no input for 15 minutes)
   - The day changes
-- Syncs every minute.
+- Syncs every minute, and immediately when a visit ends, so the last minutes of a session are never stranded locally.
 - The current session is included in sync without being closed.
 - Dashboard refresh triggers an immediate sync through `bridge.js`.
 - Dashboard host is never tracked as a website.
@@ -422,7 +418,7 @@ Insights compare the selected period with the period immediately before it:
 
 ## 12. Android tracking details
 
-- Reads app foreground time with `UsageStatsManager`.
+- Reads app foreground time with `UsageStatsManager` (`INTERVAL_BEST`), merged with time derived from the activity event stream — the larger figure per app wins, so neither source's lag shows up as missing usage.
 - Reads opens from usage events.
 - Accessibility service counts touches and short-video scrolls.
 - Sends a full-day snapshot on each sync.
@@ -483,8 +479,7 @@ What it does:
 
 `.fastapicloudignore` keeps Android, extension source, docs, node_modules and local data out of the upload.
 
-**Live site:** <https://liveit.fastapicloud.dev>  
-**Public demo:** <https://liveit.fastapicloud.dev/demo>
+**Live site:** <https://liveit.fastapicloud.dev>
 
 ---
 
@@ -522,11 +517,16 @@ cd backend && .venv/bin/python -m compileall -q app
 # verify source tables never overwrite each other
 make check-storage
 
+# run everything at once: backend suite (smoke, stats reconciliation,
+# cross-user isolation/IDOR/rate-limit, storage, plans) + extension tests
+make check
+
 # extension syntax
 cd extension
 node --check background.js
 node --check blocked.js
 node --check bridge.js
+node tests/tracking.test.js
 ```
 
 ---
@@ -538,7 +538,7 @@ node --check bridge.js
 - The website alone cannot block other tabs; the extension must be installed and reloaded.
 - Browser domain blocking is tab-level, not network-level. It does not use DNS, VPN, a hosts file or a firewall.
 - Time is stored in whole minutes, so UI values update at minute resolution.
-- There is **one workspace**, not per-user separated workspaces. Multiple Google accounts would see the same workspace data.
+- Each Google account sees **only its own data**. Every table carries a `user_id`, reads are filtered by session, and ingest requires that account's device token, so multiple accounts never share rows.
 - Browser extension focus blocking must be updated from the downloaded ZIP because it runs from the extension, not the website.
 
 ---

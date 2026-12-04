@@ -1,4 +1,11 @@
-.PHONY: up down logs clean build-ui run deploy live check-storage
+.PHONY: up down logs clean build-ui run deploy live check-storage check
+
+# Run every correctness and security check: backend API/endpoint smoke,
+# stats reconciliation, cross-user isolation + IDOR + rate limiting,
+# storage isolation, and the extension's tracking-accounting tests.
+check:
+	cd backend && .venv/bin/python -m unittest discover tests
+	cd extension && node tests/tracking.test.js
 
 # Docker single-service image (backend serves the built UI on API_PORT).
 up:
@@ -19,10 +26,17 @@ clean:
 build-ui:
 	cd frontend && npm install && npm run build
 
+# Local run without building Docker images on the laptop:
+# builds the UI once, then serves Liveit at http://localhost:8180
+# (API + UI on one port). Runs from backend/ so a SQLite fallback lands
+# on backend/data/liveit.db, and --env-file loads .env — the DATABASE_URL
+# (Neon) and the Google OAuth credentials live there. Without --env-file
+# the app sees no OAuth client and an unrelated database, so sign-in
+# reports "not configured" and the workspace looks empty.
 run: build-ui
 	cd backend && ../backend/.venv/bin/python -c "import sys" 2>/dev/null || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -q -r backend/requirements.txt
-	API_PORT=8180 backend/.venv/bin/uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8180
+	cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env
 
 # Build the UI, mirror it into backend/dist, then deploy the linked
 # FastAPI Cloud app from the repository root. `make live` is an alias.

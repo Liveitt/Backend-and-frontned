@@ -44,6 +44,7 @@ import com.liveit.app.ui.toast
 import com.liveit.app.ui.theme.LiveitTheme
 import com.liveit.app.worker.SyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -117,6 +118,14 @@ private fun AppShell(
     }
     LaunchedEffect(tick, usageGranted) {
         dayState.value = withContext(Dispatchers.IO) { Usage.today(context) }
+    }
+    // Usage accrues by the minute: while the app stays open, re-read the
+    // day instead of only on resume, so the numbers on screen are live.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            onRefresh()
+        }
     }
     val day = dayState.value
     val lastSync = remember(tick) { Prefs.lastSync(context) }

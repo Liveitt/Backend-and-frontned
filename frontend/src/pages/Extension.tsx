@@ -33,7 +33,9 @@ export function ExtensionPage() {
 
   const connect = async (quiet = false) => {
     setLinkState("checking");
-    const result = await ensureExtensionPaired(user?.email ?? null);
+    // Manual retries bypass the failure backoff — the person is asking
+    // for it — while the automatic pairing above still waits it out.
+    const result = await ensureExtensionPaired(user?.email ?? null, true);
     if (result === "paired") {
       setLinkState("paired");
       if (!quiet) toast("Browser connected — tracking starts now");
@@ -52,6 +54,9 @@ export function ExtensionPage() {
   };
 
   useEffect(() => {
+    // The detection ping takes up to ~900ms; treating "still checking"
+    // as "not installed" flashed the error state before the answer came.
+    if (extension.status === "checking") return;
     if (!detected || !user?.email) {
       setLinkState("error");
       return;
@@ -69,7 +74,7 @@ export function ExtensionPage() {
     return () => {
       alive = false;
     };
-  }, [detected, user?.email]);
+  }, [detected, extension.status, user?.email]);
 
   const continueWithout = () => {
     try {

@@ -37,7 +37,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `${response.status} ${response.statusText}`;
     try {
       const body = await response.json();
-      if (body?.detail) detail = String(body.detail);
+      if (Array.isArray(body?.detail)) {
+        // FastAPI validation errors: [{loc, msg, type}, ...]. String()
+        // on that array would render "[object Object]" to the user.
+        detail = body.detail
+          .map((item: unknown) =>
+            item && typeof item === "object" && "msg" in item
+              ? String((item as { msg: unknown }).msg)
+              : String(item),
+          )
+          .filter(Boolean)
+          .join(" ");
+      } else if (body?.detail) detail = String(body.detail);
       else if (body?.error?.message) detail = String(body.error.message);
     } catch {
       /* keep the status text */

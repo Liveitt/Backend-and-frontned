@@ -19,14 +19,21 @@ def _label(day: date) -> str:
 
 
 def late_hours(start: int, end: int) -> list[int]:
+    """Hours inside the late-night window ``[start, end)``, wrapping midnight.
+
+    The UI labels the window ``22:00–06:00``, so hour 6 belongs to the
+    *next* window and must not be counted here — the old inclusive loop
+    added it back and made the window one hour longer than advertised.
+    ``start == end`` is an empty window: the profile accepts any 0-23
+    pair, and treating equality as "all day" turned every hour into
+    late night.
+    """
     if start == end:
-        return list(range(24))
+        return []
     hours: list[int] = []
     hour = start % 24
-    while True:
+    while hour != end % 24:
         hours.append(hour)
-        if hour == end % 24:
-            break
         hour = (hour + 1) % 24
     return hours
 
@@ -64,11 +71,15 @@ def build_patterns(
     late_start: int = 22,
     late_end: int = 6,
     week_start: int = 0,
+    all_active_days: set[date] | None = None,
 ) -> dict:
     """Build the shared rhythm block used by Home, Insights, reports and apps.
 
     Every caller can pass either already-aggregated hourly rows or raw sessions.
     Sessions are sliced into hour buckets when hourly data isn't available.
+    ``all_active_days`` lets a caller supply every active day in history so
+    the streaks are not silently capped by the selected window (a 7-day
+    range can never report a streak longer than 7).
     """
     period = [start + timedelta(days=offset) for offset in range(days)]
     values = [max(0, daily_minutes.get(day, 0)) for day in period]
@@ -155,15 +166,23 @@ def build_patterns(
     waking = sorted(
         range(6, 24), key=lambda hour: hour_totals[hour]
     )[:3]
-    quiet_hours = [
-        {
-            "hour": hour,
-            "minutes": hour_totals[hour],
-            "avg_minutes": round(hour_totals[hour] / max(1, days)),
-        }
-        for hour in waking
-        if hour_totals[hour] < max(1, max(hour_totals) * 0.15)
-    ]
+    # With no hourly data at all every total is 0; without this guard the
+    # `0 < max(1, 0)` filter invented 06:00/07:00/08:00 as "quiet hours"
+    # on an empty account while peak hours correctly stayed empty.
+    busiest = max(hour_totals)
+    quiet_hours = (
+        [
+            {
+                "hour": hour,
+                "minutes": hour_totals[hour],
+                "avg_minutes": round(hour_totals[hour] / max(1, days)),
+            }
+            for hour in waking
+            if hour_totals[hour] < max(1, busiest * 0.15)
+        ]
+        if busiest > 0
+        else []
+    )
 
     best_day = (
         max(active, key=lambda day: daily_minutes.get(day, 0)) if active else None
@@ -223,6 +242,10 @@ def build_patterns(
     )
 
     active_set = set(active)
+    # Streaks describe the person's habit, not the selected window, so a
+    # caller with full history passes it in; otherwise fall back to the
+    # window (the previous, range-capped behaviour).
+    streak_days = all_active_days if all_active_days is not None else active_set
     return {
         "period_days": days,
         "active_days": active_count,
@@ -235,9 +258,11 @@ def build_patterns(
         "weekend_active_days": weekend_active,
         "peak_weekday": peak_weekday,
         "consistency_pct": consistency,
-        "active_streak": current_streak(active_set, today),
-        "longest_streak": longest_streak(active_set),
-        "days_since_last": (today - max(active_set)).days if active_set else None,
+        "active_streak": current_streak(streak_days, today),
+        "longest_streak": longest_streak(streak_days),
+        "days_since_last": (today - max(streak_days)).days
+        if streak_days
+        else None,
         "best_day": (
             {
                 "date": best_day.isoformat(),

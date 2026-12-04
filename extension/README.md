@@ -55,7 +55,7 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 | `tabs` | Read the active tab's hostname. This is what produces the “read your browsing history” install warning. |
 | `storage` | Keep today's totals in the browser until they are synced. |
 | `alarms` | Wake the service worker once a minute and sync every five. |
-| `idle` | Stop counting when the computer is idle or locked. |
+| `idle` | Stop counting after 15 minutes without input, or when locked. Reading and watching (no keystrokes) keep counting. |
 | `webNavigation` | Enforce focus mode before a blocked site starts loading. |
 | Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:8180` and `127.0.0.1:8180`). |
 
@@ -80,7 +80,7 @@ with operating-system permissions; this extension is the browser half only.
 - Switching tabs or domains closes the current visit and starts another.
   Each focus counts as one visit, so “visits” means times you came back to
   that site.
-- Losing window focus or going idle closes the visit.
+- Losing window focus or being idle for 15 minutes closes the visit.
 - A stale visit is capped at the last minute the service worker was awake, so
   an overnight sleep is not counted as one long session.
 - Data is sent to `POST /api/ingest/browser`; the dashboard reads `/api/browser`.

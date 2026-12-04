@@ -1,25 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WifiOff } from "lucide-react";
 import "./NetworkStatus.css";
 
 export function NetworkStatus() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  const [wasOffline, setWasOffline] = useState(false);
   const [showReconnected, setShowReconnected] = useState(false);
+  // The offline flag and the hide timer live in refs so the listeners
+  // subscribe once. Re-subscribing on every state change (the old
+  // behaviour) leaked the "Back online" timeout on each transition.
+  const wasOffline = useRef(false);
+  const hideTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      if (wasOffline) {
+      if (wasOffline.current) {
         setShowReconnected(true);
-        setTimeout(() => setShowReconnected(false), 3000);
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = window.setTimeout(
+          () => setShowReconnected(false),
+          3000,
+        );
       }
-      setWasOffline(false);
+      wasOffline.current = false;
     };
 
     const handleOffline = () => {
       setIsOnline(false);
-      setWasOffline(true);
+      wasOffline.current = true;
     };
 
     window.addEventListener("online", handleOnline);
@@ -28,8 +36,9 @@ export function NetworkStatus() {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.clearTimeout(hideTimer.current);
     };
-  }, [wasOffline]);
+  }, []);
 
   if (showReconnected) {
     return (

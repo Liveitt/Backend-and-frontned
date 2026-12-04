@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { unpairExtension } from "./extension";
+import { API_BASE } from "./api";
 import {
   apiCacheUser,
   clearApiCache,
@@ -44,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch("/api/auth/me", {
+      const response = await fetch(`${API_BASE}/api/auth/me`, {
         credentials: "include",
         headers: { Accept: "application/json" },
       });
@@ -87,7 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const logout = useCallback(async () => {
-    const response = await fetch("/api/auth/logout", {
+    const response = await fetch(`${API_BASE}/api/auth/logout`, {
       method: "POST",
       credentials: "include",
     });

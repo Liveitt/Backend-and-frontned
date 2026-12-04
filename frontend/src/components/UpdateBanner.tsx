@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { API_BASE } from "../api";
 
 /**
  * GitHub Actions deploys a new build while tabs can stay open for days.
@@ -16,9 +17,9 @@ export function UpdateBanner() {
 
   useEffect(() => {
     let alive = true;
-    const check = async (reloadIfChanged = false) => {
+    const check = async () => {
       try {
-        const response = await fetch("/api/health", {
+        const response = await fetch(`${API_BASE}/api/health`, {
           cache: "no-store",
           credentials: "include",
         });
@@ -31,14 +32,11 @@ export function UpdateBanner() {
           return;
         }
         if (build !== loadedBuild.current && alive) {
-          // Never interrupt an active focus session. Otherwise, returning to
-          // an old tab is the safest moment to swap in the new bundle.
-          const focusActive =
-            document.documentElement.dataset.liveitFocusActive === "1";
-          if (reloadIfChanged && !focusActive) {
-            window.location.reload();
-            return;
-          }
+          // Never reload automatically. Returning to a tab can happen with
+          // a half-typed Settings form, an unsaved intention or a goal
+          // list in progress, and an unannounced reload silently discards
+          // it (the focus-session guard only covered one of those cases).
+          // Offer the refresh instead: one click, no lost input.
           setAvailable(true);
         }
       } catch {
@@ -47,7 +45,7 @@ export function UpdateBanner() {
     };
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") void check(true);
+      if (document.visibilityState === "visible") void check();
     };
 
     void check();

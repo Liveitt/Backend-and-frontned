@@ -68,6 +68,16 @@ export function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+/**
+ * Today's date in the browser's local timezone as `YYYY-MM-DD`.
+ *
+ * `toISOString()` is UTC, so around local midnight it disagrees with the
+ * server's `date.today()` and with every other date label in the app.
+ */
+export function localTodayIso(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export function greeting(): string {
   const hour = new Date().getHours();
   if (hour < 5) return "Still up";

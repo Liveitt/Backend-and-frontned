@@ -138,8 +138,21 @@ def focus_stats(
         label = session.label or "Focus"
         by_technique[label]["sessions"] += 1
         by_technique[label]["minutes"] += session.minutes
-        by_hour[session.started_at.hour] += session.minutes
-        by_weekday[day.weekday()] += session.minutes
+        # Slice the block across the hours (and week days) it actually
+        # spanned: crediting the whole thing to the start hour made a
+        # 120-minute block started at 13:59 read as a 13:00-only hour.
+        cursor = session.started_at
+        block_end = cursor + timedelta(minutes=session.minutes)
+        while cursor < block_end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(block_end, boundary)
+            spanned = int((slice_end - cursor).total_seconds() // 60)
+            by_hour[cursor.hour] += spanned
+            by_weekday[cursor.date().weekday()] += spanned
+            cursor = slice_end
 
     total_minutes = sum(session.minutes for session in sessions)
     active_days = len(by_day)
@@ -161,7 +174,16 @@ def focus_stats(
     ]
 
     goal_days = {stat.day for stat in stats if stat.focus_minutes >= goal}
-    focus_days = {stat.day for stat in stats if stat.focus_minutes >= 90}
+    # Streaks describe the habit beyond the selected window (and follow
+    # the user's goal, not a separate 90-minute rule), so they are built
+    # from the full history instead of the rows inside `days`.
+    focus_days = {
+        row[0]
+        for row in db.execute(
+            select(DailyStat.day, DailyStat.focus_minutes)
+        ).all()
+        if row[1] >= goal
+    }
 
     return {
         "days": days,

@@ -7,7 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
-import { api } from "../api";
+import { API_BASE, api } from "../api";
 import type {
   DeviceCreateResponse,
   DeviceListResponse,
@@ -107,8 +107,11 @@ export function SettingsPage() {
   // unrelated toggle used to overwrite whatever the user was still editing.
   const hydratedSettings = useRef(false);
   const [goals, setGoals] = useState({
-    focus: 150,
-    budget: 240,
+    // Kept as raw strings so the fields are actually editable: clamping
+    // to min 30 on every keystroke made backspace snap back and turned
+    // "4" into "304" when replacing 150.
+    focus: "150",
+    budget: "240",
     lateStart: 22,
     lateEnd: 6,
     weekStart: 0,
@@ -134,8 +137,8 @@ export function SettingsPage() {
     if (!hydratedSettings.current) {
       hydratedSettings.current = true;
       setGoals({
-        focus: data.daily_focus_goal,
-        budget: data.screen_budget,
+        focus: String(data.daily_focus_goal),
+        budget: String(data.screen_budget),
         lateStart: data.late_night_start ?? 22,
         lateEnd: data.late_night_end ?? 6,
         weekStart: data.week_start ?? 0,
@@ -143,13 +146,22 @@ export function SettingsPage() {
     }
   }, [data]);
 
-  const saveGoals = async () => {    setSavingGoals(true);
+  const saveGoals = async () => {
+    setSavingGoals(true);
     try {
       await api("/profile", {
         method: "PATCH",
         body: JSON.stringify({
-          daily_focus_goal: goals.focus,
-          screen_budget: goals.budget,
+          // Coerce here as well: the API accepts 30-720 / 30-1440 and a
+          // raw half-typed value used to fail with a generic error.
+          daily_focus_goal: Math.min(
+            720,
+            Math.max(30, Number(goals.focus) || 30),
+          ),
+          screen_budget: Math.min(
+            1440,
+            Math.max(30, Number(goals.budget) || 30),
+          ),
           late_night_start: goals.lateStart,
           late_night_end: goals.lateEnd,
           week_start: goals.weekStart,
@@ -168,7 +180,7 @@ export function SettingsPage() {
   const exportData = async () => {
     setExporting(true);
     try {
-      const response = await fetch("/api/export?days=365", {
+      const response = await fetch(`${API_BASE}/api/export?days=365`, {
         credentials: "include",
       });
       if (!response.ok) throw new Error("Export failed");
@@ -387,10 +399,21 @@ export function SettingsPage() {
                   min={30}
                   max={720}
                   value={goals.focus}
+                  inputMode="numeric"
                   onChange={(event) =>
                     setGoals((value) => ({
                       ...value,
-                      focus: Math.max(30, Number(event.target.value) || 30),
+                      focus: event.target.value
+                        .replace(/[^0-9]/g, "")
+                        .slice(0, 4),
+                    }))
+                  }
+                  onBlur={() =>
+                    setGoals((value) => ({
+                      ...value,
+                      focus: String(
+                        Math.min(720, Math.max(30, Number(value.focus) || 30)),
+                      ),
                     }))
                   }
                 />
@@ -406,10 +429,24 @@ export function SettingsPage() {
                   min={30}
                   max={1440}
                   value={goals.budget}
+                  inputMode="numeric"
                   onChange={(event) =>
                     setGoals((value) => ({
                       ...value,
-                      budget: Math.max(30, Number(event.target.value) || 30),
+                      budget: event.target.value
+                        .replace(/[^0-9]/g, "")
+                        .slice(0, 4),
+                    }))
+                  }
+                  onBlur={() =>
+                    setGoals((value) => ({
+                      ...value,
+                      budget: String(
+                        Math.min(
+                          1440,
+                          Math.max(30, Number(value.budget) || 30),
+                        ),
+                      ),
                     }))
                   }
                 />

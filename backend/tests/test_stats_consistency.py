@@ -1,0 +1,263 @@
+"""End-to-end arithmetic: the numbers each endpoint reports must reconcile.
+
+A known day goes in (phone sync, browser sync, focus blocks); every
+dashboard figure is then checked against the parts that compose it —
+screen + focus apps == phone time, focus == focus apps + timer blocks,
+the sum of sites == the headline total, the daily series == the period
+total, hour buckets == the focus total, and period deltas are null when
+there is no previous period to compare against.
+
+Run from `backend/`:
+
+    .venv/bin/python -m unittest tests.test_stats_consistency
+"""
+
+import os
+import tempfile
+import unittest
+import uuid
+from datetime import date, datetime, timedelta
+
+_TMP = tempfile.mkdtemp(prefix="liveit-stats-")
+os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/stats.db"
+os.environ["AUDIT_LOG_ENABLED"] = "false"
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.database import SessionLocal  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import AuthSession, Profile, User  # noqa: E402
+from app.scope import hash_token  # noqa: E402
+
+
+class StatsConsistencyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client_cm = TestClient(app)
+        self.root = self.client_cm.__enter__()
+        suffix = uuid.uuid4().hex
+        session = f"stats-{suffix}"
+        with SessionLocal() as db:
+            user = User(
+                google_sub=f"stats-{suffix}",
+                email=f"stats-{suffix}@example.com",
+            )
+            db.add(user)
+            db.flush()
+            db.add_all(
+                [
+                    AuthSession(
+                        token=None,
+                        token_hash=hash_token(session),
+                        user_id=user.id,
+                        expires_at=datetime.utcnow() + timedelta(days=1),
+                    ),
+                    Profile(user_id=user.id, name="Stats", handle="stats"),
+                ]
+            )
+            db.commit()
+        self.client = TestClient(app)
+        self.client.cookies.set("liveit_session", session)
+        token = self.client.post(
+            "/api/devices", json={"name": "Stats device"}
+        ).json()["token"]
+        self.headers = {
+            "X-Liveit-Token": token,
+            "X-Liveit-Device": "stats-device-1",
+        }
+
+    def tearDown(self) -> None:
+        self.client_cm.__exit__(None, None, None)
+
+    # ------------------------------------------------------------- generators
+    def ingest_phone_day(
+        self,
+        day: str,
+        *,
+        screen: int = 300,
+        work_minutes: int = 120,
+        social_minutes: int = 180,
+    ) -> None:
+        response = self.client.post(
+            "/api/ingest/usage",
+            json={
+                "day": day,
+                "screen_minutes": screen,
+                "apps": [
+                    {
+                        "package": "com.example.work",
+                        "app_name": "Work App",
+                        "category": "Productivity",
+                        "minutes": work_minutes,
+                        "opens": 10,
+                        "touches": 50,
+                        "reels": 0,
+                    },
+                    {
+                        "package": "com.example.social",
+                        "app_name": "Social App",
+                        "category": "Social",
+                        "minutes": social_minutes,
+                        "opens": 40,
+                        "touches": 400,
+                        "reels": 30,
+                    },
+                ],
+                "hourly": [
+                    {"hour": 9, "focus_minutes": 60, "screen_minutes": 70},
+                    {"hour": 22, "focus_minutes": 0, "screen_minutes": 80},
+                ],
+                "sessions": [
+                    {
+                        "package": "com.example.work",
+                        "app_name": "Work App",
+                        "start": f"{day}T09:00:00",
+                        "end": f"{day}T10:30:00",
+                        "minutes": 90,
+                    }
+                ],
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def ingest_browser_day(self, day: str, sites: list[dict]) -> None:
+        response = self.client.post(
+            "/api/ingest/browser",
+            json={"day": day, "browser": "Chrome", "sites": sites, "sessions": []},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+
+    # ------------------------------------------------------------------ tests
+    def test_phone_day_reconciles(self) -> None:
+        today = date.today().isoformat()
+        self.ingest_phone_day(today)
+        # The timer adds 25 manual minutes on top of the synced day.
+        self.assertEqual(
+            self.client.post(
+                "/api/focus-sessions", json={"minutes": 25, "label": "Test"}
+            ).status_code,
+            201,
+        )
+
+        activity = self.client.get("/api/activity?range=month").json()
+        stats = activity["stats"]
+        self.assertEqual(stats["phone_minutes"], 300)
+        self.assertEqual(stats["focus_app_minutes"], 120)
+        # The core split invariant: no minute is counted twice or dropped.
+        self.assertEqual(
+            stats["screen_minutes"] + stats["focus_app_minutes"],
+            stats["phone_minutes"],
+        )
+        self.assertEqual(stats["focus_minutes"], 120 + 25)
+        self.assertEqual(
+            sum(app["minutes"] for app in activity["apps"]), 300
+        )
+        heatmap = activity["heatmap"]
+        self.assertEqual(
+            heatmap["total_minutes"],
+            sum(cell["value"] for cell in heatmap["days"]),
+        )
+
+        report = self.client.get("/api/report?days=7").json()["summary"]
+        # One tracked day: every average equals its total.
+        self.assertEqual(report["total_phone_minutes"], 300)
+        self.assertEqual(report["avg_phone_minutes"], 300)
+        self.assertEqual(report["total_focus_minutes"], 145)
+        self.assertEqual(report["avg_focus_minutes"], 145)
+        self.assertEqual(report["total_focus_app_minutes"], 120)
+        self.assertEqual(report["avg_focus_app_minutes"], 120)
+
+        analytics = self.client.get("/api/analytics?days=30").json()
+        self.assertEqual(
+            sum(point["focus"] for point in analytics["series"]),
+            analytics["summary"]["total_focus_minutes"],
+        )
+        self.assertEqual(
+            sum(point["screen"] for point in analytics["series"]),
+            analytics["summary"]["total_screen_minutes"],
+        )
+
+        patterns = self.client.get("/api/patterns?days=7").json()["patterns"]
+        # Hour buckets carry exactly the hourly rows that were ingested.
+        self.assertEqual(sum(patterns["hour_totals"]), 70 + 80)
+
+    def test_browser_day_reconciles(self) -> None:
+        today = date.today().isoformat()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        self.ingest_browser_day(
+            today,
+            [
+                {"domain": "one.example", "label": "One", "category": "Work",
+                 "minutes": 100, "opens": 4},
+                {"domain": "two.example", "label": "Two", "category": "Browsing",
+                 "minutes": 50, "opens": 2},
+            ],
+        )
+        self.ingest_browser_day(
+            yesterday,
+            [
+                {"domain": "one.example", "label": "One", "category": "Work",
+                 "minutes": 30, "opens": 1},
+            ],
+        )
+
+        browser = self.client.get("/api/browser?days=7").json()
+        summary = browser["summary"]
+        self.assertEqual(summary["total_minutes"], 180)
+        self.assertEqual(
+            sum(row["minutes"] for row in browser["domains"]), 180
+        )
+        by_domain = {row["domain"]: row["minutes"] for row in browser["domains"]}
+        self.assertEqual(by_domain["one.example"], 130)
+        self.assertEqual(by_domain["two.example"], 50)
+        self.assertEqual(sum(row["minutes"] for row in browser["daily"]), 180)
+        self.assertEqual(summary["active_days"], 2)
+        # The two averages are total spread over their own denominators;
+        # allow the rounding slack rather than coupling to a formula.
+        self.assertLessEqual(
+            abs(summary["active_daily_avg_minutes"] * 2 - 180), 2
+        )
+        self.assertLessEqual(abs(summary["daily_avg_minutes"] * 7 - 180), 7)
+
+    def test_focus_blocks_reconcile(self) -> None:
+        self.assertEqual(
+            self.client.post(
+                "/api/focus-sessions", json={"minutes": 90, "label": "Deep"}
+            ).status_code,
+            201,
+        )
+        stats = self.client.get("/api/focus/stats?days=30").json()
+        summary = stats["summary"]
+        self.assertEqual(summary["total_minutes"], 90)
+        self.assertEqual(summary["sessions"], 1)
+        self.assertEqual(
+            sum(row["minutes"] for row in stats["daily"]), 90
+        )
+        self.assertEqual(
+            sum(row["minutes"] for row in stats["techniques"]), 90
+        )
+        # Hour buckets floor each slice, so they can trail by at most a
+        # minute — but never exceed the block they came from.
+        hour_sum = sum(row["minutes"] for row in stats["hours"])
+        self.assertLessEqual(abs(hour_sum - 90), 1)
+        self.assertLessEqual(hour_sum, 90)
+
+    def test_deltas_without_a_baseline_are_null(self) -> None:
+        """No previous period → null, never a fabricated percentage."""
+        today = date.today().isoformat()
+        self.ingest_phone_day(today)
+        self.client.post(
+            "/api/focus-sessions", json={"minutes": 40, "label": "Test"}
+        )
+
+        insights = self.client.get("/api/insights?days=7").json()
+        self.assertIsNone(insights["summary"]["focus_delta_pct"])
+
+        activity = self.client.get("/api/activity?range=week").json()
+        self.assertIsNone(activity["stats"]["delta_pct"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,13 +22,22 @@ def _profile(db: Session) -> Profile:
     return ensure_profile(db)
 
 
-def _streaks(db: Session, today: date) -> tuple[int, int]:
+def _streaks(db: Session, today: date, goal: int) -> tuple[int, int]:
+    """Consecutive days that reached the user's focus goal.
+
+    The goal is the same number Settings edits and the "Goal days" stat
+    uses; a hardcoded 90-minute floor sat next to it and contradicted it
+    (a user with a 45-minute goal could see "30/30 goal days" next to a
+    "0 day streak").
+    """
     rows = db.execute(select(DailyStat.day, DailyStat.focus_minutes)).all()
-    days = {row[0] for row in rows if row[1] >= 90}
+    days = {row[0] for row in rows if row[1] >= goal}
     return current_streak(days, today), longest_streak(days)
 
 
-def _range_stats(db: Session, start: date, end: date, today: date) -> dict:
+def _range_stats(
+    db: Session, start: date, end: date, today: date, goal: int
+) -> dict:
     rows = db.scalars(
         select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= end)
     ).all()
@@ -42,20 +51,30 @@ def _range_stats(db: Session, start: date, end: date, today: date) -> dict:
     scored = [row.score for row in rows if row.score]
     peak = max(rows, key=lambda row: row.focus_minutes, default=None)
 
+    # Compare the true last 7 days with the 7 days before them. Reusing
+    # the selected range broke down when the range started mid-week: a
+    # month view on the 3rd compared 3 days against a full week.
     week_start = today - timedelta(days=6)
-    prev_start = today - timedelta(days=13)
     prev_end = today - timedelta(days=7)
+    window_rows = db.scalars(
+        select(DailyStat).where(
+            DailyStat.day >= today - timedelta(days=13),
+            DailyStat.day <= today,
+        )
+    ).all()
     this_week = sum(
-        row.focus_minutes for row in rows if row.day >= week_start
-    ) if start <= week_start else focus
-    prev_week = sum(
-        row.focus_minutes
-        for row in db.scalars(
-            select(DailyStat).where(DailyStat.day >= prev_start, DailyStat.day <= prev_end)
-        ).all()
+        row.focus_minutes for row in window_rows if row.day >= week_start
     )
-    delta = round((this_week - prev_week) / max(1, prev_week) * 100)
-    streak, longest = _streaks(db, today)
+    prev_week = sum(
+        row.focus_minutes for row in window_rows if row.day <= prev_end
+    )
+    # No previous focus at all means there is nothing to compare against;
+    # dividing by max(1, prev) turned one good day into "+90000%".
+    if prev_week > 0:
+        delta: int | None = round((this_week - prev_week) / prev_week * 100)
+    else:
+        delta = 0 if this_week <= 0 else None
+    streak, longest = _streaks(db, today, goal)
 
     return {
         "focus_minutes": focus,
@@ -80,11 +99,13 @@ def _range_stats(db: Session, start: date, end: date, today: date) -> dict:
 
 
 def _today_summary(db: Session, today: date) -> dict:
+    """Today's numbers, or zeros until today's first sync lands.
+
+    Falling back to the most recent past row made "Today's balance"
+    render yesterday's focus, budget overrun and goal state as if they
+    had happened today — every morning before the phone's first sync.
+    """
     row = db.scalar(select(DailyStat).where(DailyStat.day == today))
-    if row is None:
-        row = db.scalar(
-            select(DailyStat).where(DailyStat.day < today).order_by(DailyStat.day.desc()).limit(1)
-        )
     if row is None:
         return {
             "date": today.isoformat(),
@@ -219,14 +240,16 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             )
             cursor = slice_end
 
-    has_sessions = bool(sessions)
+    # Sessions only exist for days the tracker sliced; days without them
+    # must keep the phone's own hourly focus instead of reading zero.
+    days_with_sessions = {session.day for session in sessions}
     hours = []
     for offset in range(7):
         day = start + timedelta(days=offset)
         for hour in range(24):
             stat = by_key.get((day, hour))
             phone = stat.screen_minutes if stat else 0
-            if has_sessions:
+            if day in days_with_sessions:
                 value = focus_by_day[day][hour]
                 screen = max(0, phone - value)
             else:
@@ -275,6 +298,9 @@ def _app_rows(db: Session, today: date, allowed: set[str]) -> list[dict]:
             "package": app.package,
             "app_name": app.app_name,
             "category": app.category,
+            # The rows come from today when possible but fall back to the
+            # most recent synced day; the date lets a consumer tell which.
+            "date": app.day.isoformat(),
             "minutes": app.minutes,
             "opens": app.opens,
             "touches": app.touches,
@@ -354,7 +380,9 @@ def activity(
 
     today_summary, stats, heatmap, apps = gather(
         lambda session: _today_summary(session, today),
-        lambda session: _range_stats(session, start, today, today),
+        lambda session: _range_stats(
+            session, start, today, today, profile.daily_focus_goal
+        ),
         heatmap_reader,
         lambda session: _app_rows(session, today, allowed),
     )

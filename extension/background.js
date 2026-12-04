@@ -22,6 +22,14 @@ const DEFAULT_BACKEND = "https://liveit.fastapicloud.dev";
 const LOCAL_BACKEND = "http://localhost:8180";
 const SKIP_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
 
+// Input-idle is not "away": reading an article or watching a video can
+// go minutes without a keystroke. The old 60-second window stopped the
+// counter after the first minute of passive use, so recorded site time
+// was far below what was actually spent in the browser. Count through
+// idle for this long, then stop — a forgotten browser still stops
+// within a quarter of an hour.
+const IDLE_WINDOW_SECONDS = 900;
+
 const CATEGORIES = [
   [
     "Social",
@@ -273,6 +281,26 @@ function isDashboardHost(host, settings) {
   return Boolean(backendHost && domainMatches(host, backendHost));
 }
 
+/**
+ * A lock whose deadline has passed is not active, whatever the cache says.
+ *
+ * Refreshing fails whenever the backend is unreachable, and a failed
+ * refresh keeps the previous payload verbatim — without this check a lock
+ * that expired while the laptop was offline would keep every site blocked
+ * forever, with the blocked page's countdown stuck on "Ending…".
+ */
+function normalizeFocusLock(focus) {
+  if (!focus) return focus;
+  if (
+    focus.active &&
+    focus.endsAtEpochMs &&
+    focus.endsAtEpochMs <= Date.now()
+  ) {
+    return { ...focus, active: false };
+  }
+  return focus;
+}
+
 async function refreshFocusLock() {
   const settings = await getSettings();
   const stored = await ext.storage.local.get(FOCUS_KEY);
@@ -324,13 +352,14 @@ async function refreshFocusLock() {
   } catch {
     if (previous) next = { ...previous, fetchedAt: Date.now() };
   }
+  next = normalizeFocusLock(next);
   await ext.storage.local.set({ [FOCUS_KEY]: next });
   return next;
 }
 
 async function getFocusLock(force = false) {
   const stored = await ext.storage.local.get(FOCUS_KEY);
-  const value = stored[FOCUS_KEY];
+  const value = normalizeFocusLock(stored[FOCUS_KEY]);
   if (!force && value && Date.now() - (value.fetchedAt || 0) < FOCUS_CACHE_MS) {
     return value;
   }
@@ -385,6 +414,16 @@ async function enforceFocus(tabId, url) {
   return true;
 }
 
+/**
+ * Tab and navigation events arrive outside the tracking queue, but the
+ * flush before a block must run inside it: an out-of-queue flush could
+ * clear `current` while a queued tick was writing it back, resurrecting
+ * a session that had already been counted.
+ */
+function enforceFocusQueued(tabId, url) {
+  return enqueue(() => enforceFocus(tabId, url));
+}
+
 async function readCurrent() {
   const stored = await ext.storage.local.get(CURRENT_KEY);
   return stored[CURRENT_KEY] || null;
@@ -410,6 +449,21 @@ async function readDay(day) {
 
 async function writeDay(day, value) {
   await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: value });
+}
+
+// Every read-modify-write of a day record goes through this chain. The
+// sync stamps `lastSync` and flush() adds minutes; two independent
+// get/set pairs could interleave and silently drop one of the updates.
+let dayWrites = Promise.resolve();
+
+function updateDay(day, mutate) {
+  const run = dayWrites.then(async () => {
+    const data = await readDay(day);
+    mutate(data);
+    await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: data });
+  });
+  dayWrites = run.catch(() => {});
+  return run;
 }
 
 async function pruneDays() {
@@ -452,7 +506,7 @@ async function browserFocused() {
 
 async function idleState() {
   try {
-    return await ext.idle.queryState(60);
+    return await ext.idle.queryState(IDLE_WINDOW_SECONDS);
   } catch {
     return "active";
   }
@@ -476,31 +530,52 @@ async function flush(endMs = Date.now()) {
   if (current.lastSeen && end - current.lastSeen > 300_000) {
     end = current.lastSeen;
   }
-  const minutes = Math.max(0, Math.round((end - start) / 60_000));
-  if (minutes > 0) {
+  const spanMs = Math.max(0, end - start);
+  if (spanMs > 0) {
     const day = dayKey(new Date(start));
-    const data = await readDay(day);
-    const site = data.sites[current.domain] || {
-      domain: current.domain,
-      label: current.label,
-      category: current.category,
-      minutes: 0,
-      opens: 0,
-    };
-    site.label = current.label;
-    site.category = current.category;
-    site.minutes += minutes;
-    data.sites[current.domain] = site;
-    data.sessions.push({
-      domain: current.domain,
-      label: current.label,
-      start: localIso(start),
-      end: localIso(end),
-      minutes,
+    await updateDay(day, (data) => {
+      const site = data.sites[current.domain] || {
+        domain: current.domain,
+        label: current.label,
+        category: current.category,
+        minutes: 0,
+        ms: 0,
+        opens: 0,
+      };
+      site.label = current.label;
+      site.category = current.category;
+      // Accumulate in milliseconds and only floor to minutes for display.
+      // Rounding each fragment on its own dropped every sub-30-second
+      // visit outright and lost up to 30 seconds per site switch, so the
+      // recorded total always trailed real usage.
+      site.ms =
+        (typeof site.ms === "number" ? site.ms : site.minutes * 60_000) +
+        spanMs;
+      site.minutes = Math.round(site.ms / 60_000);
+      data.sites[current.domain] = site;
+      const minutes = Math.round(spanMs / 60_000);
+      if (minutes >= 1) {
+        data.sessions.push({
+          domain: current.domain,
+          label: current.label,
+          start: localIso(start),
+          end: localIso(end),
+          minutes,
+        });
+        if (data.sessions.length > 800) {
+          data.sessions = data.sessions.slice(-800);
+        }
+      }
+      data.changedAt = Date.now();
     });
-    if (data.sessions.length > 800) data.sessions = data.sessions.slice(-800);
-    await writeDay(day, data);
     await updateBadge(day);
+    // Push the flushed chunk immediately. Without this, the tail of a
+    // visit (the moment the tab closed or lost focus) waited for the
+    // next minute alarm — and never reached the server at all when the
+    // browser was closed right after.
+    void scheduleSync(day)
+      .then(() => scheduleSync(day))
+      .catch(() => {});
   }
   await writeCurrent(null);
 }
@@ -508,19 +583,21 @@ async function flush(endMs = Date.now()) {
 async function start(host, label, category, now = Date.now()) {
   await flush(now);
   const day = dayKey(new Date(now));
-  const data = await readDay(day);
-  const site = data.sites[host] || {
-    domain: host,
-    label,
-    category,
-    minutes: 0,
-    opens: 0,
-  };
-  site.label = label;
-  site.category = category;
-  site.opens += 1;
-  data.sites[host] = site;
-  await writeDay(day, data);
+  await updateDay(day, (data) => {
+    const site = data.sites[host] || {
+      domain: host,
+      label,
+      category,
+      minutes: 0,
+      ms: 0,
+      opens: 0,
+    };
+    site.label = label;
+    site.category = category;
+    site.opens += 1;
+    data.sites[host] = site;
+    data.changedAt = Date.now();
+  });
   await writeCurrent({ domain: host, label, category, start: now, lastSeen: now });
   await updateBadge(day);
 }
@@ -550,7 +627,11 @@ function scheduleSync(day = dayKey()) {
   const existing = activeSyncs.get(day) || queuedSyncs.get(day);
   if (existing) return existing;
 
-  const task = enqueue(() => syncDay(day)).finally(() => {
+  // Deliberately not routed through the tracking queue: a sync waits on
+  // the network, and holding the queue would stall ticks, so a tab switch
+  // during a slow sync got attributed to the previous site. Day-record
+  // writes are serialised by updateDay instead.
+  const task = syncDay(day).finally(() => {
     if (queuedSyncs.get(day) === task) queuedSyncs.delete(day);
   });
   queuedSyncs.set(day, task);
@@ -646,12 +727,18 @@ async function performSync(day = dayKey()) {
   const now = Date.now();
   const live =
     current && dayKey(new Date(current.start)) === day ? current : null;
+  // Nothing changed and no live session to extend: an idle browser used
+  // to POST the identical aggregate every minute — ~1,440 uploads a day
+  // that all replaced the same rows on the server.
+  if (!live && data.lastSync && (data.changedAt || 0) <= data.lastSync) {
+    return { ok: true, day, skipped: true };
+  }
+  const snapshotChangedAt = data.changedAt || 0;
   const liveEnd = live
     ? Math.min(now, (live.lastSeen || live.start) + 300_000)
     : now;
-  const liveMinutes = live
-    ? Math.max(0, Math.round((liveEnd - live.start) / 60_000))
-    : 0;
+  const liveMs = live ? Math.max(0, liveEnd - live.start) : 0;
+  const liveMinutes = Math.round(liveMs / 60_000);
 
   // Send the live session as part of the aggregate without closing it. The
   // server replaces today's browser rows, so the next sync carries the same
@@ -665,11 +752,17 @@ async function performSync(day = dayKey()) {
       label: live.label,
       category: live.category,
       minutes: 0,
+      ms: 0,
       opens: 0,
     };
     site.label = live.label;
     site.category = live.category;
-    site.minutes += liveMinutes;
+    // Carry milliseconds and floor only once: adding a freshly rounded
+    // live segment to already-rounded minutes threw away the sub-minute
+    // remainder on every single sync.
+    site.ms =
+      (typeof site.ms === "number" ? site.ms : site.minutes * 60_000) + liveMs;
+    site.minutes = Math.round(site.ms / 60_000);
     site.opens = Math.max(1, site.opens || 0);
     siteMap.set(live.domain, site);
   }
@@ -770,8 +863,15 @@ async function performSync(day = dayKey()) {
         detail: detail || null,
       };
     }
-    data.lastSync = Date.now();
-    await writeDay(day, data);
+    // Stamp the sync only if nothing changed while the request was in
+    // flight. Writing the pre-fetch snapshot back used to revert minutes
+    // flush() had added meanwhile — they were already sent and then lost
+    // locally, so the next sync re-uploaded the corrupted aggregate.
+    await updateDay(day, (latest) => {
+      if ((latest.changedAt || 0) <= snapshotChangedAt) {
+        latest.lastSync = Date.now();
+      }
+    });
     await updateBadge(day);
     return {
       ok: true,
@@ -791,7 +891,16 @@ async function status() {
   const day = dayKey();
   const data = await readDay(day);
   const sites = Object.values(data.sites).sort((a, b) => b.minutes - a.minutes);
-  let total = sites.reduce((sum, site) => sum + site.minutes, 0);
+  // Sum the millisecond carry (falling back to whole minutes for records
+  // stored by older builds) so the popup matches the stored aggregate
+  // instead of re-adding already-rounded minutes.
+  let total = Math.round(
+    sites.reduce(
+      (sum, site) =>
+        sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
+      0,
+    ) / 60_000,
+  );
   const totalOpens = sites.reduce((sum, site) => sum + (site.opens || 0), 0);
   const todaySessions = (data.sessions || []).filter(
     (session) => dayKey(new Date(session.start)) === day,
@@ -856,6 +965,14 @@ async function ensureAlarms() {
   if (!focus || focus.periodInMinutes !== 1) {
     ext.alarms.create(FOCUS_ALARM, { periodInMinutes: 1 });
   }
+  // Keep the idle listener's detection window in step with idleState();
+  // the default 30 seconds would report "idle" while the tick's own
+  // 15-minute query still counts the session as active.
+  try {
+    ext.idle.setDetectionInterval(IDLE_WINDOW_SECONDS);
+  } catch {
+    /* older browsers without the idle API */
+  }
 }
 
 ext.runtime.onInstalled.addListener(() => {
@@ -890,15 +1007,15 @@ ext.alarms.onAlarm.addListener((alarm) => {
 ext.tabs.onActivated.addListener(() => scheduleTick());
 ext.tabs.onCreated.addListener((tab) => {
   if (tab.id != null && (tab.url || tab.pendingUrl)) {
-    enforceFocus(tab.id, tab.url || tab.pendingUrl).catch(() => {});
+    enforceFocusQueued(tab.id, tab.url || tab.pendingUrl).catch(() => {});
   }
   scheduleTick();
 });
 ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
-    enforceFocus(tabId, changeInfo.url).catch(() => {});
+    enforceFocusQueued(tabId, changeInfo.url).catch(() => {});
   } else if (changeInfo.status === "complete" && tab?.url) {
-    enforceFocus(tabId, tab.url).catch(() => {});
+    enforceFocusQueued(tabId, tab.url).catch(() => {});
   }
   scheduleTick();
 });
@@ -907,7 +1024,7 @@ ext.tabs.onRemoved.addListener(() => scheduleTick());
 if (ext.webNavigation?.onBeforeNavigate) {
   ext.webNavigation.onBeforeNavigate.addListener((details) => {
     if (details.frameId !== 0 || !details.url) return;
-    enforceFocus(details.tabId, details.url).catch(() => {});
+    enforceFocusQueued(details.tabId, details.url).catch(() => {});
   });
 }
 
@@ -922,23 +1039,32 @@ ext.windows.onFocusChanged.addListener((windowId) => {
 ext.idle.onStateChanged.addListener(() => scheduleTick());
 
 ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  // Every async handler answers even when its promise rejects: the
+  // senders await these replies, and a silent rejection left the popup's
+  // sync button and the blocked page's "Check again" hanging.
+  const failWith = (reason) => ({ ok: false, reason });
   if (message?.type === "liveit-sync") {
-    scheduleSync().then(sendResponse);
+    scheduleSync().then(sendResponse, (error) =>
+      sendResponse(failWith(String(error?.message || error))),
+    );
     return true;
   }
   if (message?.type === "liveit-status") {
-    status().then(sendResponse);
+    status().then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (message?.type === "liveit-extension-status") {
-    getSettings().then((settings) => {
-      sendResponse({
-        tokenSet: Boolean(settings.token),
-        account: settings.account || "",
-        backendUrl: settings.backendUrl,
-        version: ext.runtime.getManifest().version,
-      });
-    });
+    getSettings().then(
+      (settings) => {
+        sendResponse({
+          tokenSet: Boolean(settings.token),
+          account: settings.account || "",
+          backendUrl: settings.backendUrl,
+          version: ext.runtime.getManifest().version,
+        });
+      },
+      () => sendResponse(null),
+    );
     return true;
   }
   if (message?.type === "liveit-pair") {
@@ -971,7 +1097,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             lastFocusedWindow: true,
           });
           if (tab?.id != null && (tab.url || tab.pendingUrl)) {
-            await enforceFocus(tab.id, tab.url || tab.pendingUrl);
+            await enforceFocusQueued(tab.id, tab.url || tab.pendingUrl);
           }
         })().catch(() => undefined);
       })
@@ -1002,15 +1128,20 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         await enforceFocus(tab.id, tab.url || tab.pendingUrl);
       }
       return { ok: true, active: Boolean(focus?.active) };
-    }).then(sendResponse);
+    }).then(
+      sendResponse,
+      (error) => sendResponse(failWith(String(error?.message || error))),
+    );
     return true;
   }
   if (message?.type === "liveit-settings") {
-    setSettings(message.settings || {}).then(sendResponse);
+    setSettings(message.settings || {}).then(sendResponse, () =>
+      sendResponse(null),
+    );
     return true;
   }
   if (message?.type === "liveit-focus") {
-    getFocusLock(true).then(sendResponse);
+    getFocusLock(true).then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (message?.type === "liveit-stop-focus") {
@@ -1019,6 +1150,19 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (!settings.token) {
         return { ok: false, reason: "not-paired" };
       }
+      // An emergency stop must work even when the backend does not: clear
+      // the local lock first so the tabs release immediately, then try.
+      const releaseLocally = () =>
+        ext.storage.local.set({
+          [FOCUS_KEY]: {
+            active: false,
+            label: "Focus",
+            endsAtEpochMs: null,
+            allowedDomains: [],
+            backendUrl: settings.backendUrl,
+            fetchedAt: Date.now(),
+          },
+        });
       try {
         const deviceId = await getDeviceId();
         const response = await fetchWithTimeout(
@@ -1039,6 +1183,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           10_000,
         );
         if (!response.ok) {
+          await releaseLocally();
           return { ok: false, reason: `backend ${response.status}` };
         }
         // Clear local focus cache
@@ -1052,9 +1197,17 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         return { ok: true };
       } catch (error) {
+        await releaseLocally();
         return { ok: false, reason: String(error.message || error) };
       }
-    }).then(sendResponse);
+    }).then(
+      sendResponse,
+      (error) =>
+        sendResponse({
+          ok: false,
+          reason: String(error?.message || error),
+        }),
+    );
     return true;
   }
   return false;

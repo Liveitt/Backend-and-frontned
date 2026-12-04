@@ -13,6 +13,7 @@ import com.liveit.app.MainActivity
 import com.liveit.app.R
 import com.liveit.app.data.Api
 import com.liveit.app.data.Prefs
+import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -31,18 +32,44 @@ class UsageTrackerService : Service() {
         Prefs.setTrackerEnabled(this, true)
 
         scheduler.scheduleWithFixedDelay(
-            { runCatching { Api.syncBlocking(this) } },
+            { runCatching { syncWithRepair(this) } },
             FIRST_SYNC_SECONDS,
             SYNC_EVERY_SECONDS,
             TimeUnit.SECONDS,
         )
     }
 
+    /**
+     * Sync today, and repair the last two days once with the accurate
+     * reader. A normal sync only replaces the current day, so the
+     * totals recorded by earlier (undercounting) builds would otherwise
+     * stay wrong in the dashboard forever.
+     */
+    private fun syncWithRepair(context: Context) {
+        val today = LocalDate.now()
+        for (offset in 1..2) {
+            val target = today.minusDays(offset.toLong())
+            if (Prefs.isRepaired(context, target.toString())) continue
+            val result = runCatching { Api.syncBlocking(context, target) }
+                .getOrNull() ?: continue
+            // ok = repaired. A non-retryable failure (that day had no
+            // usage, auth error) must not be retried every five minutes.
+            if (result.ok || !result.retryable) {
+                Prefs.markRepaired(context, target.toString())
+            }
+        }
+        Api.syncBlocking(context)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         scheduler.shutdownNow()
-        Prefs.setTrackerEnabled(this, false)
+        // Deliberately does NOT clear the tracker-enabled flag: only the
+        // user's stop() may do that. When the system tears this service
+        // down (package update, OEM kill, low memory), clearing it here
+        // silently disabled every future sync until tracking was
+        // re-enabled by hand.
         super.onDestroy()
     }
 

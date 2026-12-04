@@ -2,6 +2,7 @@ import hashlib
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -512,7 +513,9 @@ def _migrate_legacy_device_tokens() -> None:
                         "name": "Existing device",
                         "hash": token_hash,
                         "hint": hint or "",
-                        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "created": datetime.utcnow().strftime(
+                            "%Y-%m-%d %H:%M:%S"
+                        ),
                         "revoked": False,
                         "reason": "",
                     },
@@ -534,6 +537,41 @@ def _migrate_legacy_device_tokens() -> None:
 
 
 @asynccontextmanager
+def _run_once(key: str, migration) -> None:
+    """Run a forward-only startup migration once per database.
+
+    Each of these inspects the schema over the wire. Against a remote
+    database the repeated inspection cost ~80 seconds before the server
+    could accept a single request (57 s of it in user isolation alone),
+    so the completed key is recorded in ``schema_meta`` and every later
+    boot skips straight past it. Bump the key whenever the migration
+    body changes so existing databases pick the change up again.
+    """
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_meta ("
+                "key VARCHAR(80) PRIMARY KEY, value VARCHAR(200))"
+            )
+        )
+        done = connection.execute(
+            text("SELECT value FROM schema_meta WHERE key = :key"),
+            {"key": key},
+        ).scalar()
+        if done:
+            return
+    migration()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO schema_meta (key, value) "
+                "VALUES (:key, 'done') "
+                "ON CONFLICT (key) DO NOTHING"
+            ),
+            {"key": key},
+        )
+
+
 async def lifespan(_: FastAPI):
     logger.info(
         "starting %s v%s (env=%s)",
@@ -542,9 +580,9 @@ async def lifespan(_: FastAPI):
         settings.ENV,
     )
     Base.metadata.create_all(bind=engine)
-    _ensure_profile_columns()
-    _ensure_user_isolation()
-    _ensure_token_hashing()
+    _run_once("profile_columns_v1", _ensure_profile_columns)
+    _run_once("user_isolation_v1", _ensure_user_isolation)
+    _run_once("token_hashing_v1", _ensure_token_hashing)
     # Migrate device tokens while the legacy profile still has a real user_id;
     # quarantine moves that profile to -1 and would hide the token from the
     # migration, silently breaking existing phones and extensions.

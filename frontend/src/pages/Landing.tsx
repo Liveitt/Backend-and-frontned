@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { API_BASE } from "../api";
 import {
   ArrowRight,
   BarChart3,
@@ -271,7 +272,7 @@ export function LandingPage() {
   );
 
   useEffect(() => {
-    fetch("/api/auth/config", { credentials: "include" })
+    fetch(`${API_BASE}/api/auth/config`, { credentials: "include" })
       .then((response) => (response.ok ? response.json() : null))
       .then((value) => {
         if (value) setConfig(value);

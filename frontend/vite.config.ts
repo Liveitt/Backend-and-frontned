@@ -22,6 +22,25 @@ function embeddedBuild(): string {
   }
 }
 
+/**
+ * The dev-server port comes from WEB_PORT so `.env` (documented in
+ * .env.example) actually moves the Vite server instead of being advisory.
+ */
+function devPort(): number {
+  if (process.env.WEB_PORT) {
+    const fromEnv = Number(process.env.WEB_PORT);
+    if (Number.isInteger(fromEnv) && fromEnv > 0) return fromEnv;
+  }
+  try {
+    const raw = readFileSync(resolve(process.cwd(), "../.env"), "utf8");
+    const match = raw.match(/^WEB_PORT=(\d+)/m);
+    if (match) return Number(match[1]);
+  } catch {
+    // No repo-root .env — fall through to the default port.
+  }
+  return 7180;
+}
+
 export default defineConfig({
   plugins: [react()],
   define: {
@@ -29,7 +48,7 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
-    port: 7180,
+    port: devPort(),
     strictPort: true,
     proxy: {
       "/api": {

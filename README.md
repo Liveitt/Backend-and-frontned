@@ -5,22 +5,18 @@ serif, and a single green signal: the focus heatmap.
 
 For a plain-language walkthrough of the stack, data flow and architecture, see [`TECHNICAL.md`](TECHNICAL.md).
 
-Liveit is made of two clients that talk to one local backend:
+Liveit is made of clients that talk to one local backend:
 
-- **React web app** — a public landing page with Google sign-in, then the Home overview, Insights, Your day report, Activity, Browser, Focus and Settings.
-- **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
+- **React web app** — a public landing page with Google sign-in, then the Home overview, Browser analysis, Extension setup, Focus and Settings.
 - **Chrome/Edge extension** — counts the active browser tab by hostname and syncs laptop site time to the same backend.
+- **Kotlin Android app** — Today, Apps, Focus and Settings; counts screen time, app opens, touch interactions and reels, then syncs to the same FastAPI backend.
 - **FastAPI + PostgreSQL (or SQLite) + Google OAuth** — one private account per Google user, gated by sign-in, with per-user data isolation.
 
 ![Landing](docs/screenshots/landing.png)
 
 ![Home dashboard](docs/screenshots/home.png)
 
-![Your day report](docs/screenshots/your-day.png)
-
 ![Browser analysis](docs/screenshots/browser.png)
-
-![Day report from a heatmap cell](docs/screenshots/day-detail.png)
 
 ![Privacy policy](docs/screenshots/privacy.png)
 
@@ -28,17 +24,15 @@ Liveit is made of two clients that talk to one local backend:
 
 | Screen | What it does |
 | --- | --- |
-| **Landing** | The public product page: Google sign-in, a dashboard showcase with floating UI details, a benefit-led feature index, an interactive seven-screen interface tour, a closer-look bento (focus map, average day, open→close timeline, timer and Android tracker), a privacy and security section, a launch-ready FAQ, and the legal footer. |
-| **Home** `/app` | A simple view by default: **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's balance** (focus goal and screen budget with a plain-language nudge), the 4-month focus heatmap, summary strip and top apps. **Detailed view** restores the weekday/hour rhythm, the circular breakdown and the complete Average day. A `>` control expands the heatmap to the full year, and any day opens its report. |
-| **Insights** `/app/insights` | Week-over-week analysis: a focus-score hero, phone/focus/reels/opens/other-screen/late-night comparisons, automatic “what stands out” notes, a period weekday/hour rhythm grid, a daily current-vs-previous chart, app and category movers, late-night hours and top apps, focus streaks, budget days and first/last-open habits, with a one-click CSV export of the period. |
-| **Your day** `/app/day` | An overall report: average phone time out of 24 hours, a split between focus apps / other screen / off screen, average first-open and last-close times, sessions and apps per day, a stacked 24-hour activity chart, plain-language insights, a weekday/hour pattern with consistency and streaks, average daily time per app, category totals, reels, opens and daily/weekly charts. |
-| **Activity** `/app/activity` | Today's phone time and focus-app time, the usage table with focus apps tagged, a weekly/monthly most-used app, an "Overall usage" analysis with a hero summary, weekday/hour rhythm, daily log, app-lane timeline, plain-language notes and a "By category" breakdown. Selecting a row opens that app's own deep screen. |
-| **Browser** `/app/browser` | Laptop browser time from the extension: active-tab minutes, visits, first/last use, a weekday/hour rhythm, a site table with period change, last-used date and active streak, then per-site deep analysis with daily logs, session lengths and visit timelines. Domains only — never full URLs. |
-| **App analysis** `/app/activity/:package` | A full screen for one app: hero daily average with period trend, key numbers, a weekday/hour rhythm grid, active streak, visit gaps, consistency, a 14-day daily log, selected-day app-lane timeline, hourly usage, weekday rhythm, session-length distribution and recent visits, with 7D/30D/90D ranges. |
-| **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, a working timer that logs focus sessions and switches on the phone + browser focus lock, plus focus history: total focus, block counts, methods, goal days, streaks, daily chart and recent completed blocks. |
-| **Setup** `/app/setup` | The permission and onboarding page: usage access, accessibility, backend URL, what is excluded, and a "Check for data" action. |
-| **Settings** `/app/settings` | Account and sign-out, tracking switches for app time, opens, touches and reels, the focus-mode app and website allowlists, editable focus goal and screen budget, configurable late-night window and week start, sync interval, overlay bubble, full JSON data export, and legal links. |
+| **Landing** | The public product page: Google sign-in, a benefit-led feature index, an interactive interface tour, a "designed to stay out of your way" section, the privacy and security section, a launch-ready FAQ, and the legal footer. |
+| **Home** `/app` | **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's browsing budget** (the limit from Settings with a progress bar and a plain-language nudge), the **Browse map** month/4-month/year heatmap with the best day, a summary strip (browser average, top site, check-ins, active days) and **Where the time went** — the per-site donut. |
+| **Browser** `/app/browser` | Laptop browser time from the extension: period totals and averages, weekday/hour rhythm, a daily chart, an all-sites table with period change, last-used date and active streak, then per-site deep analysis with daily logs, session lengths and visit timelines. Domains only — never full URLs. |
+| **Extension** `/app/extension` | Detection and one-click pairing for the browser extension: install steps, connection state, and a fallback for entering a device token by hand. |
+| **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, a working timer that logs focus sessions (even if you navigate away mid-block) and switches on the phone + browser focus lock, daily goal progress, plus focus history: total focus, block counts, methods, goal days, streaks, a daily chart and recent completed blocks. |
+| **Settings** `/app/settings` | Account and sign-out, the daily focus goal and browsing budget, the late-night window and week start, the focus-mode app and website allowlists, extension connection, full JSON data export, and legal links. |
 | **Legal** `/privacy`, `/terms`, `/cookies`, `/data-deletion`, `/accessibility`, `/contact` | Public, signed-out pages for the privacy policy, terms of service, cookie policy, data-deletion instructions, accessibility statement and operator contact details. |
+
+Old URLs from earlier releases (`/app/insights`, `/app/activity`, `/app/day`, `/app/setup`) redirect to the current screens.
 
 ## Run it with Docker
 
@@ -106,6 +100,15 @@ The backend uses `psycopg2`, creates the tables on startup, and checks the
 connection at `/api/ready`. If `DATABASE_URL` is unset, the backend falls back
 to `sqlite:////data/liveit.db` in the Docker volume.
 
+**Set `TZ` to your own timezone on every deployment, including FastAPI Cloud.**
+"Today", the heatmap's current day, focus-session days and every report window
+are computed in the server's local time, while the phone reports its own local
+day. If the server runs UTC (the default) and your phone does not, everything
+from 00:00 to your UTC offset — 5.5 hours a day for UTC+5:30 — lands on the
+wrong calendar day: yesterday's goals, a "future" today cell and focus minutes
+bucketed into the previous day. `TZ=Asia/Kolkata` (etc.) in `.env` or in the
+host's environment makes the two clocks agree.
+
 `docker compose down -v` removes the local volume but **does not delete a
 PostgreSQL/Neon database**. Delete rows or the database in the provider console
 if you need to reset that database. The local volume still holds the audit log.
@@ -141,7 +144,10 @@ never clears another source:
 Phone ingest replaces only the day's phone rows. Browser ingest replaces only
 that day's rows for the sending browser. Focus blocks append to their own table.
 `daily_stats` is the derived phone aggregate; browser time is never mixed into
-it. Run `make check-storage` to execute the isolation test.
+it. Run `make check-storage` for the isolation test, or `make check` to run
+every backend suite (endpoint smoke, stats reconciliation, cross-user
+isolation/IDOR/rate limiting, storage isolation) plus the extension's
+tracking-accounting tests.
 
 The one-time migration from the pre-isolation shared workspace **quarantines**
 the old mixed rows under `user_id = -1`. No signed-in account can query them.
@@ -281,7 +287,7 @@ Install:
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder.
 4. Reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
-5. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
+5. Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
@@ -321,7 +327,7 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `PUT` | `/api/intention` | Set the day's intention |
 | `POST` | `/api/focus-sessions` | Log a focus session from the Focus timer |
 | `POST` | `/api/goals/carry-over` | Copy unfinished goals from the most recent planned day (last 7 days) into today |
-| `GET` | `/api/analytics?days=7..365` | Daily series, apps, weekdays, hours, takeaways |
+| `GET` | `/api/analytics?days=1..365` | Daily series, apps, weekdays, hours, takeaways |
 | `GET` | `/api/insights?days=7..90` | Period-over-period comparison: score, phone/focus/reels/opens/late-night movement, app and category movers, daily trend, late-night hours and habit streaks |
 | `POST` | `/api/ingest/usage` | Android daily aggregate (requires bound device token) |
 | `POST` | `/api/ingest/browser` | Browser extension daily aggregate (requires bound device token, hostnames only) |
@@ -331,6 +337,7 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `POST` | `/api/devices/revoke-all` | Revoke every device token for the account |
 | `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
 | `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
+| `GET` | `/api/setup/status` | Setup checklist: whether the phone and browser sources have synced, day counts and last sync day |
 | `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist (GET is device-readable) |
 
 ## Structure
@@ -351,8 +358,8 @@ Liveit/
 │   └── src/
 │       ├── auth.tsx         # session context, /api/auth/me
 │       ├── legal.ts         # operator, contact and jurisdiction details
-│       ├── components/      # heatmap, sidebar, daily plan, balance, command palette, legal layout…
-│       ├── pages/           # Landing, Home, Insights, Day, Activity, Browser, AppDetail, Focus, Extension, Setup, Settings, Legal
+│       ├── components/      # heatmap, sidebar, daily plan, budget, command palette, legal layout…
+│       ├── pages/           # Landing, Home, Browser, Extension, Focus, Settings, Legal
 │       ├── styles.css       # the warm ink matte design system
 │       └── types.ts
 ├── android/
@@ -531,4 +538,3 @@ a public instance:
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.
-# Backend-and-frontned

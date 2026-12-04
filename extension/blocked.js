@@ -95,7 +95,14 @@ function render() {
 }
 
 async function refresh(force = false) {
-  const result = await send({ type: "liveit-focus" });
+  let result = null;
+  try {
+    result = await send({ type: "liveit-focus" });
+  } catch {
+    // The service worker can reject (or time out); keep the current view
+    // instead of leaving "Check again" stuck on "Checking…".
+    result = null;
+  }
   if (result) focus = { ...focus, ...result };
   if (!focus.active) {
     if (blockedDomain) window.location.replace(urlForDomain(blockedDomain));

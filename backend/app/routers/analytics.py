@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api", tags=["analytics"])
 
 
 @router.get("/analytics")
-def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)) -> dict:
+def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)) -> dict:
     today = date.today()
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
@@ -62,7 +62,13 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
     avg_score = round(sum(row.score for row in rows) / max(1, len(rows)))
     prev_focus = sum(row.focus_minutes for row in previous)
     prev_avg = prev_focus / days if days else 0
-    focus_delta = round((avg_focus - prev_avg) / max(1, prev_avg) * 100)
+    # Same rule as insights._pct: no previous focus means there is nothing
+    # to compare against. Dividing by max(1, prev_avg) turned a single
+    # 900-minute day into "+90000%".
+    if prev_focus > 0:
+        focus_delta: int | None = round((avg_focus - prev_avg) / prev_avg * 100)
+    else:
+        focus_delta = 0 if avg_focus <= 0 else None
 
     best = max(rows, key=lambda row: row.focus_minutes, default=None)
     best_day = (
@@ -95,7 +101,10 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
         bucket["reels"] += app.reels
     apps = sorted(app_totals.values(), key=lambda item: item["minutes"], reverse=True)
     for app in apps:
-        app["minutes"] = round(app["minutes"] / days)
+        # `minutes` stays the period total (so a sum over the list is
+        # still correct); the per-day figure is exposed alongside it
+        # instead of silently replacing the total.
+        app["daily_avg_minutes"] = round(app["minutes"] / days)
 
     weekday_focus: dict[int, list[int]] = defaultdict(list)
     weekday_screen: dict[int, list[int]] = defaultdict(list)
@@ -122,12 +131,27 @@ def analytics(days: int = Query(30, ge=7, le=365), db: Session = Depends(get_db)
     peak_hour = max(hours, key=lambda item: item["focus"])
     best_weekday = max(weekdays, key=lambda item: item["focus"])
     reels = sum(row.reels for row in rows)
+    if focus_delta is None:
+        delta_line = (
+            f"All of this period's focus is new — the previous {days} "
+            "days had none to compare against."
+        )
+    else:
+        delta_line = (
+            f"{focus_delta:+d}% focus compared with the previous {days} days."
+        )
     takeaways = [
-        f"{best_weekday['day']} is your strongest day — {best_weekday['focus']} minutes of focus on average.",
+        (
+            f"{best_weekday['day']} is your strongest day — "
+            f"{best_weekday['focus']} minutes of focus on average."
+            if best_weekday["focus"] > 0
+            else "No focus recorded yet — your strongest weekday appears "
+            "once the tracker has a few days of data."
+        ),
         f"Your sharpest hour is {peak_hour['hour']:02d}:00. Protect it from meetings and notifications."
         if peak_hour["focus"] > 0
         else "No hourly signal yet. Run the Android tracker for a few days to see your rhythm.",
-        f"{focus_delta:+d}% focus compared with the previous {days} days.",
+        delta_line,
     ]
 
     return {

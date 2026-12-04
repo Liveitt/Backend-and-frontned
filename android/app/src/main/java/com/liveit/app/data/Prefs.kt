@@ -139,6 +139,27 @@ object Prefs {
             .sumOf { (it.value as? Int) ?: 0 }
     }
 
+    /**
+     * Days whose totals were re-synced with the accurate reader.
+     *
+     * Earlier builds recorded less than was actually used, and a normal
+     * sync only replaces the current day — so each recent day gets one
+     * repair pass (yesterday and the day before) after an upgrade.
+     */
+    fun isRepaired(context: Context, day: String): Boolean =
+        store(context).getStringSet("repaired_days", emptySet())?.contains(day) == true
+
+    fun markRepaired(context: Context, day: String) {
+        val keep = LocalDate.now().minusDays(7).toString()
+        val days = store(context)
+            .getStringSet("repaired_days", emptySet())
+            .orEmpty()
+            .filter { it >= keep }
+            .toMutableSet()
+        days.add(day)
+        store(context).edit().putStringSet("repaired_days", days).apply()
+    }
+
     /** Drop counters older than three days so the prefs file stays small. */
     fun prune(context: Context) {
         val store = store(context)
@@ -147,8 +168,13 @@ object Prefs {
         val editor = store.edit()
         store.all.keys
             .filter { key ->
-                val parts = key.split("_")
-                parts.size >= 4 && parts[0] in setOf("touches", "reels", "opens") &&
+                // Keys look like `touches_2026-12-04_com.instagram.android`:
+                // three parts once the package is kept intact, so an
+                // unlimited split (size >= 4) only matched packages that
+                // contain an underscore and every other counter lived
+                // forever. limit = 3 keeps the package whole.
+                val parts = key.split("_", limit = 3)
+                parts.size == 3 && parts[0] in setOf("touches", "reels", "opens") &&
                     parts[1] !in keep
             }
             .forEach { key -> editor.remove(key) }

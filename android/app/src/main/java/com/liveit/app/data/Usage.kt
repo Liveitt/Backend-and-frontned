@@ -49,7 +49,9 @@ object Usage {
 
         val byPackage = mutableMapOf<String, Long>()
         runCatching {
-            usage.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
+            // Finest available granularity: daily buckets are written
+            // lazily on several OEMs, which made "so far today" read low.
+            usage.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, now).orEmpty()
                 .filter { it.totalTimeInForeground > 0 }
                 .forEach { stat ->
                     if (countable(context, stat.packageName)) {
@@ -63,21 +65,76 @@ object Usage {
         }
 
         val opens = mutableMapOf<String, Int>()
+        // Foreground spans read from RESUMED/PAUSED events. Merged with the
+        // UsageStats buckets below (larger source wins per app), so the
+        // screen never shows less time than was actually spent in an app
+        // just because one of the two sources lagged.
+        val eventForeground = mutableMapOf<String, Long>()
+        val openSince = mutableMapOf<String, Long>()
+
+        fun closeSpan(packageName: String, at: Long) {
+            val from = openSince.remove(packageName) ?: return
+            if (at > from) {
+                eventForeground.merge(packageName, at - from, Long::plus)
+            }
+        }
+
         runCatching {
             val events = usage.queryEvents(start, now)
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                    val packageName = event.packageName ?: continue
-                    if (countable(context, packageName)) {
-                        opens.merge(packageName, 1, Int::plus)
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        val packageName = event.packageName
+                        if (packageName != null && countable(context, packageName)) {
+                            opens.merge(packageName, 1, Int::plus)
+                            // Close a span whose PAUSED event never arrived
+                            // instead of dropping it when RESUMED repeats.
+                            closeSpan(packageName, event.timeStamp)
+                            openSince[packageName] = event.timeStamp
+                        }
+                    }
+
+                    UsageEvents.Event.ACTIVITY_PAUSED -> {
+                        val packageName = event.packageName
+                        if (packageName != null) {
+                            closeSpan(packageName, event.timeStamp)
+                        }
+                    }
+
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.KEYGUARD_SHOWN -> {
+                        val at = event.timeStamp
+                        for ((packageName, from) in openSince.toMap()) {
+                            if (at > from) {
+                                eventForeground.merge(
+                                    packageName,
+                                    at - from,
+                                    Long::plus,
+                                )
+                            }
+                        }
+                        openSince.clear()
                     }
                 }
             }
+            for ((packageName, from) in openSince.toMap()) {
+                if (now > from) {
+                    eventForeground.merge(packageName, now - from, Long::plus)
+                }
+            }
+            openSince.clear()
         }
 
-        val apps = byPackage.map { (packageName, millis) ->
+        val foreground = HashMap(byPackage)
+        eventForeground.forEach { (packageName, millis) ->
+            if (millis > (foreground[packageName] ?: 0L)) {
+                foreground[packageName] = millis
+            }
+        }
+
+        val apps = foreground.map { (packageName, millis) ->
             AppUse(
                 packageName = packageName,
                 label = Api.appLabel(manager, packageName),

@@ -34,15 +34,30 @@ def patterns(
         AppSession.day >= start, AppSession.day <= today
     )
 
-    profile, stats, hourly, sessions = gather(
+    profile, stats, hourly, sessions, history = gather(
         lambda session: ensure_profile(session),
         lambda session: session.scalars(stats_stmt).all(),
         lambda session: session.scalars(hourly_stmt).all(),
         lambda session: session.scalars(session_stmt).all(),
+        # Streaks must not be capped by the selected range: a 7-day view
+        # could never show a streak longer than 7 days before this.
+        lambda session: session.execute(
+            select(
+                DailyStat.day,
+                DailyStat.raw_screen_minutes,
+                DailyStat.screen_minutes,
+                DailyStat.focus_app_minutes,
+            )
+        ).all(),
     )
 
     daily_minutes = {row.day: _phone_minutes(row) for row in stats}
     daily_focus = {row.day: row.focus_minutes for row in stats}
+    all_active_days = {
+        row[0]
+        for row in history
+        if (row[1] or (row[2] + row[3])) > 0
+    }
     hourly_minutes = {
         (row.day, row.hour): row.screen_minutes for row in hourly
     }
@@ -63,6 +78,7 @@ def patterns(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
+        all_active_days=all_active_days,
     )
     return {
         "days": days,

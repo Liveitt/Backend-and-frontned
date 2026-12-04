@@ -196,6 +196,7 @@ def insights(
     )
     allowed = focus_package_set(profile)
     budget = profile.screen_budget if profile else 240
+    goal = profile.daily_focus_goal if profile else 150
     late_start = profile.late_night_start if profile else 22
     late_end = profile.late_night_end if profile else 6
     late_order = late_hours(late_start, late_end)
@@ -204,7 +205,10 @@ def insights(
 
     stats_by_day = {row.day: row for row in stats}
     previous_stats_by_day = {row.day: row for row in previous_stats}
-    focus_days = {row.day for row in all_days if row.focus_minutes >= 90}
+    # The streak tracks the user's own focus goal — the same number the
+    # "Goal days" stat uses — instead of a separate hardcoded 90 minutes
+    # that could contradict it on the same card.
+    focus_days = {row.day for row in all_days if row.focus_minutes >= goal}
     budget_days = {
         row.day
         for row in all_days
@@ -487,7 +491,7 @@ def insights(
             for session in sessions
         ],
         budget_minutes=budget,
-        focus_goal_minutes=profile.daily_focus_goal if profile else 150,
+        focus_goal_minutes=goal,
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,

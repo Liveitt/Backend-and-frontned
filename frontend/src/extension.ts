@@ -144,6 +144,35 @@ async function pairExtension(
 const pairing = new Map<string, Promise<"paired" | "missing" | "error">>();
 const repairing = new Map<string, Promise<"paired" | "missing" | "error">>();
 
+// Failed pairing attempts back off for a minute. Without it every page
+// load minted another device token while the extension was present but
+// not accepting pairs, and Settings filled with tokens nothing used.
+const PAIR_BACKOFF_KEY = "liveit.pair.backoff";
+const PAIR_RETRY_MS = 60_000;
+
+function pairRetryAt(account: string): number {
+  try {
+    const raw = window.localStorage.getItem(PAIR_BACKOFF_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return typeof parsed[account] === "number" ? parsed[account] : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setPairRetryAt(account: string, at: number): void {
+  try {
+    const raw = window.localStorage.getItem(PAIR_BACKOFF_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    if (at === 0) delete parsed[account];
+    else parsed[account] = at;
+    window.localStorage.setItem(PAIR_BACKOFF_KEY, JSON.stringify(parsed));
+  } catch {
+    /* private mode */
+  }
+}
+
 /**
  * Make sure this browser is paired with the signed-in account.
  *
@@ -172,23 +201,38 @@ export function ensureExtensionPaired(
       link.account === account &&
       sameOrigin(link.backendUrl)
     ) {
+      setPairRetryAt(account, 0);
       return "paired";
     }
+    if (!force && Date.now() < pairRetryAt(account)) return "error";
+    let created: DeviceCreateResponse | null = null;
+    let paired = false;
     try {
-      const created = await api<DeviceCreateResponse>("/devices", {
+      created = await api<DeviceCreateResponse>("/devices", {
         method: "POST",
         body: JSON.stringify({ name: "Browser extension" }),
       });
-      if (await pairExtension(created.token, account)) {
+      paired = await pairExtension(created.token, account);
+      if (paired) {
+        setPairRetryAt(account, 0);
         window.postMessage({ type: "liveit-sync-now" }, "*");
-        return "paired";
       }
-      return "error";
     } catch {
-      return "error";
+      paired = false;
     } finally {
+      if (created && !paired) {
+        // The token was minted but never accepted: revoke it so a failing
+        // extension cannot leave an unused token behind on every load.
+        // If the pair actually landed and only the reply was lost, the
+        // extension's own 401 handling re-pairs on the next sync.
+        void api(`/devices/${created.device.id}/revoke`, {
+          method: "POST",
+        }).catch(() => undefined);
+        setPairRetryAt(account, Date.now() + PAIR_RETRY_MS);
+      }
       pending.delete(account);
     }
+    return paired ? "paired" : "error";
   })();
   pending.set(account, task);
   return task;

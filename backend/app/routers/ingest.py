@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -39,6 +40,39 @@ PRIVATE_HINTS = (
 def _is_private(package: str) -> bool:
     name = package.lower()
     return name == "android" or any(hint in name for hint in PRIVATE_HINTS)
+
+
+def _derived_hourly_focus(
+    sessions: list[SessionPayload],
+    allowed: set[str],
+    category_by_package: dict[str, str],
+) -> dict[int, int] | None:
+    """Focus minutes per clock hour, sliced from the day's real sessions.
+
+    The phone classifies focus with a narrower rule than the server (two
+    hardcoded categories, no allowlist), so its hourly `focus_minutes`
+    disagrees with every daily focus stat the moment the allowlist or a
+    category like Learning/Health is involved. Returns ``None`` when a
+    session's category is unknown, so the caller can keep the phone's
+    own split instead of guessing.
+    """
+    hourly: dict[int, int] = defaultdict(int)
+    for session in sessions:
+        category = category_by_package.get(session.package)
+        if category is None and not allowed:
+            return None
+        if not is_focus_app(session.package, category or "Other", allowed):
+            continue
+        cursor = session.start
+        while cursor < session.end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(session.end, boundary)
+            hourly[cursor.hour] += int((slice_end - cursor).total_seconds() // 60)
+            cursor = slice_end
+    return hourly
 
 
 class AppPayload(BaseModel):
@@ -99,6 +133,15 @@ def ingest_usage(
     safe_apps = list(by_package.values())
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)
+    # Kept once and used by both the session insert and the hourly focus
+    # derivation below: same filters, one definition of a valid session.
+    valid_sessions = [
+        session
+        for session in payload.sessions or []
+        if session.end > session.start
+        and not _is_private(session.package)
+        and session.end - session.start <= MAX_SESSION_SPAN
+    ]
     focus_apps = [
         app
         for app in safe_apps
@@ -166,14 +209,31 @@ def ingest_usage(
         db.flush()
         # One bucket per hour: duplicate hours would break the unique index.
         buckets = {bucket.hour: bucket for bucket in payload.hourly}
+        # Re-derive hourly focus from the day's sessions with this
+        # account's allowlist whenever the categories are known; the
+        # phone's own split stays only as a fallback.
+        derived = (
+            _derived_hourly_focus(
+                valid_sessions,
+                allowed,
+                {app.package: app.category for app in safe_apps},
+            )
+            if valid_sessions
+            else None
+        )
         for hour in sorted(buckets):
             bucket = buckets[hour]
+            focus_minutes = (
+                derived.get(hour, 0)
+                if derived is not None
+                else bucket.focus_minutes
+            )
             db.add(
                 HourlyStat(
                     user_id=user_id,
                     day=day,
                     hour=hour,
-                    focus_minutes=bucket.focus_minutes,
+                    focus_minutes=focus_minutes,
                     screen_minutes=bucket.screen_minutes,
                 )
             )
@@ -187,13 +247,9 @@ def ingest_usage(
             )
         )
         db.flush()
-        for session in payload.sessions:
-            if session.end <= session.start or _is_private(session.package):
-                continue
+        for session in valid_sessions:
             # A bad client must not be able to store a multi-year session and
             # make every later report slice it hour by hour.
-            if session.end - session.start > MAX_SESSION_SPAN:
-                continue
             db.add(
                 AppSession(
                     user_id=user_id,
