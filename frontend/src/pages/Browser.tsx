@@ -38,8 +38,16 @@ function BrowserSetup() {
   const [link, setLink] = useState<LinkState>("checking");
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const repairing = useRef(false);
+  const retryTimer = useRef<number | null>(null);
   const requestSync = () =>
     window.postMessage({ type: "liveit-sync-now" }, "*");
+  const retryLater = (delayMs: number) => {
+    if (retryTimer.current !== null) return;
+    retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = null;
+      requestSync();
+    }, delayMs);
+  };
 
   useEffect(() => {
     if (extension.status !== "installed" || !user?.email) return;
@@ -102,18 +110,27 @@ function BrowserSetup() {
           "The server rejected this sync. Update the extension, then reload this page.",
         );
       } else if (reason === "backend 429") {
-        setSyncNote("Sync is cooling down. Try again in a minute.");
+        setSyncNote("The server is cooling down. Retrying in 30 seconds…");
+        retryLater(30_000);
       } else if (reason.startsWith("backend 5")) {
-        setSyncNote("The server had a problem. Try again in a moment.");
+        setSyncNote("The server had a problem. Retrying in a moment…");
         if (value.detail) console.warn("Liveit sync failed:", value.detail);
+        retryLater(15_000);
       } else if (reason === "extension-unavailable") {
         setSyncNote("Reload this page to reconnect the extension.");
       } else {
-        setSyncNote("Sync didn't finish. Try again in a moment.");
+        setSyncNote("Sync didn't finish. Retrying in a moment…");
+        retryLater(15_000);
       }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (retryTimer.current !== null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+    };
   }, [user?.email]);
 
   const connect = async (force = false) => {

@@ -14259,3 +14259,10 @@ textarea:focus-visible {
     width: 100%;
   }
 }
+
+.analysis-daily-empty {
+  padding: 22px 16px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 11.5px;
+}

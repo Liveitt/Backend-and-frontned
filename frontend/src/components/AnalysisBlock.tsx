@@ -369,6 +369,18 @@ export function AnalysisBlock({
     .reverse()
     .find((point) => point.last_close)?.last_close;
   const hasSessions = summary.session_count > 0;
+  // Only list days that actually have a record. A long range used to render
+  // row after row of 0m / 0 visits / dashes, which buried the real days.
+  const loggedDays = data.daily
+    .filter(
+      (day) =>
+        day.minutes > 0 ||
+        day.opens > 0 ||
+        day.first_open ||
+        day.last_close,
+    )
+    .slice(-14)
+    .reverse();
 
   return (
     <div className="analysis">
@@ -644,10 +656,14 @@ export function AnalysisBlock({
               </tr>
             </thead>
             <tbody>
-              {data.daily
-                .slice(-14)
-                .reverse()
-                .map((day) => (
+              {loggedDays.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="analysis-daily-empty">
+                    No days with recorded activity in this range.
+                  </td>
+                </tr>
+              ) : (
+                loggedDays.map((day) => (
                   <tr key={day.date}>
                     <td data-label="Day">{day.label}</td>
                     <td data-label="Time">{formatMinutes(day.minutes)}</td>
@@ -661,13 +677,17 @@ export function AnalysisBlock({
                       {day.last_close ? clock(day.last_close) : "—"}
                     </td>
                   </tr>
-                ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>
         <p className="analysis-daily-log-note">
-          Last {Math.min(14, data.daily.length)} days. Blank times mean no
-          timed {siteMode ? "visits" : "sessions"} were recorded that day.
+          {loggedDays.length === 0
+            ? "Nothing has been recorded in this range yet."
+            : `Showing the last ${loggedDays.length} ${
+                loggedDays.length === 1 ? "day" : "days"
+              } with recorded activity.`}
         </p>
       </div>
 
