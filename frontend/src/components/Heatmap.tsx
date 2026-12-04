@@ -143,7 +143,11 @@ export function Heatmap({
             </div>
             {weeks.map((week, wi) => (
               <div
-                className="four-week"
+                className={`four-week${
+                  mode === "year" && labels[wi] && wi > 0
+                    ? " month-start"
+                    : ""
+                }`}
                 key={wi}
                 style={{ animationDelay: `${Math.min(wi * 35, 600)}ms` }}
               >
@@ -188,93 +192,7 @@ export function Heatmap({
 
   const renderFour = () => renderStrip("four");
 
-  const renderYear = () => {
-    const year = parseDay(data.start).getFullYear();
-    const months = Array.from({ length: 12 }, (_, month) => {
-      const cells = data.days
-        .filter((cell) => {
-          const d = parseDay(cell.date);
-          return d.getFullYear() === year && d.getMonth() === month;
-        })
-        .sort((a, b) => a.date.localeCompare(b.date));
-      const total = cells.reduce((sum, cell) => sum + cell.value, 0);
-      const leading = cells.length ? mondayIndex(parseDay(cells[0].date)) : 0;
-      const flat: (HeatCell | null)[] = [
-        ...Array.from({ length: leading }, () => null),
-        ...cells,
-      ];
-      while (flat.length % 7 !== 0) flat.push(null);
-      const weeks: (HeatCell | null)[][] = [];
-      for (let i = 0; i < flat.length; i += 7) {
-        weeks.push(flat.slice(i, i + 7));
-      }
-      return {
-        label: new Date(year, month, 1).toLocaleDateString("en-US", {
-          month: "short",
-        }),
-        cells,
-        weeks,
-        total,
-      };
-    });
-
-    return (
-      <div className="year-grid">
-        {months.map((month, monthIndex) => (
-          <div
-            className={`year-month${month.total === 0 ? " is-empty" : ""}`}
-            key={month.label + monthIndex}
-            style={{ animationDelay: `${Math.min(monthIndex * 30, 360)}ms` }}
-          >
-            <div className="year-month-head">
-              <span>{month.label}</span>
-              <em>
-                {month.total === 0 ? "—" : formatMinutes(month.total)}
-              </em>
-            </div>
-            <div className="year-month-body">
-              {month.weeks.map((week, wi) => (
-                <div className="four-week" key={wi}>
-                  {week.map((cell, di) => {
-                    if (!cell) {
-                      return <span key={di} className="four-cell blank" />;
-                    }
-                    const lit = cell.value > 0 && !cell.future;
-                    return (
-                      <button
-                        type="button"
-                        key={cell.date}
-                        className={`four-cell${cell.future ? " future" : ""}${
-                          cell.date === todayIso ? " today" : ""
-                        }${lit ? " lit" : ""}`}
-                        style={{
-                          background: cell.future
-                            ? undefined
-                            : swatch(cell.level),
-                          animationDelay: `${Math.min((monthIndex * 42 + wi * 7 + di) * 3, 700)}ms`,
-                          ["--glow" as string]: lit
-                            ? `0 0 ${6 + cell.level * 3}px rgba(49, 187, 87, ${0.12 + cell.level * 0.06})`
-                            : undefined,
-                        }}
-                        onClick={() => open(cell)}
-                        onMouseEnter={(event) => showTip(event, cell)}
-                        onMouseLeave={() => setTip(null)}
-                        onFocus={(event) => showTip(event, cell)}
-                        onBlur={() => setTip(null)}
-                        aria-label={cellLabel(cell, noun, !!onSelectDay)}
-                        aria-disabled={cell.future}
-                        tabIndex={cell.future ? -1 : 0}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  };
+  const renderYear = () => renderStrip("year");
 
   const renderMonth = () => {
     const cells = data.days;
