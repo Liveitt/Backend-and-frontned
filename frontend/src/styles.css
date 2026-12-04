@@ -6684,6 +6684,11 @@ samp {
 
 .google-btn:hover {
   background: #f5efe5;
+  color: #211e1a;
+}
+
+.google-btn {
+  color: #26231f;
 }
 
 .google-btn.is-loading {

@@ -73,10 +73,10 @@ const PAGES: { label: string; path: string; icon: ReactNode; keywords: string }[
     keywords: "week compare trends changes",
   },
   {
-    label: "Average day",
+    label: "Today",
     path: "/app/day",
     icon: <CalendarDays size={15} />,
-    keywords: "report average rhythm day",
+    keywords: "today usage now live",
   },
   {
     label: "Browser",

@@ -351,7 +351,7 @@ function BrowserSetup() {
 }
 
 export function BrowserPage() {
-  const [days, setDays] = useState("30");
+  const [days, setDays] = useState("1");
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
   useExtensionSync(report.reload);
 
@@ -367,13 +367,18 @@ export function BrowserPage() {
   return (
     <motion.main className="page">
       <PageHeader
-        eyebrow={`Browser · last ${data.days} days`}
+        eyebrow={
+          data.days === 1
+            ? "Browser · today"
+            : `Browser · last ${data.days} days`
+        }
         title="Browser"
         subtitle="What the laptop’s browser tracked, by domain. Sites only — never full URLs, paths or page content."
         actions={
           <div className="page-actions-group">
             <Segmented
               options={[
+                { value: "1", label: "1D" },
                 { value: "7", label: "7D" },
                 { value: "30", label: "30D" },
                 { value: "90", label: "90D" },
@@ -422,9 +427,9 @@ export function BrowserPage() {
 
 export function BrowserSitesPage() {
   const [params] = useSearchParams();
-  const requested = params.get("days") ?? "30";
+  const requested = params.get("days") ?? "1";
   const [days, setDays] = useState(
-    ["7", "30", "90"].includes(requested) ? requested : "30",
+    ["1", "7", "30", "90"].includes(requested) ? requested : "1",
   );
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
   const navigate = useNavigate();
@@ -441,7 +446,11 @@ export function BrowserSitesPage() {
   return (
     <motion.main className="page">
       <PageHeader
-        eyebrow={`Site explorer · last ${data.days} days`}
+        eyebrow={
+          data.days === 1
+            ? "Site explorer · today"
+            : `Site explorer · last ${data.days} days`
+        }
         title="Every site, in context"
         subtitle="Last used, period change, visit rhythm and streak. Tap a row for the deep site analysis."
         actions={
@@ -451,6 +460,7 @@ export function BrowserSitesPage() {
             </Link>
             <Segmented
               options={[
+                { value: "1", label: "1D" },
                 { value: "7", label: "7D" },
                 { value: "30", label: "30D" },
                 { value: "90", label: "90D" },
@@ -554,7 +564,7 @@ export function BrowserSitesPage() {
 
 export function BrowserSitePage() {
   const params = useParams<{ domain?: string }>();
-  const [days, setDays] = useState("30");
+  const [days, setDays] = useState("1");
 
   let domain = params.domain ?? "";
   try {
@@ -600,12 +610,15 @@ export function BrowserSitePage() {
     <motion.main className="page">
       {back}
       <PageHeader
-        eyebrow={`Site · last ${data.days} days`}
+        eyebrow={
+          data.days === 1 ? "Site · today" : `Site · last ${data.days} days`
+        }
         title={site?.label || domain}
         subtitle="Every open, close and minute on this site — hostnames only, never page content."
         actions={
           <Segmented
             options={[
+              { value: "1", label: "1D" },
               { value: "7", label: "7D" },
               { value: "30", label: "30D" },
               { value: "90", label: "90D" },

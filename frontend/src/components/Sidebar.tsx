@@ -26,7 +26,7 @@ const PRIMARY = [
 
 const EXPLORE = [
   { to: "/app/insights", label: "Insights", icon: Sparkles, end: false },
-  { to: "/app/day", label: "Average day", icon: CalendarDays, end: false },
+  { to: "/app/day", label: "Today", icon: CalendarDays, end: false },
   { to: "/app/browser", label: "Browser", icon: Globe2, end: false },
 ];
 

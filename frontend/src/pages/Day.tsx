@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
-import { Segmented } from "../components/Segmented";
 import { PatternPanel } from "../components/PatternPanel";
 import { AppIcon } from "../components/AppIcon";
 import { ForecastCard, trailingAverage } from "../components/Forecast";
@@ -63,10 +62,9 @@ function ReportTip({ active, payload, label, hourChart }: any) {
 }
 
 export function DayPage() {
-  const [days, setDays] = useState("30");
   const [showAll, setShowAll] = useState(false);
-  const report = useApi<ReportResponse>(`/report?days=${days}`);
-  const browserReport = useApi<BrowserReport>(`/browser?days=${days}`);
+  const report = useApi<ReportResponse>("/report?days=1");
+  const browserReport = useApi<BrowserReport>("/browser?days=1");
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
 
@@ -80,25 +78,16 @@ export function DayPage() {
   const data = report.data;
   const header = (
     <PageHeader
-      eyebrow={`Average · last ${data.days} days`}
-      title="Average usage"
+      eyebrow={`Today · ${new Date().toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      })}`}
+      title="Today"
       subtitle={
         data.has_data
-          ? "Out of 24 hours, here is what your phone took — average app time, reels, opens and the hours you use most."
-          : "Out of 24 hours, here is what your laptop took — minutes and check-ins per site, hostnames only."
-      }
-      actions={
-        <Segmented
-          options={[
-            { value: "7", label: "7D" },
-            { value: "30", label: "30D" },
-            { value: "90", label: "90D" },
-          ]}
-          value={days}
-          onChange={setDays}
-          layoutId="report-range"
-          label="Report range"
-        />
+          ? "Today's usage — app time, reels, opens and the hours you used most."
+          : "Today's browsing — minutes and check-ins per site, hostnames only."
       }
     />
   );
