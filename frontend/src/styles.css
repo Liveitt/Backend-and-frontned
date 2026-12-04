@@ -719,6 +719,15 @@ ol {
   flex-wrap: wrap;
 }
 
+.card-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-head > div:last-child {
+  flex-shrink: 0;
+}
+
 .card-title {
   display: flex;
   align-items: center;
@@ -1058,8 +1067,9 @@ ol {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+  margin-left: auto;
 }
 
 .heatmap-nav {

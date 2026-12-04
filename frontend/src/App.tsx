@@ -15,6 +15,7 @@ import { CookieNotice } from "./components/CookieNotice";
 import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { NetworkStatus } from "./components/NetworkStatus";
 import { ensureExtensionPaired } from "./extension";
 import { LandingPage } from "./pages/Landing";
 import { HomePage } from "./pages/Home";
@@ -113,6 +114,7 @@ export default function App() {
         <ToastProvider>
           <BrowserRouter>
             <ScrollToTop />
+            <NetworkStatus />
             <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route
