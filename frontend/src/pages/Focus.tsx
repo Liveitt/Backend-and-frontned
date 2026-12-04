@@ -21,6 +21,7 @@ import {
   Timer,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { CountUp } from "../components/CountUp";
@@ -29,7 +30,11 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
-import { useExtensionStatus } from "../extension";
+import {
+  ensureExtensionPaired,
+  refreshExtensionFocus,
+  useExtensionStatus,
+} from "../extension";
 import type { ActivityResponse, FocusLockResponse, FocusStats } from "../types";
 import { clientPlatform, formatMinutes, formatNumber } from "../utils";
 
@@ -79,6 +84,7 @@ export function FocusPage() {
   const history = useApi<FocusStats>(`/focus/stats?days=${historyDays}`);
   const toast = useToast();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const platform = useMemo(clientPlatform, []);
   const extension = useExtensionStatus();
   // Desktop focus mode is enforced by the browser extension, so it cannot
@@ -125,9 +131,12 @@ export function FocusPage() {
             }),
           }),
         )
-        .then(() => lock.reload())
+        .then(() => {
+          refreshExtensionFocus();
+          lock.reload();
+        })
         .catch(() => {
-          toast("Could not update the phone focus lock");
+          toast("Could not update the focus lock");
         });
     },
     [lock.reload, technique.name, toast],
@@ -184,18 +193,30 @@ export function FocusPage() {
     setRounds(0);
   };
 
-  const toggle = () => {
+  const toggle = async () => {
     if (running) {
       void setPhoneLock(false);
       setRunning(false);
       return;
     }
-    if (phase === "focus" && extensionBlocked) {
-      if (extension.status === "missing") {
-        toast("Install the browser extension before starting focus");
-        navigate("/app/extension");
+    if (phase === "focus" && platform.isDesktop) {
+      if (extensionBlocked) {
+        if (extension.status === "missing") {
+          toast("Install the browser extension before starting focus");
+          navigate("/app/extension");
+        }
+        return;
       }
-      return;
+      const link = await ensureExtensionPaired(user?.email ?? null);
+      if (link !== "paired") {
+        toast(
+          link === "missing"
+            ? "Install the browser extension before starting focus"
+            : "Could not connect the browser extension. Try again from the extension page.",
+        );
+        navigate("/app/extension");
+        return;
+      }
     }
     const remaining =
       secondsLeft <= 0

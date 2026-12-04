@@ -43,22 +43,38 @@
 
       <section class="card">
         <h2>Connection</h2>
+        <div id="setupGuide" class="setup-guide" style="display: none;">
+          <div class="setup-step">
+            <strong>Connect this browser</strong>
+            <p>
+              Open the
+              <a id="setupDashboardLink" href="#" target="_blank">Liveit dashboard</a>
+              and press <strong>Connect this browser</strong> on the extension
+              screen. The token is filled in for you.
+            </p>
+            <p>
+              You can also paste a device token below if you prefer to set it up
+              manually.
+            </p>
+          </div>
+        </div>
         <label class="field">
-          <span>Backend URL</span>
-          <input id="backendUrl" type="url" autocomplete="off" spellcheck="false" />
+          <span>Server address</span>
+          <input id="backendUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://liveit.fastapicloud.dev" />
         </label>
         <label class="field">
           <span>Device token</span>
-          <input id="token" type="password" autocomplete="off" spellcheck="false" />
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your device token here" />
         </label>
         <div class="actions">
           <button id="save" type="button">Save connection</button>
         </div>
         <p id="connectionStatus" class="status" role="status"></p>
         <p class="hint">
-          In Liveit → Settings → Device connection, create a token named
-          “Browser extension” and paste it here. The token binds to this browser
-          on first use and can be revoked on its own.
+          While you are signed in, the Liveit dashboard connects this browser
+          automatically. As a fallback, create a token in Settings → Device
+          connection and paste it here. The token binds to this browser on first
+          use and can be revoked on its own.
         </p>
       </section>
 
@@ -75,7 +91,7 @@
         </p>
       </section>
 
-      <footer>Liveit Browser Tracker · v0.7</footer>
+      <footer>Liveit Browser Tracker · v0.8</footer>
     </main>
     <script src="options.js"></script>
   </body>

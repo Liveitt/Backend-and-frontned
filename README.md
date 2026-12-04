@@ -280,8 +280,8 @@ Install:
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the `extension/` folder.
-4. In Liveit → Settings → Device connection create a token named **Browser extension**, then paste it into the extension Settings.
-5. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks.
+4. Reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
+5. Keep it enabled. It syncs every minute and also syncs immediately when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 

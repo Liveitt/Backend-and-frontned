@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { unpairExtension } from "./extension";
 import { clearApiCache } from "./hooks";
 
 export interface AuthUser {
@@ -59,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     const drop = () => {
+      unpairExtension();
       clearApiCache();
       setUser(null);
     };
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw new Error(detail);
     }
+    unpairExtension();
     clearApiCache();
     setUser(null);
   }, []);

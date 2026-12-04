@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { MotionConfig } from "framer-motion";
 import {
   BrowserRouter,
@@ -15,6 +15,7 @@ import { CookieNotice } from "./components/CookieNotice";
 import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { ensureExtensionPaired } from "./extension";
 import { LandingPage } from "./pages/Landing";
 import { HomePage } from "./pages/Home";
 import { ExtensionPage } from "./pages/Extension";
@@ -75,6 +76,22 @@ function ScrollToTop() {
 }
 
 function Shell() {
+  const { user } = useAuth();
+
+  // Pair this browser automatically when the extension is present. The user
+  // should never have to copy a device token by hand.
+  useEffect(() => {
+    if (!user?.email) return;
+    let alive = true;
+    void ensureExtensionPaired(user.email).then((result) => {
+      if (!alive || result !== "paired") return;
+      window.postMessage({ type: "liveit-sync-now" }, "*");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [user?.email]);
+
   return (
     <div className="shell">
       <Sidebar />

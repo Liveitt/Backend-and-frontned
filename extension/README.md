@@ -26,10 +26,12 @@ aggregate to your own Liveit backend.
    [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome
    store) — see `STORE_LISTING.md` for the prepared listing.
 
-It is pre-pointed at hosted Liveit. Open the extension **Settings**, paste the
-device token shown in the dashboard under **Settings → Device connection**, and
-save. The token only lets this extension write to your own account. Use the
-extension settings to change the backend only if you self-host Liveit.
+It is pre-pointed at hosted Liveit. While you are signed in to the dashboard,
+the extension connects to your account automatically — no token to copy. If
+automatic pairing is unavailable, open the extension **Settings** and paste a
+device token from **Settings → Device connection**. The token only lets this
+extension write to your own account. Use the extension settings to change the
+server only if you self-host Liveit.
 
 The extension starts tracking immediately. The badge shows today's browser
 time; the popup shows minutes and visits per site. It syncs every minute,

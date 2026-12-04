@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Liveit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Counts active browser-tab time, syncs it to Liveit, and enforces focus-mode site blocks.",
   "minimum_chrome_version": "102",
   "browser_specific_settings": {
@@ -15,6 +15,8 @@
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none';"
   },
   "host_permissions": [
+    "http://localhost:7180/*",
+    "http://127.0.0.1:7180/*",
     "http://localhost:8180/*",
     "http://127.0.0.1:8180/*",
     "https://*.fastapicloud.dev/*"

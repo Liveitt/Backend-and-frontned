@@ -14,6 +14,8 @@ const backendUrl = document.getElementById("backendUrl");
 const token = document.getElementById("token");
 const save = document.getElementById("save");
 const connectionStatus = document.getElementById("connectionStatus");
+const setupGuide = document.getElementById("setupGuide");
+const setupDashboardLink = document.getElementById("setupDashboardLink");
 
 function formatMinutes(value) {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
@@ -45,9 +47,23 @@ async function loadSettings() {
     const value = stored["liveit:settings"] || {};
     backendUrl.value = value.backendUrl || DEFAULT_BACKEND;
     token.value = value.token || "";
+
+    if (!value.token) {
+      setupGuide.style.display = "block";
+      connectionStatus.textContent =
+        "Not connected yet. Open the dashboard to connect this browser.";
+      connectionStatus.style.color = "#f59e0b";
+    } else {
+      setupGuide.style.display = "none";
+    }
+
+    setupDashboardLink.href = dashboardFor(
+      value.backendUrl || DEFAULT_BACKEND,
+    );
   } catch {
     backendUrl.value = DEFAULT_BACKEND;
     token.value = "";
+    setupGuide.style.display = "block";
   }
 }
 
@@ -59,7 +75,13 @@ async function refresh() {
   }
   if (!result.tokenSet) {
     connectionStatus.textContent =
-      "Add your device token before syncing. Find it in Liveit → Settings → Device connection.";
+      "Not connected yet. Open the dashboard to connect this browser.";
+    connectionStatus.style.color = "#f59e0b";
+    setupGuide.style.display = "block";
+  } else {
+    setupGuide.style.display = "none";
+    connectionStatus.textContent = "Connected. This browser is syncing.";
+    connectionStatus.style.color = "#30d158";
   }
   total.textContent = formatMinutes(result.totalMinutes);
   current.textContent = result.current
@@ -81,6 +103,7 @@ async function refresh() {
 save.addEventListener("click", async () => {
   save.disabled = true;
   connectionStatus.textContent = "Saving…";
+  connectionStatus.style.color = "#aaa294";
   const result = await send({
     type: "liveit-settings",
     settings: {
@@ -91,14 +114,23 @@ save.addEventListener("click", async () => {
   save.disabled = false;
   if (!result) {
     connectionStatus.textContent = "Could not save the connection.";
+    connectionStatus.style.color = "#ef4444";
     return;
   }
   backendUrl.value = result.backendUrl || backendUrl.value;
   token.value = result.token || "";
-  connectionStatus.textContent = result.token
-    ? "Connection saved. Syncing now…"
-    : "Saved without a token. Add the token to start syncing.";
-  if (result.token) await send({ type: "liveit-sync" });
+
+  if (result.token) {
+    connectionStatus.textContent = "Connection saved. Syncing now…";
+    connectionStatus.style.color = "#30d158";
+    setupGuide.style.display = "none";
+    await send({ type: "liveit-sync" });
+  } else {
+    connectionStatus.textContent =
+      "Saved without a token. Connect from the dashboard or paste one below.";
+    connectionStatus.style.color = "#f59e0b";
+    setupGuide.style.display = "block";
+  }
   await refresh();
 });
 

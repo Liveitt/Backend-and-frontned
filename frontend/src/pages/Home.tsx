@@ -23,7 +23,11 @@ import { TodayBalance } from "../components/TodayBalance";
 import { WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
-import { EXTENSION_SKIP_KEY, useExtensionStatus } from "../extension";
+import {
+  EXTENSION_SKIP_KEY,
+  useExtensionStatus,
+  useExtensionSync,
+} from "../extension";
 import type { ActivityResponse, AnalyticsResponse, BrowserReport, HeatCell, Heatmap as HeatmapData, PatternsResponse, Range } from "../types";
 import { clientPlatform, formatMinutes, formatNumber, longDate } from "../utils";
 
@@ -207,6 +211,9 @@ export function HomePage() {
   const browser = useApi<BrowserReport>(
     phoneReady && phoneHasData ? null : `/browser?days=${bDays}&light=1`,
   );
+  // Pairing and the first browser sync happen after mount; refresh when the
+  // extension reports that its sync finished.
+  useExtensionSync(browser.reload);
 
   const browserHasData = !!browser.data?.has_data;
   const error =
@@ -535,14 +542,41 @@ export function HomePage() {
 
           <WaitingHero
             icon={<LayoutDashboard size={22} />}
-            eyebrow="WAITING FOR FIRST SYNC"
-            title="Your overview is taking shape"
-            body="Nothing to chart yet — the heatmap, averages and app breakdown appear after the phone tracker syncs its first day. Laptop browsing lives on the Browser page."
+            eyebrow={
+              platform.isDesktop && extension.status === "installed"
+                ? "BROWSER DETECTED"
+                : "WAITING FOR FIRST SYNC"
+            }
+            title={
+              platform.isDesktop && extension.status === "installed"
+                ? "Your first browser sync is on its way"
+                : "Your overview is taking shape"
+            }
+            body={
+              platform.isDesktop && extension.status === "installed"
+                ? "The extension is connected. Browse for a moment or open the Browser page, and your own site data appears here automatically."
+                : "Nothing to chart yet — the heatmap, averages and app breakdown appear after the phone tracker syncs its first day. Laptop browsing lives on the Browser page."
+            }
             points={[
               "A focus heatmap of every day, green where focus ran deep",
               "Focus average, busiest app and a 24-hour average day",
               "Where the time went — per app, per category",
             ]}
+            actionLabel={
+              platform.isDesktop && extension.status === "installed"
+                ? "Open browser"
+                : "Set up tracking"
+            }
+            to={
+              platform.isDesktop && extension.status === "installed"
+                ? "/app/browser"
+                : "/app/setup"
+            }
+            hint={
+              platform.isDesktop && extension.status === "installed"
+                ? "Browsing syncs automatically."
+                : "Once the first sync lands, this page fills itself."
+            }
           />
         </div>
       </motion.main>

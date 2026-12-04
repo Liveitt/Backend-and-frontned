@@ -17,6 +17,83 @@ window.addEventListener("message", (event) => {
     return;
   }
 
+  if (event.data?.type === "liveit-extension-status") {
+    ext.runtime
+      .sendMessage({ type: "liveit-extension-status" })
+      .then((value) => {
+        window.postMessage(
+          { type: "liveit-extension-status-done", value: value || null },
+          "*",
+        );
+      })
+      .catch(() => {
+        window.postMessage(
+          { type: "liveit-extension-status-done", value: null },
+          "*",
+        );
+      });
+    return;
+  }
+
+  if (event.data?.type === "liveit-pair") {
+    const payload = event.data.payload || {};
+    ext.runtime
+      .sendMessage({
+        type: "liveit-pair",
+        payload: {
+          backendUrl: window.location.origin,
+          token: payload.token,
+          account: payload.account,
+        },
+      })
+      .then((value) => {
+        window.postMessage(
+          { type: "liveit-pair-done", value: value || { ok: false } },
+          "*",
+        );
+      })
+      .catch(() => {
+        window.postMessage(
+          { type: "liveit-pair-done", value: { ok: false } },
+          "*",
+        );
+      });
+    return;
+  }
+
+  if (event.data?.type === "liveit-unpair") {
+    ext.runtime
+      .sendMessage({ type: "liveit-unpair" })
+      .then((value) => {
+        window.postMessage(
+          { type: "liveit-unpair-done", value: value || null },
+          "*",
+        );
+      })
+      .catch(() => {
+        window.postMessage(
+          { type: "liveit-unpair-done", value: null },
+          "*",
+        );
+      });
+    return;
+  }
+
+  if (event.data?.type === "liveit-focus-now") {
+    ext.runtime
+      .sendMessage({ type: "liveit-focus-now" })
+      .then((value) => {
+        window.postMessage(
+          { type: "liveit-focus-done", value: value || null },
+          "*",
+        );
+      })
+      .catch(() => {
+        window.postMessage({ type: "liveit-focus-done", value: null }, "*");
+      });
+    return;
+  }
+
   if (event.data?.type !== "liveit-sync-now") return;
   ext.runtime
     .sendMessage({ type: "liveit-sync" })

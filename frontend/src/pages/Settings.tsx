@@ -9,6 +9,7 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
+import { unpairExtension } from "../extension";
 import type {
   AppsOverview,
   DeviceCreateResponse,
@@ -295,6 +296,7 @@ export function SettingsPage() {
     setSigningOutAll(true);
     try {
       await api("/auth/logout-all", { method: "POST" });
+      unpairExtension();
       clearApiCache();
       navigate("/", { replace: true });
     } catch {

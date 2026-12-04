@@ -179,6 +179,7 @@ async function getSettings() {
   return {
     backendUrl: normalizeBackend(value.backendUrl || DEFAULT_BACKEND),
     token: String(value.token || "").trim(),
+    account: String(value.account || "").trim(),
   };
 }
 
@@ -187,6 +188,7 @@ async function setSettings(partial) {
   const next = { ...current, ...partial };
   next.backendUrl = normalizeBackend(next.backendUrl);
   next.token = String(next.token || "").trim();
+  next.account = String(next.account || "").trim();
   await ext.storage.local.set({ [SETTINGS_KEY]: next });
   return next;
 }
@@ -795,6 +797,81 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === "liveit-status") {
     status().then(sendResponse);
+    return true;
+  }
+  if (message?.type === "liveit-extension-status") {
+    getSettings().then((settings) => {
+      sendResponse({
+        tokenSet: Boolean(settings.token),
+        account: settings.account || "",
+        backendUrl: settings.backendUrl,
+        version: ext.runtime.getManifest().version,
+      });
+    });
+    return true;
+  }
+  if (message?.type === "liveit-pair") {
+    const payload = message.payload || {};
+    const token = String(payload.token || "").trim();
+    if (!token) {
+      sendResponse({ ok: false, reason: "missing-token" });
+      return true;
+    }
+    setSettings({
+      backendUrl: payload.backendUrl || DEFAULT_BACKEND,
+      token,
+      account: payload.account || "",
+    })
+      .then((settings) => {
+        // Acknowledge immediately so a slow first sync cannot make the page
+        // think pairing failed. The sync and focus refresh continue in the
+        // extension service worker.
+        sendResponse({
+          ok: true,
+          tokenSet: true,
+          account: settings.account,
+          backendUrl: settings.backendUrl,
+        });
+        void (async () => {
+          await scheduleSync();
+          await getFocusLock(true);
+          const [tab] = await ext.tabs.query({
+            active: true,
+            lastFocusedWindow: true,
+          });
+          if (tab?.id != null && (tab.url || tab.pendingUrl)) {
+            await enforceFocus(tab.id, tab.url || tab.pendingUrl);
+          }
+        })().catch(() => undefined);
+      })
+      .catch((error) =>
+        sendResponse({ ok: false, reason: String(error?.message || error) }),
+      );
+    return true;
+  }
+  if (message?.type === "liveit-unpair") {
+    setSettings({ token: "", account: "" })
+      .then(async () => {
+        await getFocusLock(true);
+        sendResponse({ ok: true });
+      })
+      .catch((error) =>
+        sendResponse({ ok: false, reason: String(error?.message || error) }),
+      );
+    return true;
+  }
+  if (message?.type === "liveit-focus-now") {
+    enqueue(async () => {
+      const focus = await getFocusLock(true);
+      const [tab] = await ext.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      if (tab?.id != null && (tab.url || tab.pendingUrl)) {
+        await enforceFocus(tab.id, tab.url || tab.pendingUrl);
+      }
+      return { ok: true, active: Boolean(focus?.active) };
+    }).then(sendResponse);
     return true;
   }
   if (message?.type === "liveit-settings") {

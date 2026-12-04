@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -11,25 +11,65 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/Toast";
-import { EXTENSION_SKIP_KEY, useExtensionStatus } from "../extension";
+import { useAuth } from "../auth";
+import {
+  EXTENSION_SKIP_KEY,
+  ensureExtensionPaired,
+  useExtensionStatus,
+} from "../extension";
 import { clientPlatform } from "../utils";
+
+type LinkState = "checking" | "paired" | "error";
 
 export function ExtensionPage() {
   const platform = useMemo(clientPlatform, []);
   const extension = useExtensionStatus();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const detected = extension.status === "installed";
+  const [linkState, setLinkState] = useState<LinkState>("checking");
+  const linked = linkState === "paired";
+
+  const connect = async (quiet = false) => {
+    setLinkState("checking");
+    const result = await ensureExtensionPaired(user?.email ?? null);
+    if (result === "paired") {
+      setLinkState("paired");
+      if (!quiet) toast("Browser connected — tracking starts now");
+      return;
+    }
+    setLinkState("error");
+    if (!quiet) {
+      toast(
+        result === "missing"
+          ? detected
+            ? "Update the extension to the latest version, then reload this page."
+            : "Extension not detected yet. Load it above, then try again."
+          : "Could not connect. Reload the page and try again.",
+      );
+    }
+  };
 
   useEffect(() => {
-    if (detected) {
-      try {
-        window.localStorage.removeItem(EXTENSION_SKIP_KEY);
-      } catch {
-        /* private mode */
-      }
+    if (!detected || !user?.email) {
+      setLinkState("error");
+      return;
     }
-  }, [detected]);
+    try {
+      window.localStorage.removeItem(EXTENSION_SKIP_KEY);
+    } catch {
+      /* private mode */
+    }
+    let alive = true;
+    setLinkState("checking");
+    void ensureExtensionPaired(user.email).then((result) => {
+      if (alive) setLinkState(result === "paired" ? "paired" : "error");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [detected, user?.email]);
 
   const continueWithout = () => {
     try {
@@ -54,7 +94,7 @@ export function ExtensionPage() {
         title="Install the extension first"
         subtitle="Focus mode needs the Liveit extension to block distracting sites. Install it once on this browser, then everything opens normally."
         actions={
-          detected ? (
+          linked ? (
             <Link to="/app" className="btn">
               Go to dashboard <ArrowRight size={14} />
             </Link>
@@ -90,25 +130,51 @@ export function ExtensionPage() {
           <div className="setup-download-panel">
             <div className="setup-download-copy">
               <span className="setup-download-eyebrow">
-                {detected ? "Already installed" : "Recommended for this browser"}
+                {linked
+                  ? "Connected"
+                  : detected
+                    ? "Installed · connecting"
+                    : "Recommended for this browser"}
               </span>
               <strong>
-                {detected ? "Extension detected" : primary.label}
+                {linked
+                  ? "This browser is ready"
+                  : detected
+                    ? "Extension detected"
+                    : primary.label}
               </strong>
               <p>
-                {detected
-                  ? "This browser is answering the Liveit extension check. Focus mode is enabled."
-                  : "Unzip it, load it once, and leave it running."}
+                {linked
+                  ? "Site tracking and focus blocking are active. Nothing else to set up."
+                  : detected
+                    ? "Liveit is connecting this browser to your account automatically."
+                    : "Unzip it, load it once, and leave it running."}
               </p>
             </div>
             <div className="setup-download-actions">
-              {detected ? (
+              {linked ? (
                 <button
                   type="button"
                   className="btn btn-primary"
                   onClick={() => navigate("/app")}
                 >
                   <ArrowRight size={14} /> Continue to dashboard
+                </button>
+              ) : detected ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void connect()}
+                  disabled={linkState === "checking"}
+                >
+                  {linkState === "checking" ? (
+                    <RefreshCw size={14} />
+                  ) : (
+                    <CheckCircle2 size={14} />
+                  )}
+                  {linkState === "checking"
+                    ? "Connecting…"
+                    : "Connect this browser"}
                 </button>
               ) : (
                 <>
@@ -195,33 +261,27 @@ export function ExtensionPage() {
             <div>
               <h2 className="card-title">Step 3 · Connect this browser</h2>
               <p className="card-sub">
-                Pair it with your account using a private device token.
+                The extension connects to your account automatically.
               </p>
             </div>
           </div>
           <ol className="browser-steps">
             <li>
               <span>01</span>
-              <p>
-                Open{" "}
-                <Link to="/app/settings" className="inline-link">
-                  Settings → Device connection
-                </Link>{" "}
-                and create a token named <strong>“Browser extension”</strong>.
-              </p>
+              <p>Stay signed in to Liveit in this browser.</p>
             </li>
             <li>
               <span>02</span>
               <p>
-                Open the extension options (toolbar icon → Settings) and paste
-                the token. The server address is already filled in.
+                The extension pairs with your account and starts syncing. There
+                is no token to copy.
               </p>
             </li>
             <li>
               <span>03</span>
               <p>
-                Press <strong>Test</strong>, save, then reload this page so the
-                dashboard can detect the extension.
+                If it does not connect, press the button below and reload this
+                page.
               </p>
             </li>
           </ol>
@@ -229,16 +289,20 @@ export function ExtensionPage() {
           <div className="extension-check-row">
             <div>
               <strong>
-                {detected
-                  ? "Extension detected"
-                  : extension.status === "checking"
-                    ? "Checking this browser…"
-                    : "Extension not detected yet"}
+                {linked
+                  ? "Browser connected"
+                  : linkState === "checking"
+                    ? "Connecting this browser…"
+                    : detected
+                      ? "Update the extension to v0.8"
+                      : "Extension not detected"}
               </strong>
               <span>
-                {detected
-                  ? "Focus mode and site tracking are ready."
-                  : "Install it above, then check again or reload the page."}
+                {linked
+                  ? "Site tracking and focus blocking are ready."
+                  : detected
+                    ? "Download the latest build above, reload it in your browser, then refresh this page."
+                    : "Install the extension above, then check again."}
               </span>
             </div>
             <button
@@ -246,12 +310,12 @@ export function ExtensionPage() {
               className="btn"
               onClick={() => {
                 extension.check();
-                toast("Checking for the extension…");
+                void connect();
               }}
-              disabled={extension.status === "checking"}
+              disabled={linkState === "checking"}
             >
-              {detected ? <CheckCircle2 size={14} /> : <RefreshCw size={14} />}
-              {detected ? "Detected" : "Check again"}
+              {linked ? <CheckCircle2 size={14} /> : <RefreshCw size={14} />}
+              {linked ? "Connected" : "Connect this browser"}
             </button>
           </div>
 

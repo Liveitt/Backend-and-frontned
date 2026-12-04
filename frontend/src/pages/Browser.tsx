@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -18,20 +18,9 @@ import { Segmented } from "../components/Segmented";
 import { AnalysisBlock } from "../components/AnalysisBlock";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
+import { useExtensionSync } from "../extension";
 import { clientPlatform, formatMinutes, formatNumber, shortDate } from "../utils";
 import type { BrowserReport } from "../types";
-
-function useExtensionSync(reload: () => void) {
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== window) return;
-      if (event.data?.type === "liveit-sync-done") reload();
-    };
-    window.addEventListener("message", onMessage);
-    window.postMessage({ type: "liveit-sync-now" }, "*");
-    return () => window.removeEventListener("message", onMessage);
-  }, [reload]);
-}
 
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);

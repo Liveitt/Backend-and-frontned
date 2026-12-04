@@ -99,6 +99,8 @@ export function WaitingHero({
   body,
   points,
   hint = "Once the first sync lands, this page fills itself.",
+  actionLabel = "Set up tracking",
+  to = "/app/setup",
 }: {
   icon: ReactNode;
   eyebrow: string;
@@ -106,6 +108,8 @@ export function WaitingHero({
   body: string;
   points: string[];
   hint?: string;
+  actionLabel?: string;
+  to?: string;
 }) {
   return (
     <section className="card setup-prompt waiting-hero">
@@ -120,8 +124,8 @@ export function WaitingHero({
           ))}
         </ul>
         <div className="setup-actions">
-          <Link to="/app/setup" className="btn btn-primary">
-            Set up tracking
+          <Link to={to} className="btn btn-primary">
+            {actionLabel}
             <ArrowRight size={14} />
           </Link>
           <span className="field-hint">{hint}</span>
