@@ -1,5 +1,7 @@
 export function formatMinutes(minutes: number, compact = false): string {
-  const rounded = Math.max(0, Math.round(minutes));
+  const value = Number(minutes);
+  if (!Number.isFinite(value) || value <= 0) return "0m";
+  const rounded = Math.round(value);
   if (rounded < 60) return `${rounded}m`;
   const hours = Math.floor(rounded / 60);
   const rest = rounded % 60;
@@ -8,7 +10,7 @@ export function formatMinutes(minutes: number, compact = false): string {
 }
 
 export function formatMinutesWords(minutes: number): string {
-  const total = Math.max(0, Math.round(minutes));
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
   if (total < 60) return `${total} minute${total === 1 ? "" : "s"}`;
   const hours = Math.floor(total / 60);
   const rest = total % 60;
@@ -18,7 +20,9 @@ export function formatMinutesWords(minutes: number): string {
 }
 
 export function formatNumber(value: number): string {
-  return new Intl.NumberFormat("en-US").format(Math.round(value));
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "0";
+  return new Intl.NumberFormat("en-US").format(Math.round(number));
 }
 
 export function parseDay(iso: string): Date {
@@ -87,8 +91,12 @@ export function clientPlatform(): ClientPlatform {
   const userAgentData = (navigator as unknown as { userAgentData?: { mobile?: boolean } })
     ?.userAgentData;
   const isAndroid = /Android/i.test(ua);
+  // `userAgentData.mobile` can be false in Android WebViews and in browsers
+  // that emulate a phone, so treat an Android/mobile UA as conclusive.
   const isMobile =
-    userAgentData?.mobile ?? /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    isAndroid ||
+    Boolean(userAgentData?.mobile) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   const isFirefox = /Firefox\/|FxiOS\//i.test(ua);
   const isChromium = !isFirefox && /Chrome\/|Chromium\/|Edg\//i.test(ua);
   const backendOrigin =

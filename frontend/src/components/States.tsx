@@ -40,10 +40,10 @@ export function ErrorState({
         <span className="error-icon">
           <WifiOff size={22} strokeWidth={1.7} />
         </span>
-        <h2>Can&apos;t connect right now</h2>
-        <p>{message}. Check your connection and try again.</p>
+        <h2>Couldn&apos;t load this page</h2>
+        <p>{message || "Something interrupted the request. Try again."}</p>
         <button type="button" className="btn btn-primary" onClick={onRetry}>
-          <RotateCw size={14} /> Retry
+          <RotateCw size={14} /> Try again
         </button>
       </div>
     </main>

@@ -11,6 +11,7 @@ import {
 import { AuthProvider, useAuth } from "./auth";
 import { Sidebar } from "./components/Sidebar";
 import { FocusStatusBar } from "./components/FocusStatusBar";
+import { ExtensionNudge } from "./components/ExtensionNudge";
 import { CookieNotice } from "./components/CookieNotice";
 import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
@@ -99,6 +100,7 @@ function Shell() {
       <div className="content">
         <div className="content-inner">
           <FocusStatusBar />
+          <ExtensionNudge />
           <Outlet />
         </div>
       </div>

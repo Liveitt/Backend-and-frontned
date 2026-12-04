@@ -11,15 +11,23 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE}/api${path}`, {
-    ...init,
-    cache: "no-store",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api${path}`, {
+      ...init,
+      cache: "no-store",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "We couldn't reach Liveit. Check your connection and try again.",
+    );
+  }
 
   if (response.status === 401) {
     window.dispatchEvent(new Event("liveit:unauthorized"));
@@ -31,11 +39,19 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       const body = await response.json();
       if (body?.detail) detail = String(body.detail);
       else if (body?.error?.message) detail = String(body.error.message);
-      if (body?.error?.request_id) {
-        detail = `${detail} (request ${body.error.request_id})`;
-      }
     } catch {
       /* keep the status text */
+    }
+    // Keep useful validation messages, but never show a stack-trace-ish
+    // status line to the person using the app.
+    if (response.status >= 500) {
+      detail = "Liveit had a problem on its side. Please try again.";
+    } else if (response.status === 403) {
+      detail = "That request was blocked. Refresh the page and try again.";
+    } else if (response.status === 404) {
+      detail = "That page or record isn't available.";
+    } else if (response.status === 429) {
+      detail = "Too many requests just now. Try again in a moment.";
     }
     throw new ApiError(response.status, detail);
   }
