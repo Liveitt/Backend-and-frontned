@@ -29,10 +29,16 @@ export function FocusStatusBar() {
   }, [lock.data?.active]);
 
   useEffect(() => {
-    if (!lock.data?.active) return;
-    const timer = window.setInterval(() => lock.reload(), 30_000);
-    return () => window.clearInterval(timer);
-  }, [lock.data?.active, lock.reload]);
+    // Poll even while the lock is off: focus can start on the Focus page or
+    // another tab, and this bar lives in the shell and never remounts.
+    const timer = window.setInterval(() => lock.reload(), 20_000);
+    const onChange = () => lock.reload();
+    window.addEventListener("liveit:focus-lock-changed", onChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("liveit:focus-lock-changed", onChange);
+    };
+  }, [lock.reload]);
 
   if (!lock.data?.active || location.pathname === "/app/focus") return null;
 

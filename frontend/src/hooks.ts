@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
 interface ApiState<T> {
@@ -64,9 +64,33 @@ function clearCachedStorage() {
   }
 }
 
+const cacheListeners = new Set<() => void>();
+const CACHE_USER_KEY = `${CACHE_ROOT}user`;
+
+/** Which account the current cache belongs to, if known. */
+export function apiCacheUser(): string | null {
+  try {
+    return window.localStorage.getItem(CACHE_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setApiCacheUser(userId: number | null) {
+  try {
+    if (userId === null) window.localStorage.removeItem(CACHE_USER_KEY);
+    else window.localStorage.setItem(CACHE_USER_KEY, String(userId));
+  } catch {
+    /* private mode */
+  }
+}
+
 export function clearApiCache() {
   cache.clear();
   clearCachedStorage();
+  // Mounted hooks must drop the data they already rendered, not just the
+  // module cache, or an account switch can keep the old account's pages.
+  for (const listener of cacheListeners) listener();
 }
 
 let listening = false;
@@ -90,11 +114,22 @@ export function useApi<T>(path: string | null): ApiState<T> {
     path ? readInitialCached<T>(path) === null : false,
   );
   const [nonce, setNonce] = useState(0);
+  const [cacheEpoch, setCacheEpoch] = useState(0);
+  const lastPath = useRef<string | null>(path);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 
   useEffect(() => {
+    const bump = () => setCacheEpoch((value) => value + 1);
+    cacheListeners.add(bump);
+    return () => {
+      cacheListeners.delete(bump);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!path) {
+      lastPath.current = null;
       setData(null);
       setError(null);
       setLoading(false);
@@ -102,6 +137,8 @@ export function useApi<T>(path: string | null): ApiState<T> {
     }
 
     let alive = true;
+    const pathChanged = lastPath.current !== path;
+    lastPath.current = path;
     const previous = cache.get(path) as T | undefined;
     const cached =
       previous !== undefined
@@ -113,6 +150,8 @@ export function useApi<T>(path: string | null): ApiState<T> {
       setData(cached);
       setLoading(false);
     } else {
+      // Never leave another range's data on screen when the path changes.
+      if (pathChanged) setData(null);
       setLoading(true);
     }
     setError(null);
@@ -137,7 +176,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
     return () => {
       alive = false;
     };
-  }, [path, nonce]);
+  }, [path, nonce, cacheEpoch]);
 
   return { data, error, loading, reload };
 }

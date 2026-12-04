@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from "react";
 import { unpairExtension } from "./extension";
-import { clearApiCache } from "./hooks";
+import {
+  apiCacheUser,
+  clearApiCache,
+  setApiCacheUser,
+} from "./hooks";
 
 export interface AuthUser {
   id: number;
@@ -46,8 +50,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (response.ok) {
         const payload = (await response.json()) as { user: AuthUser | null };
+        const nextId = payload.user?.id ?? null;
+        const previous = apiCacheUser();
+        if (nextId === null || (previous && previous !== String(nextId))) {
+          // Never let one account see the previous account's cached pages on
+          // a shared browser. On a first load with no marker, keep the cache
+          // so the dashboard can still paint instantly.
+          clearApiCache();
+        }
+        setApiCacheUser(nextId);
         setUser(payload.user ?? null);
       } else if (response.status === 401 || response.status === 403) {
+        clearApiCache();
+        setApiCacheUser(null);
         setUser(null);
       }
       // A 5xx or a network blip must not sign the user out of the open tab;
@@ -64,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const drop = () => {
       unpairExtension();
       clearApiCache();
+      setApiCacheUser(null);
       setUser(null);
     };
     window.addEventListener("liveit:unauthorized", drop);
@@ -87,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     unpairExtension();
     clearApiCache();
+    setApiCacheUser(null);
     setUser(null);
   }, []);
 

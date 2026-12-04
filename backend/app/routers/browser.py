@@ -24,7 +24,7 @@ class BrowserSitePayload(BaseModel):
     label: str = Field(default="", max_length=120)
     category: str = Field(default="Browsing", max_length=60)
     minutes: int = Field(default=0, ge=0, le=1440)
-    opens: int = Field(default=0, ge=0)
+    opens: int = Field(default=0, ge=0, le=1_000_000)
 
 
 class BrowserSessionPayload(BaseModel):
@@ -79,43 +79,46 @@ def ingest_browser(
         )
     browser = payload.browser.strip()[:40] or "Chrome"
 
-    sites: list[tuple[str, str, str, int, int]] = []
+    # Normalize first: www.example.com and example.com collapse to one row,
+    # and a duplicate domain in one payload would otherwise break the unique
+    # index with a 500.
+    site_map: dict[str, tuple[str, str, str, int, int]] = {}
     for site in payload.sites:
         domain = _clean_domain(site.domain)
         if not domain or domain in PRIVATE_DOMAINS:
             continue
-        sites.append(
-            (
-                domain,
-                _label(site),
-                (site.category or "Browsing")[:60],
-                min(1440, site.minutes),
-                max(0, site.opens),
-            )
+        site_map[domain] = (
+            domain,
+            _label(site),
+            (site.category or "Browsing")[:60],
+            min(1440, site.minutes),
+            max(0, site.opens),
         )
+    sites = list(site_map.values())
 
-    if sites:
-        db.execute(
-            delete(BrowserUsage).where(
-                BrowserUsage.user_id == user_id,
-                BrowserUsage.day == day,
-                BrowserUsage.browser == browser,
+    # Always replace the day's rows, even for an empty site list, so a device
+    # that clears its data does not leave stale sites on the dashboard.
+    db.execute(
+        delete(BrowserUsage).where(
+            BrowserUsage.user_id == user_id,
+            BrowserUsage.day == day,
+            BrowserUsage.browser == browser,
+        )
+    )
+    db.flush()
+    for domain, label, category, minutes, opens in sites:
+        db.add(
+            BrowserUsage(
+                user_id=user_id,
+                day=day,
+                browser=browser,
+                domain=domain,
+                label=label,
+                category=category,
+                minutes=minutes,
+                opens=opens,
             )
         )
-        db.flush()
-        for domain, label, category, minutes, opens in sites:
-            db.add(
-                BrowserUsage(
-                    user_id=user_id,
-                    day=day,
-                    browser=browser,
-                    domain=domain,
-                    label=label,
-                    category=category,
-                    minutes=minutes,
-                    opens=opens,
-                )
-            )
 
     session_count = 0
     if payload.sessions is not None:
@@ -134,6 +137,10 @@ def ingest_browser(
                 or domain in PRIVATE_DOMAINS
                 or session.end <= session.start
             ):
+                continue
+            # Bound the stored span so a malformed client cannot make every
+            # later hourly report slice a multi-year session.
+            if session.end - session.start > timedelta(days=2):
                 continue
             db.add(
                 BrowserSession(

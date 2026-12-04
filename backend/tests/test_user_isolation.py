@@ -219,6 +219,54 @@ class UserIsolationTest(unittest.TestCase):
         self.assertTrue(one_status["browser"]["connected"])
         self.assertFalse(two_status["browser"]["connected"])
 
+        # An empty sync must clear the day instead of leaving stale sites.
+        cleared = self.one.post(
+            "/api/ingest/browser",
+            json={
+                "day": date.today().isoformat(),
+                "browser": "Chrome",
+                "sites": [],
+                "sessions": [],
+            },
+            headers=self.device_headers(self.one_token, self.one_device),
+        )
+        self.assertEqual(cleared.status_code, 200)
+        self.assertFalse(self.one.get("/api/browser?days=1").json()["has_data"])
+
+    def test_ingest_dedupes_duplicate_rows(self) -> None:
+        payload = self.payload()
+        payload["apps"] = [payload["apps"][0], payload["apps"][0]]
+        payload["hourly"] = [payload["hourly"][0], payload["hourly"][0]]
+        response = self.one.post(
+            "/api/ingest/usage",
+            json=payload,
+            headers=self.device_headers(self.one_token, self.one_device),
+        )
+        self.assertEqual(response.status_code, 200)
+
+        browser = self.browser_payload()
+        browser["sites"] = [
+            browser["sites"][0],
+            dict(browser["sites"][0], domain="www.example.com"),
+        ]
+        response = self.one.post(
+            "/api/ingest/browser",
+            json=browser,
+            headers=self.device_headers(self.one_token, self.one_device),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            len(self.one.get("/api/browser?days=1").json()["domains"]), 1
+        )
+
+    def test_focus_session_on_empty_day(self) -> None:
+        response = self.one.post(
+            "/api/focus-sessions",
+            json={"minutes": 10, "label": "Test block"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["focus_minutes"], 10)
+
     def test_cross_site_writes_are_blocked(self) -> None:
         blocked = self.one.post(
             "/api/goals",

@@ -73,7 +73,11 @@ export function ActivityPage() {
   );
   const todayOpens = today.reduce((sum, app) => sum + app.opens, 0);
   const todayReels = today.reduce((sum, app) => sum + app.reels, 0);
-  const todayLabel = longDate(new Date().toISOString().slice(0, 10));
+  // Use the server's day, so the header and the returned rows agree even when
+  // the browser's timezone differs from the backend's.
+  const todayLabel = longDate(
+    overview.data.end || new Date().toLocaleDateString("en-CA"),
+  );
   // Any phone row in the 90-day window counts, even if today is empty or the
   // only recorded values are opens/touches with zero minutes.
   const phoneHasData =

@@ -16,6 +16,7 @@ from datetime import datetime
 
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, event, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from .core.audit import audit
@@ -252,8 +253,17 @@ def ensure_profile(db: Session) -> Profile:
             handle=f"user-{user_id}",
         )
         db.add(profile)
-        db.commit()
-        db.refresh(profile)
+        try:
+            db.commit()
+        except IntegrityError:
+            # Two first requests for a fresh account can race to create the
+            # profile. The loser reads the winner's row instead of returning 500.
+            db.rollback()
+            profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
+            if profile is None:
+                raise
+        else:
+            db.refresh(profile)
     return profile
 
 

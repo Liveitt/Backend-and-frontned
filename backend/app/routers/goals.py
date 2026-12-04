@@ -3,7 +3,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -52,8 +53,16 @@ def _plan_for(db: Session, day: date) -> DayPlan:
             intention=DEFAULT_INTENTION,
         )
         db.add(plan)
-        db.commit()
-        db.refresh(plan)
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another tab created the same day's plan first.
+            db.rollback()
+            plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
+            if plan is None:
+                raise
+        else:
+            db.refresh(plan)
     return plan
 
 
@@ -199,11 +208,37 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
             day=today,
             focus_minutes=0,
             screen_minutes=0,
+            focus_app_minutes=0,
+            raw_screen_minutes=0,
+            distractions=0,
+            reels=0,
+            touches=0,
+            opens=0,
         )
         db.add(stat)
+        try:
+            db.commit()
+        except IntegrityError:
+            # The phone's first sync of the day can create this row at the same
+            # time as the focus timer.
+            db.rollback()
+            stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
+            if stat is None:
+                raise
 
-    stat.focus_minutes += payload.minutes
-    stat.score = focus_score(stat.focus_minutes, stat.screen_minutes, stat.distractions)
+    # Atomic increment: two focus blocks finishing together must not lose one.
+    db.execute(
+        update(DailyStat)
+        .where(DailyStat.id == stat.id)
+        .values(focus_minutes=DailyStat.focus_minutes + payload.minutes)
+    )
+    db.flush()
+    db.refresh(stat)
+    stat.score = focus_score(
+        stat.focus_minutes,
+        stat.screen_minutes or 0,
+        stat.distractions or 0,
+    )
     session = FocusSession(
         user_id=user_id,
         label=payload.label,

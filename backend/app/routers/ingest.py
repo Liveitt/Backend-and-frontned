@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -16,6 +16,10 @@ from ..scope import ensure_profile, require_device_user
 from ..scoring import focus_score
 
 router = APIRouter(prefix="/api", tags=["ingest"])
+
+# No real tracking session spans more than this. Longer spans are dropped
+# rather than stored and sliced hour by hour in every later report.
+MAX_SESSION_SPAN = timedelta(days=2)
 
 PRIVATE_HINTS = (
     "camera",
@@ -42,9 +46,9 @@ class AppPayload(BaseModel):
     app_name: str = Field(min_length=1, max_length=120)
     category: str = Field(default="Other", max_length=60)
     minutes: int = Field(default=0, ge=0, le=1440)
-    opens: int = Field(default=0, ge=0)
-    touches: int = Field(default=0, ge=0)
-    reels: int = Field(default=0, ge=0)
+    opens: int = Field(default=0, ge=0, le=1_000_000)
+    touches: int = Field(default=0, ge=0, le=1_000_000)
+    reels: int = Field(default=0, ge=0, le=1_000_000)
 
 
 class HourlyPayload(BaseModel):
@@ -84,7 +88,13 @@ def ingest_usage(
             status_code=400,
             detail="Day is outside the allowed sync window",
         )
-    safe_apps = [app for app in payload.apps if not _is_private(app.package)]
+    # A payload can contain the same package twice; the unique constraint would
+    # turn that into a 500. Keep one row per package (the last one wins).
+    by_package: dict[str, AppPayload] = {}
+    for app in payload.apps:
+        if not _is_private(app.package):
+            by_package[app.package] = app
+    safe_apps = list(by_package.values())
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)
     focus_apps = [
@@ -106,27 +116,19 @@ def ingest_usage(
     db.flush()
 
     for app in safe_apps:
-        row = db.scalar(
-            select(AppUsage).where(
-                AppUsage.day == day,
-                AppUsage.user_id == user_id,
-                AppUsage.package == app.package,
-            )
-        )
-        if row is None:
-            row = AppUsage(
+        db.add(
+            AppUsage(
                 user_id=user_id,
                 day=day,
                 package=app.package,
                 app_name=app.app_name,
+                category=app.category,
+                minutes=app.minutes,
+                opens=app.opens,
+                touches=app.touches,
+                reels=app.reels,
             )
-            db.add(row)
-        row.app_name = app.app_name
-        row.category = app.category
-        row.minutes = app.minutes
-        row.opens = app.opens
-        row.touches = app.touches
-        row.reels = app.reels
+        )
 
     stat = db.scalar(
         select(DailyStat).where(
@@ -160,12 +162,15 @@ def ingest_usage(
             )
         )
         db.flush()
-        for bucket in payload.hourly:
+        # One bucket per hour: duplicate hours would break the unique index.
+        buckets = {bucket.hour: bucket for bucket in payload.hourly}
+        for hour in sorted(buckets):
+            bucket = buckets[hour]
             db.add(
                 HourlyStat(
                     user_id=user_id,
                     day=day,
-                    hour=bucket.hour,
+                    hour=hour,
                     focus_minutes=bucket.focus_minutes,
                     screen_minutes=bucket.screen_minutes,
                 )
@@ -182,6 +187,10 @@ def ingest_usage(
         db.flush()
         for session in payload.sessions:
             if session.end <= session.start or _is_private(session.package):
+                continue
+            # A bad client must not be able to store a multi-year session and
+            # make every later report slice it hour by hour.
+            if session.end - session.start > MAX_SESSION_SPAN:
                 continue
             db.add(
                 AppSession(

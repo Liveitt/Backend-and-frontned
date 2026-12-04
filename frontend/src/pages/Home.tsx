@@ -853,7 +853,7 @@ export function HomePage() {
                 Set up tracking
               </Link>
             </div>
-          ) : simple || view === "bars" ? (
+          ) : simple || view === "circle" ? (
             <div
               className="donut-layout"
               role="img"

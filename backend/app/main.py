@@ -545,8 +545,11 @@ async def lifespan(_: FastAPI):
     _ensure_profile_columns()
     _ensure_user_isolation()
     _ensure_token_hashing()
-    _quarantine_legacy_data()
+    # Migrate device tokens while the legacy profile still has a real user_id;
+    # quarantine moves that profile to -1 and would hide the token from the
+    # migration, silently breaking existing phones and extensions.
     _migrate_legacy_device_tokens()
+    _quarantine_legacy_data()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield

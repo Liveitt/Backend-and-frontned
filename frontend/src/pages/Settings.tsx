@@ -9,7 +9,6 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
 import { api } from "../api";
-import { unpairExtension } from "../extension";
 import type {
   AppsOverview,
   DeviceCreateResponse,
@@ -143,6 +142,9 @@ export function SettingsPage() {
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
   const [domainDraft, setDomainDraft] = useState("");
   const allowQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Editable goal fields are hydrated once. Reloading the profile after an
+  // unrelated toggle used to overwrite whatever the user was still editing.
+  const hydratedSettings = useRef(false);
   const [flags, setFlags] = useState<Flags>({
     apps: true,
     opens: true,
@@ -164,10 +166,14 @@ export function SettingsPage() {
   const focusActive = Boolean(lock.data?.active);
 
   useEffect(() => {
-    if (!focusActive) return;
-    const timer = window.setInterval(() => lock.reload(), 15_000);
-    return () => window.clearInterval(timer);
-  }, [focusActive, lock.reload]);
+    const timer = window.setInterval(() => lock.reload(), 30_000);
+    const onChange = () => lock.reload();
+    window.addEventListener("liveit:focus-lock-changed", onChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("liveit:focus-lock-changed", onChange);
+    };
+  }, [lock.reload]);
 
   useEffect(() => {
     if (!data) return;
@@ -179,15 +185,18 @@ export function SettingsPage() {
     });
     setAllowed(data.focus_allowed_packages ?? []);
     setAllowedDomains(data.focus_allowed_domains ?? []);
-    setGoals({
-      focus: data.daily_focus_goal,
-      budget: data.screen_budget,
-      lateStart: data.late_night_start ?? 22,
-      lateEnd: data.late_night_end ?? 6,
-      weekStart: data.week_start ?? 0,
-    });
-    setSyncInterval(data.sync_interval_minutes ?? 15);
-    setOverlay(data.overlay_bubble ?? false);
+    if (!hydratedSettings.current) {
+      hydratedSettings.current = true;
+      setGoals({
+        focus: data.daily_focus_goal,
+        budget: data.screen_budget,
+        lateStart: data.late_night_start ?? 22,
+        lateEnd: data.late_night_end ?? 6,
+        weekStart: data.week_start ?? 0,
+      });
+      setSyncInterval(data.sync_interval_minutes ?? 15);
+      setOverlay(data.overlay_bubble ?? false);
+    }
   }, [data]);
 
   const update = (patch: Partial<Flags>) => {
@@ -296,8 +305,9 @@ export function SettingsPage() {
     setSigningOutAll(true);
     try {
       await api("/auth/logout-all", { method: "POST" });
-      unpairExtension();
-      clearApiCache();
+      // The server session and device tokens are gone; clear the local user
+      // and caches too so the landing page does not still look signed in.
+      await logout();
       navigate("/", { replace: true });
     } catch {
       toast("Could not sign out everywhere");

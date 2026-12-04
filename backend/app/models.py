@@ -86,7 +86,10 @@ class FocusSession(UserOwned, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(120), default="Deep work")
     minutes: Mapped[int] = mapped_column(Integer, default=25)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Local wall-clock time, matching the day buckets and the phone's
+    # session timestamps. UTC here made sessions land on the wrong local day
+    # whenever TZ was not UTC.
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
 class Profile(UserOwned, Base):

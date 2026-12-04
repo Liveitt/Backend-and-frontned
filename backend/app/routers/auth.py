@@ -47,7 +47,14 @@ def redirect_uri() -> str:
     )
 
 
-def _secure_cookie() -> bool:
+def _secure_cookie(request: Request | None = None) -> bool:
+    # Never send a session cookie without Secure over HTTPS, even if the
+    # deployment forgot to set SESSION_COOKIE_SECURE. Plain HTTP (local dev)
+    # still follows the environment flag.
+    if request is not None:
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        if proto.split(",", 1)[0].strip().lower() == "https":
+            return True
     return _env_bool("SESSION_COOKIE_SECURE", False)
 
 
@@ -84,14 +91,16 @@ def _create_session(db: Session, user: User) -> str:
     return token
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _set_session_cookie(
+    response: Response, token: str, request: Request
+) -> None:
     response.set_cookie(
         COOKIE,
         token,
         max_age=_session_days() * 86_400,
         httponly=True,
         samesite="lax",
-        secure=_secure_cookie(),
+        secure=_secure_cookie(request),
         path="/",
     )
 
@@ -204,7 +213,7 @@ def google_login(request: Request) -> RedirectResponse:
         max_age=600,
         httponly=True,
         samesite="lax",
-        secure=_secure_cookie(),
+        secure=_secure_cookie(request),
         path="/",
     )
     return response
@@ -289,7 +298,7 @@ def google_callback(
 
     token = _create_session(db, user)
     response = RedirectResponse(f"{frontend_url()}/app", status_code=302)
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, token, request)
     response.delete_cookie(STATE_COOKIE, path="/")
     audit(
         "auth.login",

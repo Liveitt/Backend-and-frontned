@@ -144,6 +144,32 @@ function dayKey(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Session timestamps are local wall-clock time, matching the `day` the
+ * extension buckets them into. Sending UTC made the backend's hour charts
+ * shift by the user's timezone offset.
+ */
+function localIso(ms) {
+  const date = new Date(ms);
+  const pad = (value) => String(value).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  );
+}
+
+function normalizeStoredSessions(sessions) {
+  if (!Array.isArray(sessions)) return;
+  for (const session of sessions) {
+    if (typeof session.start === "string" && session.start.endsWith("Z")) {
+      session.start = localIso(Date.parse(session.start));
+    }
+    if (typeof session.end === "string" && session.end.endsWith("Z")) {
+      session.end = localIso(Date.parse(session.end));
+    }
+  }
+}
+
 function normalizeBackend(value) {
   const raw = String(value || DEFAULT_BACKEND).trim();
   return raw.replace(/\/+$/, "") || DEFAULT_BACKEND;
@@ -375,7 +401,11 @@ async function writeCurrent(value) {
 async function readDay(day) {
   const key = `${DAY_PREFIX}${day}`;
   const stored = await ext.storage.local.get(key);
-  return stored[key] || { day, sites: {}, sessions: [], lastSync: 0 };
+  const value = stored[key] || { day, sites: {}, sessions: [], lastSync: 0 };
+  // Older builds stored UTC ISO strings. Convert them so historical hour
+  // charts keep matching the user's local clock.
+  normalizeStoredSessions(value.sessions);
+  return value;
 }
 
 async function writeDay(day, value) {
@@ -464,8 +494,8 @@ async function flush(endMs = Date.now()) {
     data.sessions.push({
       domain: current.domain,
       label: current.label,
-      start: new Date(start).toISOString(),
-      end: new Date(end).toISOString(),
+      start: localIso(start),
+      end: localIso(end),
       minutes,
     });
     if (data.sessions.length > 800) data.sessions = data.sessions.slice(-800);
@@ -665,8 +695,8 @@ async function performSync(day = dayKey()) {
     sessions.push({
       domain: live.domain,
       label: live.label,
-      start: new Date(live.start).toISOString(),
-      end: new Date(liveEnd).toISOString(),
+      start: localIso(live.start),
+      end: localIso(liveEnd),
       minutes: liveMinutes,
     });
   }

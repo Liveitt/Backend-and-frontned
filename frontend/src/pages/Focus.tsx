@@ -99,6 +99,9 @@ export function FocusPage() {
   const completing = useRef(false);
   const resumeChecked = useRef(false);
   const lockWasActive = useRef(false);
+  // Absolute wall-clock end of the current interval. Deriving the countdown
+  // from this keeps it accurate when a background tab throttles timers.
+  const endAt = useRef<number | null>(null);
   const lockQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const technique =
@@ -112,11 +115,12 @@ export function FocusPage() {
           body: JSON.stringify({ minutes, label: technique.name }),
         });
         reload();
+        history.reload();
       } catch {
         toast("Could not log that focus block");
       }
     },
-    [reload, technique.name, toast],
+    [history.reload, reload, technique.name, toast],
   );
 
   const setPhoneLock = useCallback(
@@ -136,6 +140,7 @@ export function FocusPage() {
         .then(() => {
           refreshExtensionFocus();
           lock.reload();
+          window.dispatchEvent(new Event("liveit:focus-lock-changed"));
         })
         .catch(() => {
           toast("Could not update the focus lock");
@@ -145,18 +150,23 @@ export function FocusPage() {
   );
 
   useEffect(() => {
-    if (!lock.data?.active) return;
     const timer = window.setInterval(() => lock.reload(), 30_000);
-    return () => window.clearInterval(timer);
-  }, [lock.data?.active, lock.reload]);
+    const onChange = () => lock.reload();
+    window.addEventListener("liveit:focus-lock-changed", onChange);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("liveit:focus-lock-changed", onChange);
+    };
+  }, [lock.reload]);
 
   // A reload, route change or auto-update must not look like focus stopped.
   // If the server still has an active lock, resume the timer from it.
   useEffect(() => {
     if (resumeChecked.current || !lock.data) return;
-    resumeChecked.current = true;
     if (!lock.data.active) return;
-    if ((lock.data.ends_at_epoch_ms ?? 0) <= Date.now()) return;
+    const endsAt = lock.data.ends_at_epoch_ms ?? 0;
+    if (endsAt <= Date.now()) return;
+    resumeChecked.current = true;
     // Restore the method that started this lock. Without this, a reload
     // resumed every lock as Pomodoro and logged the wrong focus minutes.
     const resumed = TECHNIQUES.find(
@@ -164,7 +174,10 @@ export function FocusPage() {
     );
     if (resumed) setTechniqueId(resumed.id);
     setPhase("focus");
-    setSecondsLeft(Math.max(1, lock.data.remaining_seconds));
+    // Recompute from the absolute end; the cached remaining_seconds may be
+    // minutes old by the time this page reloads.
+    endAt.current = endsAt;
+    setSecondsLeft(Math.max(1, Math.ceil((endsAt - Date.now()) / 1000)));
     setRunning(true);
   }, [lock.data]);
 
@@ -205,42 +218,54 @@ export function FocusPage() {
     }
     if (!lockWasActive.current) return;
     lockWasActive.current = false;
+    endAt.current = null;
     if (!running || phase !== "focus") return;
     setRunning(false);
   }, [lock.data, running, phase]);
 
+  // Derive the clock from an absolute deadline instead of decrementing once
+  // per timeout. Background tabs throttle timers, which used to make the
+  // timer drift far behind the server lock.
   useEffect(() => {
     if (!running) return;
+    const tick = () => {
+      const deadline = endAt.current;
+      if (!deadline) return;
+      setSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    };
+    tick();
+    const timer = window.setInterval(tick, 500);
+    const onVisible = () => tick();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [running]);
 
-    if (secondsLeft <= 0) {
-      if (completing.current) return;
-      completing.current = true;
-      setRunning(false);
+  useEffect(() => {
+    if (!running || secondsLeft > 0) return;
+    if (completing.current) return;
+    completing.current = true;
+    endAt.current = null;
+    setRunning(false);
 
-      if (phase === "focus") {
-        void setPhoneLock(false);
-        void logFocus(technique.focus);
-        setRounds((value) => value + 1);
-        setPhase("break");
-        setSecondsLeft(technique.break * 60);
-        toast(`Focus block done — ${technique.break} minute break`);
-      } else {
-        setPhase("focus");
-        setSecondsLeft(technique.focus * 60);
-        toast("Break over — ready for the next block");
-      }
-
-      window.setTimeout(() => {
-        completing.current = false;
-      }, 300);
-      return;
+    if (phase === "focus") {
+      void setPhoneLock(false);
+      void logFocus(technique.focus);
+      setRounds((value) => value + 1);
+      setPhase("break");
+      setSecondsLeft(technique.break * 60);
+      toast(`Focus block done — ${technique.break} minute break`);
+    } else {
+      setPhase("focus");
+      setSecondsLeft(technique.focus * 60);
+      toast("Break over — ready for the next block");
     }
 
-    const timer = window.setTimeout(
-      () => setSecondsLeft((value) => value - 1),
-      1000,
-    );
-    return () => window.clearTimeout(timer);
+    window.setTimeout(() => {
+      completing.current = false;
+    }, 300);
   }, [running, secondsLeft, phase, technique, logFocus, setPhoneLock, toast]);
 
   const chooseTechnique = (id: string) => {
@@ -248,6 +273,7 @@ export function FocusPage() {
     if (!next) return;
     if (running || lock.data?.active) void setPhoneLock(false);
     lockWasActive.current = false;
+    endAt.current = null;
     setTechniqueId(id);
     setPhase("focus");
     setSecondsLeft(next.focus * 60);
@@ -258,6 +284,7 @@ export function FocusPage() {
   const toggle = async () => {
     if (running) {
       lockWasActive.current = false;
+      endAt.current = null;
       void setPhoneLock(false);
       setRunning(false);
       return;
@@ -287,6 +314,7 @@ export function FocusPage() {
         : secondsLeft;
     if (secondsLeft <= 0) setSecondsLeft(remaining);
     lockWasActive.current = false;
+    endAt.current = Date.now() + remaining * 1000;
     if (phase === "focus") void setPhoneLock(true, remaining);
     setRunning(true);
   };
@@ -294,6 +322,7 @@ export function FocusPage() {
   const reset = () => {
     if (running || lock.data?.active) void setPhoneLock(false);
     lockWasActive.current = false;
+    endAt.current = null;
     setRunning(false);
     setPhase("focus");
     setSecondsLeft(technique.focus * 60);
