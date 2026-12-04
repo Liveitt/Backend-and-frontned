@@ -39,12 +39,14 @@ export function useExtensionStatus() {
     markerPresent() ? "installed" : "checking",
   );
 
-  const check = useCallback(() => {
+  const check = useCallback((showChecking = true) => {
     if (markerPresent()) {
       setStatus("installed");
       return;
     }
-    setStatus("checking");
+    // A background re-check (tab regains focus) must not flash the skeleton
+    // on a page that already knows the extension is not installed.
+    if (showChecking) setStatus("checking");
 
     let settled = false;
     let timer = 0;
@@ -70,8 +72,17 @@ export function useExtensionStatus() {
   useEffect(() => {
     check();
     const onReady = () => setStatus("installed");
+    const onVisibility = () => {
+      // The user may have installed/enabled the extension in another tab and
+      // come back. Re-check silently so records appear without a page reload.
+      if (document.visibilityState === "visible") check(false);
+    };
     window.addEventListener("liveit-extension-ready", onReady);
-    return () => window.removeEventListener("liveit-extension-ready", onReady);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("liveit-extension-ready", onReady);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [check]);
 
   return { status, check };

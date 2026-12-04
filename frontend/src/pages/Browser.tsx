@@ -60,7 +60,8 @@ function BrowserSetup() {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
       if (event.data?.type !== "liveit-sync-done") return;
-      const value = event.data.value || {};
+      // bridge.js posts { type, ok, reason } at the top level for sync-done.
+      const value = event.data;
       if (value.ok) {
         setSyncNote("Sync complete — loading your records…");
       } else if (value.reason === "empty") {

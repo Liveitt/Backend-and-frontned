@@ -493,9 +493,19 @@ function scheduleTick() {
 // another sync, and so on forever — pegging a core and growing memory until
 // the browser was unusable.
 const activeSyncs = new Map();
+const queuedSyncs = new Map();
 
-function scheduleSync(day) {
-  return enqueue(() => syncDay(day));
+function scheduleSync(day = dayKey()) {
+  // Also coalesce requests that are still waiting in the queue, otherwise a
+  // page load, auto-pairing and a click can still perform three syncs in a row.
+  const existing = activeSyncs.get(day) || queuedSyncs.get(day);
+  if (existing) return existing;
+
+  const task = enqueue(() => syncDay(day)).finally(() => {
+    if (queuedSyncs.get(day) === task) queuedSyncs.delete(day);
+  });
+  queuedSyncs.set(day, task);
+  return task;
 }
 
 async function tick() {

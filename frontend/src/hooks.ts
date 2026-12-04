@@ -68,19 +68,20 @@ if (typeof window !== "undefined" && !listening) {
   window.addEventListener("liveit:unauthorized", () => clearApiCache());
 }
 
+function readInitialCached<T>(path: string): T | null {
+  const memoized = cache.get(path) as T | undefined;
+  if (memoized !== undefined) return memoized;
+  return getCachedFromStorage<T>(path).data;
+}
+
 export function useApi<T>(path: string | null): ApiState<T> {
-  const memCached = path ? (cache.get(path) as T | undefined) : undefined;
-  
-  // Try localStorage first if no memory cache
-  const { data: storageCached, isStale } = !memCached && path 
-    ? getCachedFromStorage<T>(path) 
-    : { data: null, isStale: true };
-    
-  const initialData = memCached ?? storageCached;
-  
-  const [data, setData] = useState<T | null>(() => initialData ?? null);
+  const [data, setData] = useState<T | null>(() =>
+    path ? readInitialCached<T>(path) : null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(path) && !initialData);
+  const [loading, setLoading] = useState(() =>
+    path ? readInitialCached<T>(path) === null : false,
+  );
   const [nonce, setNonce] = useState(0);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
@@ -88,18 +89,21 @@ export function useApi<T>(path: string | null): ApiState<T> {
   useEffect(() => {
     if (!path) {
       setData(null);
+      setError(null);
       setLoading(false);
       return;
     }
+
     let alive = true;
     const previous = cache.get(path) as T | undefined;
-    
-    if (previous !== undefined) {
-      setData(previous);
-      setLoading(false);
-    } else if (storageCached && !isStale) {
-      // Use fresh cached data, but still fetch in background
-      setData(storageCached);
+    const cached =
+      previous !== undefined
+        ? previous
+        : getCachedFromStorage<T>(path).data;
+
+    if (cached !== null) {
+      // Paint the last known response immediately, then revalidate.
+      setData(cached);
       setLoading(false);
     } else {
       setLoading(true);
@@ -116,20 +120,17 @@ export function useApi<T>(path: string | null): ApiState<T> {
       })
       .catch((cause: Error) => {
         if (!alive) return;
+        setLoading(false);
         // Keep showing the last good response instead of replacing it with an
         // error screen while the backend is briefly busy.
-        if (previous !== undefined || storageCached) {
-          setLoading(false);
-          return;
-        }
+        if (cached !== null) return;
         setError(cause.message);
-        setLoading(false);
       });
 
     return () => {
       alive = false;
     };
-  }, [path, nonce, isStale, storageCached]);
+  }, [path, nonce]);
 
   return { data, error, loading, reload };
 }
