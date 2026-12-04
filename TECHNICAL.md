@@ -84,7 +84,7 @@ No CSS framework is used. The design is custom.
 | **Content script bridge** | Lets the dashboard request a live sync |
 | **Extension blocker page** | Full-page focus screen instead of the blocked site |
 
-Extension version: **0.9.3**.
+Extension version: **1.0.0**.
 
 ### Deployment
 

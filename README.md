@@ -314,7 +314,7 @@ Phone app usage and laptop browser usage live in separate tables, so a browser s
 | `GET` | `/api/apps?days=1..365` | Today's usage rows, range aggregation and weekly/monthly most-used app |
 | `GET` | `/api/usage/analysis?days=1..365` | Overall analysis across every app (same shape as the per-app endpoint, including a 14-day open/close timeline) |
 | `GET` | `/api/apps/{package}/analysis?days=1..365` | Daily, hourly, weekday, session-length charts, a 14-day open/close timeline, weekday/hour rhythm and recent sessions |
-| `GET` | `/api/report?days=7..365` | Overall daily report: 24-hour focus/other averages, first-open and last-close times, sessions and apps per day, per-app daily time, category totals, reels, opens, weekday rhythm and the shared pattern block |
+| `GET` | `/api/report?days=1..365` | Overall daily report: 24-hour focus/other averages, first-open and last-close times, sessions and apps per day, per-app daily time, category totals, reels, opens, weekday rhythm and the shared pattern block |
 | `GET` | `/api/patterns?days=7..365` | Overall weekday/hour grid, weekday vs weekend averages, consistency, peak/quiet hours, streaks, visit gaps, late-window totals and budget/goal days |
 | `GET` | `/api/day/{YYYY-MM-DD}` | One day's phone/focus split, apps, categories, hourly activity and recent sessions |
 | `GET` | `/api/focus/lock` | Current focus lock + app and website exemptions (device-readable) |

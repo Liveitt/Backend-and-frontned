@@ -156,7 +156,15 @@ export function ActivityPage() {
                   <h2 className="card-title">{simple ? "Top App" : "Most used app"}</h2>
                   <p className="card-sub">{simple ? `This ${popularRange}` : "By app time"}</p>
                 </div>
-                {!simple && (
+                {simple ? (
+                  overview.data ? (
+                    // The detailed view gets its period totals from the
+                    // analysis block; the simple view needs the same anchor.
+                    <span className="badge">
+                      {formatMinutes(overview.data.totals.minutes)} in90 days
+                    </span>
+                  ) : null
+                ) : (
                   <Segmented
                     options={[
                       { value: "week", label: "Week" },
@@ -365,6 +373,17 @@ export function ActivityPage() {
               <AnalysisBlock data={overall.data} />
             ) : !simple && overall.loading ? (
               <p className="empty-note">Loading analysis…</p>
+            ) : !simple && overall.error && !overall.data ? (
+              <p className="empty-note">
+                Couldn&apos;t load the analysis — check your connection.{" "}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => overall.reload()}
+                >
+                  Try again
+                </button>
+              </p>
             ) : !simple ? (
               <p className="empty-note">No usage in this range yet.</p>
             ) : (
@@ -398,6 +417,17 @@ export function ActivityPage() {
                 <CategoryBreakdown categories={categories.data.categories} />
               ) : categories.loading ? (
                 <p className="empty-note">Loading categories…</p>
+              ) : categories.error && !categories.data ? (
+                <p className="empty-note">
+                  Couldn&apos;t load categories — check your connection.{" "}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => categories.reload()}
+                  >
+                    Try again
+                  </button>
+                </p>
               ) : (
                 <p className="empty-note">No category data in this range.</p>
               )}

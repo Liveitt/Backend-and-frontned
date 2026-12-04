@@ -1,10 +1,12 @@
 import { Globe2, RefreshCw, Smartphone } from "lucide-react";
 import type { SetupStatus } from "../types";
-import { shortDate } from "../utils";
+import { localTodayIso, shortDate } from "../utils";
 
 function syncLabel(iso: string | null | undefined): string {
   if (!iso) return "never";
-  const today = new Date().toISOString().slice(0, 10);
+  // Local date, not UTC: around midnight the UTC date is still yesterday,
+  // which flipped "synced today" to a stale date label.
+  const today = localTodayIso();
   return iso === today ? "today" : shortDate(iso);
 }
 

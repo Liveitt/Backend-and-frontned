@@ -1,6 +1,6 @@
 [project]
 name = "liveit"
-version = "1.9.0"
+version = "1.0.0"
 description = "Liveit single-workspace time, focus and screen-time backend (serves the built UI too)."
 requires-python = ">=3.12"
 dependencies = [

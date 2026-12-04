@@ -32,6 +32,7 @@ import { useApi } from "../hooks";
 import { api } from "../api";
 import {
   clearPendingFocus,
+  notifyFocusComplete,
   rememberPendingFocus,
   takePendingFocus,
   type PendingFocus,
@@ -291,7 +292,10 @@ export function FocusPage() {
       const alreadyLogged = pendingStored.current && pending === null;
       pendingStored.current = false;
       void setFocusLock(false);
-      if (!alreadyLogged) void logFocus(technique.focus, pending);
+      if (!alreadyLogged) {
+        void logFocus(technique.focus, pending);
+        notifyFocusComplete(technique.focus, technique.name);
+      }
       setRounds((value) => value + 1);
       setPhase("break");
       setSecondsLeft(technique.break * 60);
@@ -365,6 +369,19 @@ export function FocusPage() {
         minutes: technique.focus,
         label: technique.name,
       });
+      // Ask while the user is clicking Start — a real gesture, so the
+      // browser shows its prompt instead of silently blocking us. If the
+      // prompt is declined, completions fall back to the in-page toast.
+      try {
+        if (
+          typeof Notification !== "undefined" &&
+          Notification.permission === "default"
+        ) {
+          void Notification.requestPermission();
+        }
+      } catch {
+        /* unsupported platform */
+      }
     }
     setRunning(true);
   };

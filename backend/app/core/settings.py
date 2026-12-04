@@ -90,7 +90,7 @@ def _load() -> Settings:
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
     return Settings(
         APP_NAME=os.getenv("APP_NAME", "Liveit"),
-        APP_VERSION=os.getenv("APP_VERSION", "1.9.0"),
+        APP_VERSION=os.getenv("APP_VERSION", "1.0.0"),
         ENV=env,
         DEBUG=_env_bool("DEBUG", False),
         LOG_LEVEL=os.getenv("LOG_LEVEL", "INFO").upper(),

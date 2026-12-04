@@ -384,6 +384,11 @@ export function TodayAnalysis({ date }: { date: string }) {
   const browser = useApi<BrowserReport>("/browser?days=1");
   const phoneData = phone.data?.has_data ? phone.data : null;
   const browserData = browser.data?.has_data ? browser.data : null;
+  // A failed fetch is not "no data": say so instead of implying the
+  // tracker has nothing to show.
+  const loadFailed =
+    (!phone.data && Boolean(phone.error)) ||
+    (!browser.data && Boolean(browser.error));
 
   if (phone.loading || browser.loading) {
     if (!phoneData && !browserData) return null;
@@ -402,10 +407,22 @@ export function TodayAnalysis({ date }: { date: string }) {
         </div>
         <div className="today-analysis-body">
           <p className="empty-note">
-            Nothing recorded today yet. Today&apos;s phone and laptop analysis
-            appears here after the next sync — the period insights below cover
-            earlier days.
+            {loadFailed
+              ? "Couldn't load today's analysis — check your connection and try again."
+              : "Nothing recorded today yet. Today's phone and laptop analysis appears here after the next sync — the period insights below cover earlier days."}
           </p>
+          {loadFailed && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void phone.reload();
+                void browser.reload();
+              }}
+            >
+              Try again
+            </button>
+          )}
         </div>
       </section>
     );

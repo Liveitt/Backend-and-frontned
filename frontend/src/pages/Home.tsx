@@ -25,7 +25,7 @@ import type {
   Heatmap as HeatmapData,
   ProfileResponse,
 } from "../types";
-import { formatMinutes, formatNumber, longDate } from "../utils";
+import { formatMinutes, formatNumber, localTodayIso, longDate } from "../utils";
 
 const SLICE = [
   "#e9e3d9",
@@ -160,7 +160,7 @@ export function HomePage() {
     return (
       <motion.main className="page">
         <PageHeader
-          eyebrow={longDate(new Date().toISOString().slice(0, 10))}
+          eyebrow={longDate(localTodayIso())}
           title="Overview"
           subtitle="Your laptop browsing, measured by hostname."
         />
@@ -284,7 +284,7 @@ export function HomePage() {
   return (
     <motion.main className="page">
       <PageHeader
-        eyebrow={longDate(new Date().toISOString().slice(0, 10))}
+        eyebrow={longDate(localTodayIso())}
         title="Overview"
         subtitle="Your laptop browsing — minutes and check-ins per site, hostnames only."
       />

@@ -203,6 +203,10 @@ export function DayPage() {
       : null;
 
   if (!data.has_data && !browserReport.data?.has_data) {
+    // The phone report loaded (its errors are handled above), so an empty
+    // page here with a failed browser fetch is a connection problem, not
+    // "nothing synced yet".
+    const browserFailed = Boolean(browserReport.error) && !browserReport.data;
     return (
       <motion.main className="page">
         {header}
@@ -210,14 +214,30 @@ export function DayPage() {
         <div className="home-stack">
           <WaitingHero
             icon={<CalendarDays size={22} />}
-            eyebrow="WAITING FOR FIRST SYNC"
-            title="Your first day report is on its way"
-            body="This page stays quiet until the tracker syncs a day. Then it shows your average day at a glance — no setup beyond the tracker itself."
-            points={[
-              "Average split across 24 hours — focus, other screen, off screen",
-              "First-open and last-close rhythm, visits and apps per day",
-              "Per-app daily time, categories, reels and weekday rhythm",
-            ]}
+            eyebrow={browserFailed ? "CONNECTION PROBLEM" : "WAITING FOR FIRST SYNC"}
+            title={
+              browserFailed
+                ? "Couldn't load your day report"
+                : "Your first day report is on its way"
+            }
+            body={
+              browserFailed
+                ? "Liveit couldn't reach the server just now. Check your connection and reload this page — your saved reports are untouched."
+                : "This page stays quiet until the tracker syncs a day. Then it shows your average day at a glance — no setup beyond the tracker itself."
+            }
+            points={
+              browserFailed
+                ? [
+                    "Phone and browser days both appear here once loaded",
+                    "Nothing is lost while the connection is down",
+                    "Reload to try again",
+                  ]
+                : [
+                    "Average split across 24 hours — focus, other screen, off screen",
+                    "First-open and last-close rhythm, visits and apps per day",
+                    "Per-app daily time, categories, reels and weekday rhythm",
+                  ]
+            }
           />
         </div>
       </motion.main>
@@ -270,13 +290,16 @@ export function DayPage() {
             <StatRing
               value={formatNumber(bdata?.domains.length ?? 0)}
               label="sites tracked"
-              fraction={1}
+              // No honest ratio exists for "sites tracked" (and none for
+              // the peak hour below): an always-full or fake-85% arc reads
+              // as a metric. These render as neutral stat chips instead.
+              fraction={0}
               accent
             />
             <StatRing
               value={bPeakLabel ?? "—"}
               label="busiest hour"
-              fraction={bPeakLabel ? 0.85 : 0}
+              fraction={0}
             />
           </div>
           <div className="avg-trio">

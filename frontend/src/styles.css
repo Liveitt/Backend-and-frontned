@@ -9,6 +9,9 @@
   --muted: #b8b0a0;
   --dim: #9a9183;
   --faint: #8f8678;
+  /* Every progress bar uses this bone fill (design system: green is
+     reserved for the heatmap only). */
+  --bar-fill: #d2c8b8;
   --green: #30d158;
   --green-hover: #3ae267;
   --green-soft: rgba(48, 209, 88, 0.12);
@@ -12092,7 +12095,7 @@ samp {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: var(--green);
+  background: var(--bar-fill);
   transition: transform 0.45s var(--spring);
 }
 
@@ -12136,8 +12139,8 @@ samp {
 }
 
 .plan-check[aria-pressed="true"] {
-  background: var(--green);
-  border-color: var(--green);
+  background: var(--bar-fill);
+  border-color: var(--bar-fill);
 }
 
 .plan-goal-title {
@@ -12301,7 +12304,7 @@ samp {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: var(--green);
+  background: var(--bar-fill);
   transition: transform 0.6s var(--spring);
 }
 
@@ -12921,7 +12924,7 @@ samp {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: var(--green);
+  background: var(--bar-fill);
   transition: transform 0.5s var(--spring);
 }
 
@@ -13491,7 +13494,7 @@ samp {
 .today-site-bar {
   height: 5px;
   border-radius: 999px;
-  background: #2a2620;
+  background: #322d27;
   overflow: hidden;
 }
 
@@ -13500,7 +13503,7 @@ samp {
   width: 100%;
   height: 100%;
   transform-origin: left center;
-  background: var(--green);
+  background: var(--bar-fill);
 }
 
 .today-analysis-card .day-split-legend {
@@ -13819,8 +13822,8 @@ samp {
   padding: 14px 20px;
   margin: 0 26px 18px;
   border-radius: 10px;
-  background: var(--green-soft);
-  border: 1px solid rgba(48, 209, 88, 0.2);
+  background: rgba(233, 227, 217, 0.035);
+  border: 1px solid #322d27;
 }
 
 .simple-view-hint p {
@@ -13831,7 +13834,7 @@ samp {
 }
 
 .simple-view-hint strong {
-  color: var(--green);
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -14373,8 +14376,8 @@ textarea:focus-visible {
 }
 
 ::selection {
-  background: var(--green);
-  color: var(--bg);
+  background: rgba(233, 227, 217, 0.22);
+  color: var(--text);
   text-shadow: none;
 }
 

@@ -61,7 +61,11 @@ export function AverageDay() {
               ? `${data.summary.tracked_days} tracked ${
                   data.summary.tracked_days === 1 ? "day" : "days"
                 } · focus and other screen split across 24 hours`
-              : "Loading the average day…"}
+              : report.error
+                ? "The average day couldn't be loaded"
+                : report.loading
+                  ? "Loading the average day…"
+                  : "Waiting for the first synced day"}
           </p>
         </div>
         <div className="average-day-head-actions">
@@ -83,9 +87,24 @@ export function AverageDay() {
       </div>
 
       {!data ? (
-        <p className="empty-note">
-          {report.loading ? "Loading average day…" : "No average day data yet."}
-        </p>
+        report.error ? (
+          <p className="empty-note">
+            Couldn&apos;t load the average day — check your connection.{" "}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => report.reload()}
+            >
+              Try again
+            </button>
+          </p>
+        ) : (
+          <p className="empty-note">
+            {report.loading
+              ? "Loading average day…"
+              : "No average day data yet."}
+          </p>
+        )
       ) : (
         <>
           {!data.has_data && (

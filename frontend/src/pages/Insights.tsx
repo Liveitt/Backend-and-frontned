@@ -711,9 +711,15 @@ export function InsightsPage() {
                     <div className="insight-app-figures">
                       <strong
                         className={
-                          app.delta_minutes > 0
+                          // More time in a focus app is a win; more time in
+                          // everything else is the regression.
+                          (app.focus
+                            ? app.delta_minutes < 0
+                            : app.delta_minutes > 0)
                             ? "bad"
-                            : app.delta_minutes < 0
+                            : (app.focus
+                                ? app.delta_minutes > 0
+                                : app.delta_minutes < 0)
                               ? "good"
                               : ""
                         }
@@ -905,7 +911,8 @@ export function InsightsPage() {
                 <Target size={15} />
               </span>
               <strong>
-                {habits.under_budget_days}/{data.days}
+                {habits.under_budget_days}/
+                {habits.under_budget_days + habits.over_budget_days}
               </strong>
               <span>days under budget</span>
               <em>{formatMinutes(habits.screen_budget)} daily budget</em>

@@ -76,6 +76,26 @@ function readPendingFocus(): PendingFocus | null {
 }
 
 /**
+ * System notification for a finished focus block.
+ *
+ * Nothing here requests permission: the Focus page asks on Start (a real
+ * user gesture), and this fires only when permission was granted. The
+ * in-page toast still covers the case where permission was declined.
+ */
+export function notifyFocusComplete(minutes: number, label: string): void {
+  try {
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    new Notification("Focus block complete", {
+      body: `${minutes} minutes of ${label} logged.`,
+      tag: "liveit-focus-complete",
+    });
+  } catch {
+    /* Some platforms throw on construction; the toast already covered it. */
+  }
+}
+
+/**
  * Log a focus block whose timer is no longer mounted.
  *
  * The countdown lives on the Focus page, but the block itself ends on
@@ -105,6 +125,7 @@ export async function flushPendingFocus(): Promise<void> {
       method: "POST",
       body: JSON.stringify({ minutes: pending.minutes, label: pending.label }),
     });
+    notifyFocusComplete(pending.minutes, pending.label);
     window.dispatchEvent(new Event("liveit:focus-logged"));
   } catch {
     // Put it back with the attempt counted so the next tick retries

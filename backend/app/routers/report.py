@@ -47,7 +47,7 @@ def _app_summary(app: dict | None, key: str) -> dict | None:
 
 @router.get("/report")
 def daily_report(
-    days: int = Query(30, ge=7, le=365),
+    days: int = Query(30, ge=1, le=365),
     db: Session = Depends(get_db),
 ) -> dict:
     """A plain-language report of what an average day looks like."""
@@ -66,14 +66,30 @@ def daily_report(
         HourlyStat.day >= start, HourlyStat.day <= today
     )
 
-    profile, stats, usage, sessions, hourly = gather(
+    profile, stats, usage, sessions, hourly, history = gather(
         lambda session: ensure_profile(session),
         lambda session: session.scalars(stats_stmt).all(),
         lambda session: session.scalars(usage_stmt).all(),
         lambda session: session.scalars(sessions_stmt).all(),
         lambda session: session.scalars(hourly_stmt).all(),
+        # Streaks must describe the whole habit, not the selected window:
+        # a 1-day "Today" report would otherwise report a maximum streak
+        # of one day.
+        lambda session: session.execute(
+            select(
+                DailyStat.day,
+                DailyStat.raw_screen_minutes,
+                DailyStat.screen_minutes,
+                DailyStat.focus_app_minutes,
+            )
+        ).all(),
     )
     allowed = focus_package_set(profile)
+    all_active_days = {
+        row[0]
+        for row in history
+        if (row[1] or (row[2] + row[3])) > 0
+    }
 
     by_day = {stat.day: stat for stat in stats}
     phone_days = {stat.day for stat in stats if _phone_minutes(stat) > 0}
@@ -290,6 +306,7 @@ def daily_report(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
+        all_active_days=all_active_days,
     )
 
     session_minutes = [session.minutes for session in sessions]

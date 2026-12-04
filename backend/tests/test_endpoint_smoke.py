@@ -237,7 +237,7 @@ class EndpointSmokeTest(unittest.TestCase):
             "/api/apps?days=-5",
             "/api/apps?days=99999",
             "/api/apps?days=abc",
-            "/api/report?days=1",
+            "/api/report?days=0",
             "/api/insights?days=1",
             "/api/insights?days=400",
             "/api/activity?range=decade",
