@@ -318,7 +318,13 @@ function RevealGroup({
       { threshold: 0.08, rootMargin: "0px 0px -32px 0px" },
     );
     observer.observe(node);
-    return () => observer.disconnect();
+    // Never leave a section invisible if the observer cannot fire (printing,
+    // full-page capture, reduced-motion tooling, or an unusual viewport).
+    const fallback = window.setTimeout(() => setVisible(true), 1600);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(fallback);
+    };
   }, []);
   return (
     <div
