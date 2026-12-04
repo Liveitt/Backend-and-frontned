@@ -467,8 +467,7 @@ export function LandingPage() {
         </div>
 
         <p className="landing-legal-consent">
-          By continuing, you agree to our <Link to="/terms">Terms</Link> and{" "}
-          <Link to="/privacy">Privacy Policy</Link>.
+          By continuing, you agree to our <Link to="/terms">Terms of Service</Link>.
         </p>
 
         {message && (
@@ -828,11 +827,6 @@ export function LandingPage() {
             <dd>Per-account data isolation, hashed device tokens and HTTPS in transit. Only you can read your history.</dd>
           </div>
         </dl>
-        <p className="landing-privacy-links">
-          Read the <Link to="/privacy">privacy policy</Link>,{" "}
-          <Link to="/cookies">cookie policy</Link> and{" "}
-          <Link to="/data-deletion">data deletion</Link> pages.
-        </p>
       </section>
 
       <section className="landing-section" id="faq">

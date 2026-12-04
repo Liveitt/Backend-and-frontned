@@ -649,7 +649,7 @@ export function HomePage() {
           : "Where the day actually goes — focus, other screen, and the apps in between."
         }
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <>
             {!simple && (
               <Segmented
                 options={RANGE_OPTIONS}
@@ -672,7 +672,7 @@ export function HomePage() {
             >
               {simple ? "📊 Detailed" : "👁️ Simple"}
             </button>
-          </div>
+          </>
         }
       />
 
