@@ -13438,39 +13438,6 @@ samp {
 
 /* ---------- improved landing hero ---------- */
 
-.landing-benefits {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  max-width: 520px;
-  margin: 32px auto 40px;
-}
-
-.benefit-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  background: rgba(48, 209, 88, 0.08);
-  border: 1px solid rgba(48, 209, 88, 0.2);
-  border-radius: 10px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text);
-  transition: all 0.3s var(--spring);
-}
-
-.benefit-item:hover {
-  background: rgba(48, 209, 88, 0.12);
-  border-color: rgba(48, 209, 88, 0.3);
-  transform: translateY(-2px);
-}
-
-.benefit-item svg {
-  flex-shrink: 0;
-  color: var(--green);
-}
-
 .google-btn-large {
   padding: 16px 32px !important;
   font-size: 16px !important;
@@ -13511,17 +13478,6 @@ samp {
 }
 
 @media (max-width: 680px) {
-  .landing-benefits {
-    grid-template-columns: 1fr;
-    gap: 10px;
-    margin: 24px auto 32px;
-  }
-  
-  .benefit-item {
-    padding: 10px 14px;
-    font-size: 12.5px;
-  }
-  
   .google-btn-large {
     padding: 14px 24px !important;
     font-size: 15px !important;
@@ -13537,10 +13493,6 @@ samp {
 
 .landing-hero .landing-sub {
   animation: fadeInUp 0.8s var(--spring) 0.1s both;
-}
-
-.landing-benefits {
-  animation: fadeInUp 0.8s var(--spring) 0.2s both;
 }
 
 .landing-cta {
@@ -13561,12 +13513,10 @@ samp {
 @media (prefers-reduced-motion: reduce) {
   .landing-hero h1,
   .landing-hero .landing-sub,
-  .landing-benefits,
   .landing-cta {
     animation: none;
   }
-  
-  .benefit-item:hover,
+
   .google-btn-large:hover {
     transform: none;
   }
@@ -13579,83 +13529,6 @@ samp {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(233, 227, 217, 0.1);
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
-}
-
-
-/* ---------- trust section ---------- */
-
-.landing-trust {
-  max-width: 900px;
-  margin: 80px auto 60px;
-  padding: 0 32px;
-  text-align: center;
-}
-
-.trust-label {
-  margin: 0 0 32px;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.trust-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.trust-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 20px;
-  background: rgba(233, 227, 217, 0.03);
-  border: 1px solid rgba(233, 227, 217, 0.08);
-  border-radius: 14px;
-  transition: all 0.3s var(--spring);
-}
-
-.trust-stat:hover {
-  background: rgba(233, 227, 217, 0.05);
-  border-color: rgba(233, 227, 217, 0.12);
-  transform: translateY(-4px);
-}
-
-.trust-stat strong {
-  font-family: var(--font-serif);
-  font-size: 36px;
-  font-weight: 600;
-  color: var(--green);
-  line-height: 1;
-}
-
-.trust-stat span {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted);
-  letter-spacing: 0.02em;
-}
-
-@media (max-width: 680px) {
-  .landing-trust {
-    margin: 60px auto 40px;
-  }
-  
-  .trust-stats {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-  
-  .trust-stat {
-    padding: 20px;
-  }
-  
-  .trust-stat strong {
-    font-size: 32px;
-  }
 }
 
 
@@ -13777,8 +13650,7 @@ table td {
 
 .stat-value,
 .mini-value,
-.home-stat strong,
-.trust-stat strong {
+.home-stat strong {
   font-size: 32px !important;
   line-height: 1.2 !important;
   font-weight: 600 !important;
@@ -14115,3 +13987,9 @@ textarea:focus-visible {
 /* ========================================
    END TYPOGRAPHY IMPROVEMENTS
    ======================================== */
+
+/* Keep the landing hero aligned with its heading and call to action. */
+.landing-hero .landing-sub {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}

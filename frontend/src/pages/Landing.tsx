@@ -419,28 +419,10 @@ export function LandingPage() {
           <em>attention goes.</em>
         </h1>
         <p className="landing-sub">
-          A private dashboard that shows exactly how you spend your time on phone and browser — 
-          then helps you focus on what actually matters. No judgment. Just clarity.
+          A private dashboard that shows exactly how you spend your time on
+          phone and browser — then helps you focus on what actually matters. No
+          judgment. Just clarity.
         </p>
-        
-        <div className="landing-benefits">
-          <div className="benefit-item">
-            <Check size={18} />
-            <span>Track time automatically</span>
-          </div>
-          <div className="benefit-item">
-            <Check size={18} />
-            <span>Visual focus heatmap</span>
-          </div>
-          <div className="benefit-item">
-            <Check size={18} />
-            <span>Block distractions</span>
-          </div>
-          <div className="benefit-item">
-            <Check size={18} />
-            <span>100% private data</span>
-          </div>
-        </div>
 
         <div className="landing-cta" id="join">
           {user ? (
@@ -496,24 +478,6 @@ export function LandingPage() {
         )}
       </section>
       
-      <section className="landing-trust">
-        <p className="trust-label">Trusted by people who value their time</p>
-        <div className="trust-stats">
-          <div className="trust-stat">
-            <strong>100%</strong>
-            <span>Private</span>
-          </div>
-          <div className="trust-stat">
-            <strong>0</strong>
-            <span>Ads</span>
-          </div>
-          <div className="trust-stat">
-            <strong>Free</strong>
-            <span>Forever</span>
-          </div>
-        </div>
-      </section>
-
       <RevealGroup className="landing-showcase">
         <div className="showcase-frame">
           <div className="showcase-bar">
