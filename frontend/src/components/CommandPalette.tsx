@@ -8,8 +8,10 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
+  CalendarDays,
   CornerDownLeft,
   Download,
   Globe2,
@@ -17,11 +19,14 @@ import {
   ListChecks,
   Search,
   Settings2,
+  ShieldCheck,
+  Sparkles,
   Target,
   X,
 } from "lucide-react";
 import { API_BASE, api } from "../api";
-import type { BrowserReport } from "../types";
+import { AppIcon } from "./AppIcon";
+import type { AppsOverview, BrowserReport } from "../types";
 import { formatMinutes } from "../utils";
 
 interface PaletteItem {
@@ -50,16 +55,40 @@ const PAGES: { label: string; path: string; icon: ReactNode; keywords: string }[
     keywords: "overview dashboard today plan",
   },
   {
-    label: "Browser",
-    path: "/app/browser",
-    icon: <Globe2 size={15} />,
-    keywords: "sites domains web laptop",
+    label: "Activity",
+    path: "/app/activity",
+    icon: <Activity size={15} />,
+    keywords: "apps phone usage screen",
   },
   {
     label: "Focus",
     path: "/app/focus",
     icon: <Target size={15} />,
     keywords: "timer pomodoro deep work lock",
+  },
+  {
+    label: "Insights",
+    path: "/app/insights",
+    icon: <Sparkles size={15} />,
+    keywords: "week compare trends changes",
+  },
+  {
+    label: "Average day",
+    path: "/app/day",
+    icon: <CalendarDays size={15} />,
+    keywords: "report average rhythm day",
+  },
+  {
+    label: "Browser",
+    path: "/app/browser",
+    icon: <Globe2 size={15} />,
+    keywords: "sites laptop domains",
+  },
+  {
+    label: "Setup",
+    path: "/app/setup",
+    icon: <ShieldCheck size={15} />,
+    keywords: "install permission extension android",
   },
   {
     label: "Settings",
@@ -114,6 +143,7 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [apps, setApps] = useState<AppsOverview | null>(null);
   const [browser, setBrowser] = useState<BrowserReport | null>(null);
   const [loadingExtras, setLoadingExtras] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -160,9 +190,11 @@ export function CommandPalette() {
     extrasLoaded.current = true;
     setLoadingExtras(true);
     Promise.allSettled([
+      api<AppsOverview>("/apps?days=90"),
       api<BrowserReport>("/browser?days=90&light=1"),
     ])
-      .then(([browserResult]) => {
+      .then(([appsResult, browserResult]) => {
+        if (appsResult.status === "fulfilled") setApps(appsResult.value);
         if (browserResult.status === "fulfilled") setBrowser(browserResult.value);
       })
       .finally(() => setLoadingExtras(false));
@@ -233,6 +265,19 @@ export function CommandPalette() {
       },
     ].filter((item) => matches(item.label, item.keywords ?? "", q));
 
+    const appItems: PaletteItem[] = (apps?.range ?? [])
+      .filter((app) => matches(app.app_name, app.package, q))
+      .slice(0, q ? 8 : 5)
+      .map((app) => ({
+        id: `app-${app.package}`,
+        label: app.app_name,
+        hint: `${app.category} · ${formatMinutes(app.minutes)} in 90 days`,
+        keywords: app.package,
+        icon: <AppIcon pkg={app.package} size={22} />,
+        group: "Apps",
+        path: `/app/activity/${encodeURIComponent(app.package)}`,
+      }));
+
     const siteItems: PaletteItem[] = (browser?.domains ?? [])
       .filter((site) => matches(site.label || site.domain, site.domain, q))
       .slice(0, q ? 8 : 5)
@@ -265,9 +310,10 @@ export function CommandPalette() {
 
     if (pageItems.length) result.push({ label: "Pages", items: pageItems });
     if (actionItems.length) result.push({ label: "Actions", items: actionItems });
+    if (appItems.length) result.push({ label: "Apps", items: appItems });
     if (siteItems.length) result.push({ label: "Sites", items: siteItems });
     return result;
-  }, [query, browser]);
+  }, [query, apps, browser]);
 
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
@@ -329,8 +375,8 @@ export function CommandPalette() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
-            placeholder="Search pages and sites…"
-            aria-label="Search pages and sites"
+            placeholder="Search pages, apps and sites…"
+            aria-label="Search pages, apps and sites"
             role="combobox"
             aria-expanded="true"
             aria-controls="command-results"
@@ -351,7 +397,7 @@ export function CommandPalette() {
         <div className="command-results" id="command-results" role="listbox">
           {groups.length === 0 ? (
             <p className="command-empty">
-              {loadingExtras ? "Searching your sites…" : "No matches."}
+              {loadingExtras ? "Searching your apps and sites…" : "No matches."}
             </p>
           ) : (
             groups.map((group) => (

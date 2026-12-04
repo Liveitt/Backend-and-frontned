@@ -110,6 +110,18 @@ const HomePage = lazyPage(() =>
 const ExtensionPage = lazyPage(() =>
   import("./pages/Extension").then((m) => ({ default: m.ExtensionPage })),
 );
+const InsightsPage = lazyPage(() =>
+  import("./pages/Insights").then((m) => ({ default: m.InsightsPage })),
+);
+const DayPage = lazyPage(() =>
+  import("./pages/Day").then((m) => ({ default: m.DayPage })),
+);
+const ActivityPage = lazyPage(() =>
+  import("./pages/Activity").then((m) => ({ default: m.ActivityPage })),
+);
+const AppDetailPage = lazyPage(() =>
+  import("./pages/AppDetail").then((m) => ({ default: m.AppDetailPage })),
+);
 const BrowserPage = lazyPage(() =>
   import("./pages/Browser").then((m) => ({ default: m.BrowserPage })),
 );
@@ -124,6 +136,9 @@ const FocusPage = lazyPage(() =>
 );
 const SettingsPage = lazyPage(() =>
   import("./pages/Settings").then((m) => ({ default: m.SettingsPage })),
+);
+const SetupPage = lazyPage(() =>
+  import("./pages/Setup").then((m) => ({ default: m.SetupPage })),
 );
 const PrivacyPage = lazyPage(() =>
   import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })),
@@ -293,23 +308,11 @@ export default function App() {
                 >
                   <Route index element={<HomePage />} />
                   <Route path="extension" element={<ExtensionPage />} />
-                  <Route
-                    path="activity"
-                    element={<Navigate to="/app/browser" replace />}
-                  />
-                  <Route
-                    path="activity/:package"
-                    element={<Navigate to="/app/browser" replace />}
-                  />
-                  <Route
-                    path="insights"
-                    element={<Navigate to="/app" replace />}
-                  />
-                  <Route path="day" element={<Navigate to="/app" replace />} />
-                  <Route
-                    path="setup"
-                    element={<Navigate to="/app/extension" replace />}
-                  />
+                  <Route path="insights" element={<InsightsPage />} />
+                  <Route path="day" element={<DayPage />} />
+                  <Route path="activity" element={<ActivityPage />} />
+                  <Route path="activity/:package" element={<AppDetailPage />} />
+                  <Route path="setup" element={<SetupPage />} />
                   <Route path="browser" element={<BrowserPage />} />
                   <Route path="browser/all-sites" element={<BrowserSitesPage />} />
                   <Route
