@@ -141,35 +141,39 @@ async function pairExtension(
   return Boolean(result?.ok);
 }
 
-const pairing = new Map<string, Promise<"paired" | "error">>();
+const pairing = new Map<string, Promise<"paired" | "missing" | "error">>();
+const repairing = new Map<string, Promise<"paired" | "missing" | "error">>();
 
 /**
  * Make sure this browser is paired with the signed-in account.
  *
  * The extension is detected first; only then is a one-time device token
  * created and handed to it through the content script. No copying required.
+ * `force` is used when the stored token was revoked or bound elsewhere.
  */
-export async function ensureExtensionPaired(
+export function ensureExtensionPaired(
   account: string | null,
   force = false,
 ): Promise<"paired" | "missing" | "error"> {
-  const link = await getExtensionLink();
-  if (!link) return "missing";
-  if (
-    !force &&
-    link.tokenSet &&
-    account &&
-    link.account === account &&
-    sameOrigin(link.backendUrl)
-  ) {
-    return "paired";
-  }
-  if (!account) return "error";
+  if (!account) return Promise.resolve("error");
 
-  const existing = pairing.get(account);
+  // Coalesce calls before the first await. Shell, BrowserSetup and the Focus
+  // page can all ask at once; without this they each create a device token.
+  const pending = force ? repairing : pairing;
+  const existing = pending.get(account);
   if (existing) return existing;
 
-  const task = (async (): Promise<"paired" | "error"> => {
+  const task = (async (): Promise<"paired" | "missing" | "error"> => {
+    const link = await getExtensionLink();
+    if (!link) return "missing";
+    if (
+      !force &&
+      link.tokenSet &&
+      link.account === account &&
+      sameOrigin(link.backendUrl)
+    ) {
+      return "paired";
+    }
     try {
       const created = await api<DeviceCreateResponse>("/devices", {
         method: "POST",
@@ -183,10 +187,10 @@ export async function ensureExtensionPaired(
     } catch {
       return "error";
     } finally {
-      pairing.delete(account);
+      pending.delete(account);
     }
   })();
-  pairing.set(account, task);
+  pending.set(account, task);
   return task;
 }
 

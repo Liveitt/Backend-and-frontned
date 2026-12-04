@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -37,6 +37,7 @@ function BrowserSetup() {
   const extension = useExtensionStatus();
   const [link, setLink] = useState<LinkState>("checking");
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  const repairing = useRef(false);
   const requestSync = () =>
     window.postMessage({ type: "liveit-sync-now" }, "*");
 
@@ -80,6 +81,22 @@ function BrowserSetup() {
         reason === "device-mismatch"
       ) {
         setSyncNote("This browser's connection expired. Reconnecting…");
+        if (!repairing.current && user?.email) {
+          repairing.current = true;
+          void ensureExtensionPaired(user.email, true)
+            .then((result) => {
+              if (result !== "paired") {
+                setSyncNote(
+                  "Could not reconnect. Click Reconnect below or reload this page.",
+                );
+                return;
+              }
+              requestSync();
+            })
+            .finally(() => {
+              repairing.current = false;
+            });
+        }
       } else if (reason === "backend 422") {
         setSyncNote(
           "The server rejected this sync. Update the extension, then reload this page.",
@@ -97,7 +114,7 @@ function BrowserSetup() {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [user?.email]);
 
   const connect = async (force = false) => {
     setLink("checking");
