@@ -45,13 +45,14 @@ html {
   color-scheme: dark;
   accent-color: #efe8dc;
   -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -6185,7 +6186,7 @@ samp {
 .landing-hero::before {
   content: "";
   position: absolute;
-  inset: -140px -30% auto;
+  inset: -140px 0 auto;
   height: 460px;
   z-index: -1;
   background: radial-gradient(
@@ -13617,7 +13618,7 @@ h3 {
 
 .card-sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -13820,12 +13821,12 @@ pre,
 }
 
 .feature-title strong {
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .feature-copy p {
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .tour-copy h3 {
@@ -13834,12 +13835,12 @@ pre,
 }
 
 .tour-copy p {
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.6;
 }
 
 .tour-points li {
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .bento-copy h3 {
@@ -13848,7 +13849,7 @@ pre,
 }
 
 .bento-copy p {
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.55;
 }
 
@@ -13857,7 +13858,7 @@ pre,
 }
 
 .landing-faq p {
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.6;
 }
 
@@ -13866,7 +13867,7 @@ pre,
 }
 
 .landing-permissions dd {
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.55;
 }
 
