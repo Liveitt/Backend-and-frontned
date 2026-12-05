@@ -351,7 +351,7 @@ Liveit/
 │       ├── models.py        # SQLAlchemy models
 │       ├── focus_split.py   # focus-app vs other-screen classification
 │       ├── patterns.py      # shared weekday/hour, consistency, streak and gap analysis
-│       ├── seed.py          # default intention only (no seeded data)
+│       ├── seed.py          # empty defaults — no seeded data, no fake text
 │       ├── scoring.py       # focus score, heat levels, streaks
 │       └── routers/         # auth, activity, insights, patterns, apps, browser, analytics, day, export, goals, focus, ingest, profile, report
 ├── frontend/

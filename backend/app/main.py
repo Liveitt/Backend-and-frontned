@@ -572,6 +572,24 @@ def _run_once(key: str, migration) -> None:
         )
 
 
+def _clear_default_intention() -> None:
+    """Erase the historical placeholder intention from existing day plans.
+
+    Day plans used to be created with a pre-written sentence that the
+    dashboard displayed as if the person had written it. New plans start
+    empty (the textarea has its own placeholder); this clears the old
+    text from rows that still carry it.
+    """
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE day_plans SET intention = '' "
+                "WHERE intention = :phantom"
+            ),
+            {"phantom": "Protect the morning. Ship one hard thing."},
+        )
+
+
 async def lifespan(_: FastAPI):
     logger.info(
         "starting %s v%s (env=%s)",
@@ -583,6 +601,7 @@ async def lifespan(_: FastAPI):
     _run_once("profile_columns_v1", _ensure_profile_columns)
     _run_once("user_isolation_v1", _ensure_user_isolation)
     _run_once("token_hashing_v1", _ensure_token_hashing)
+    _run_once("clear_default_intention_v1", _clear_default_intention)
     # Migrate device tokens while the legacy profile still has a real user_id;
     # quarantine moves that profile to -1 and would hide the token from the
     # migration, silently breaking existing phones and extensions.
