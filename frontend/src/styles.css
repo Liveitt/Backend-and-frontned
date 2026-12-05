@@ -9111,13 +9111,6 @@ samp {
   margin-bottom: 14px;
 }
 
-.feature-group-head > span {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  color: var(--faint);
-}
-
 .feature-group-head h3 {
   font-family: var(--font-serif);
   font-size: 22px;

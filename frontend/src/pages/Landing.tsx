@@ -466,7 +466,6 @@ export function LandingPage() {
         <div className="landing-features">
           <div className="feature-group">
             <div className="feature-group-head">
-              <span>01</span>
               <h3>Understand</h3>
             </div>
             <div className="feature-list">
@@ -496,7 +495,6 @@ export function LandingPage() {
 
           <div className="feature-group">
             <div className="feature-group-head">
-              <span>02</span>
               <h3>Focus</h3>
             </div>
             <div className="feature-list">
@@ -526,7 +524,6 @@ export function LandingPage() {
 
           <div className="feature-group">
             <div className="feature-group-head">
-              <span>03</span>
               <h3>Connect</h3>
             </div>
             <div className="feature-list">
