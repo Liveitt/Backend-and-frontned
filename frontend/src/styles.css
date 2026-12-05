@@ -2861,6 +2861,9 @@ ol {
 .popular-card {
   display: flex;
   flex-direction: column;
+  /* The activity row is two-up, so the card — not the viewport — decides
+     when the stat row must wrap below the app name. */
+  container: popular / inline-size;
 }
 
 .popular-body {
@@ -2882,6 +2885,10 @@ ol {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  /* The flex box can shrink below the text's width; without clipping,
+     long names painted over the stat columns beside them ("Social App"
+     sitting on top of "2h12m"). Clip here and ellipsis the lines. */
+  overflow: hidden;
 }
 
 .popular-name strong {
@@ -2889,11 +2896,17 @@ ol {
   font-weight: 600;
   letter-spacing: -0.02em;
   color: #e9e3d9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .popular-name span {
   font-size: 10.5px;
   color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .popular-stats {
@@ -2926,6 +2939,23 @@ ol {
 .popular-arrow {
   flex: 0 0 auto;
   color: var(--faint);
+}
+
+/* Narrow card (two-up row): wrap the stats under the name, mirroring the
+   ≤680px viewport rules. Without this the name box collapses and its text
+   used to paint over the first stat column. */
+@container popular (max-width: 520px) {
+  .popular-body {
+    flex-wrap: wrap;
+  }
+
+  .popular-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    margin-left: 0;
+    margin-top: 8px;
+  }
 }
 
 .today-stats {
@@ -6364,18 +6394,28 @@ ol {
 }
 
 .cookie-notice {
-  position: fixed;
-  z-index: 100;
-  right: 28px;
-  bottom: 24px;
-  width: min(560px, calc(100vw - 56px));
+  /* In flow at the end of the document. As a fixed card it sat on top
+     of page text (overlapping the budget card and others); in flow it
+     pushes content instead of covering anything, and it stays until
+     dismissed. Margins below clear the fixed sidebar on app pages. */
+  position: static;
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  padding: 16px 18px;
-  border: 1px solid #3d3730;
-  border-radius: 14px;
+  padding: 16px 28px;
+  border: 0;
+  border-top: 1px solid #3d3730;
+  border-radius: 0;
   background: #1e1c18;
+  margin-left: 0;
+}
+
+.shell ~ .cookie-notice {
+  margin-left: 248px;
+}
+
+.shell:has(.sidebar.collapsed) ~ .cookie-notice {
+  margin-left: 76px;
 }
 
 .cookie-notice-copy strong {
@@ -6404,11 +6444,11 @@ ol {
 }
 
 @media (max-width: 900px) {
-  .cookie-notice {
-    left: 12px;
-    right: 12px;
-    bottom: 84px;
-    width: auto;
+  /* Below900px the sidebar becomes a bottom bar and .content loses its
+     left margin; the notice follows suit. */
+  .shell ~ .cookie-notice,
+  .shell:has(.sidebar.collapsed) ~ .cookie-notice {
+    margin-left: 0;
   }
 }
 
