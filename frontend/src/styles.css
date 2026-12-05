@@ -61,7 +61,7 @@ body {
   font-family: var(--font);
   font-size: 15px;
   line-height: 1.6;
-  letter-spacing: -0.003em;
+  letter-spacing: 0em;
   font-feature-settings: "kern" 1, "liga" 1;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -305,7 +305,7 @@ ol {
   color: var(--muted);
   font-size: 14px;
   font-weight: 500;
-  letter-spacing: -0.005em;
+  letter-spacing: 0em;
   transition:
     color 0.15s ease,
     transform 0.2s var(--spring);
@@ -530,9 +530,9 @@ ol {
 
 .eyebrow {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
   margin-bottom: 10px;
@@ -575,7 +575,7 @@ ol {
   border-top: 1px solid var(--border);
   color: var(--faint);
   font-size: 10.5px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 /* ---------- buttons / pills ---------- */
@@ -594,7 +594,7 @@ ol {
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: -0.005em;
+  letter-spacing: 0em;
   white-space: nowrap;
   transition:
     background 0.18s var(--spring),
@@ -667,7 +667,7 @@ ol {
   color: var(--dim);
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
@@ -780,7 +780,7 @@ ol {
   gap: 7px;
   font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   color: #e7dfd2;
 }
 
@@ -941,7 +941,7 @@ ol {
 
 .home-stat span {
   font-size: 9.5px;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -961,7 +961,7 @@ ol {
 
 .home-stat strong.home-stat-site {
   font-size: clamp(15px, 1.55vw, 19px);
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
 }
 
 .home-stat em {
@@ -1013,7 +1013,7 @@ ol {
   gap: 7px;
   font-size: 11.5px;
   color: var(--muted);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.04em;
 }
 
 .stat-grid {
@@ -1055,7 +1055,7 @@ ol {
   margin-top: 8px;
   font-size: clamp(23px, 2.85vw, 33px);
   font-weight: 600;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.04em;
   line-height: 1;
   color: #f2ece1;
   font-variant-numeric: tabular-nums;
@@ -1209,7 +1209,7 @@ ol {
   font-size: 9.5px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   font-weight: 500;
 }
 
@@ -1219,7 +1219,7 @@ ol {
   gap: 4px;
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   color: #efe8dc;
   font-variant-numeric: tabular-nums;
 }
@@ -1425,7 +1425,7 @@ ol {
   font-size: 9.5px;
   font-weight: 550;
   font-style: normal;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   color: var(--faint);
 }
 
@@ -1497,7 +1497,7 @@ ol {
   font-size: 9.5px;
   font-weight: 450;
   color: var(--faint);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
 }
 
 .app-meta {
@@ -1593,7 +1593,7 @@ ol {
   font-size: 9.5px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.08em;
   font-weight: 500;
 }
 
@@ -1722,7 +1722,7 @@ ol {
 .signal strong {
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1786,7 +1786,7 @@ ol {
   font-family: inherit;
   font-size: 20px;
   line-height: 1.4;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   resize: none;
   outline: none;
   transition:
@@ -1897,7 +1897,7 @@ ol {
   font-size: 8.5px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .goal-del {
@@ -2100,7 +2100,7 @@ ol {
 .budget-value {
   font-size: 28px;
   font-weight: 600;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.04em;
   line-height: 1.1;
 }
 
@@ -2154,7 +2154,7 @@ ol {
 .budget-cell strong {
   font-size: 18px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2659,7 +2659,7 @@ ol {
 .donut-label {
   font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--faint);
 }
 
@@ -2773,7 +2773,7 @@ ol {
 .field-label {
   font-size: 11px;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
 }
 
 .field-hint {
@@ -3169,14 +3169,14 @@ ol {
 .analysis-stats span {
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--dim);
 }
 
 .analysis-stats strong {
   font-size: 19px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   color: #fafafa;
   font-variant-numeric: tabular-nums;
 }
@@ -3559,7 +3559,7 @@ ol {
 .settings-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
 }
 
 .tracking-list {
@@ -3805,7 +3805,7 @@ ol {
   white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.04em;
   color: var(--muted);
   line-height: 1;
   animation: four-fade 0.5s var(--spring) both;
@@ -4199,7 +4199,7 @@ ol {
   text-align: center;
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -4822,7 +4822,7 @@ ol {
   display: block;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -6237,7 +6237,7 @@ ol {
   margin-top: 14px;
   font-family: var(--font-mono);
   font-size: 10.5px;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   color: var(--faint);
 }
 
@@ -6530,7 +6530,7 @@ ol {
 
 .analysis-stats span {
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .analysis-chart-head p {
@@ -6723,7 +6723,7 @@ samp {
   font-size: clamp(48px, 6.4vw, 82px);
   font-weight: 400;
   line-height: 0.98;
-  letter-spacing: -0.026em;
+  letter-spacing: -0.03em;
   font-optical-sizing: auto;
   color: #f2ece1;
 }
@@ -6855,7 +6855,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 9.5px;
   line-height: 1.6;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--faint);
 }
 
@@ -6878,7 +6878,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -6942,7 +6942,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
   padding-top: 3px;
@@ -6980,7 +6980,7 @@ samp {
   font-family: var(--font-serif);
   font-size: 23px;
   font-weight: 500;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   font-optical-sizing: auto;
   color: #e9e3d9;
 }
@@ -7010,7 +7010,7 @@ samp {
   font-family: var(--font-serif);
   font-size: 22px;
   font-weight: 500;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   font-optical-sizing: auto;
   color: #e9e3d9;
 }
@@ -7320,7 +7320,7 @@ samp {
   justify-content: space-between;
   font-family: var(--font-mono);
   font-size: 8.5px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--faint);
 }
 
@@ -7479,7 +7479,7 @@ samp {
 .average-day-kicker {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   color: var(--faint);
 }
 
@@ -7576,7 +7576,7 @@ samp {
 
 .average-day-facts span {
   font-size: 8.5px;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -7584,7 +7584,7 @@ samp {
 .average-day-facts strong {
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   color: #e9e3d9;
   font-variant-numeric: tabular-nums;
 }
@@ -7874,7 +7874,7 @@ samp {
   margin-bottom: 9px;
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -7939,7 +7939,7 @@ samp {
   display: block;
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -7955,7 +7955,7 @@ samp {
   font-size: clamp(44px, 5.5vw, 62px);
   font-weight: 600;
   line-height: 0.95;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.06em;
   color: #f2ece1;
   font-variant-numeric: tabular-nums;
 }
@@ -8038,7 +8038,7 @@ samp {
   margin: 18px 0 8px;
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -8639,7 +8639,7 @@ samp {
 .mini-ring-inner span {
   font-family: var(--font-mono);
   font-size: 7.5px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -8649,7 +8649,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.6;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   color: var(--faint);
 }
 
@@ -8892,7 +8892,7 @@ samp {
   display: block;
   font-family: var(--font-mono);
   font-size: 7.5px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--faint);
   text-align: center;
 }
@@ -8908,7 +8908,7 @@ samp {
   margin-bottom: 8px;
   font-family: var(--font-mono);
   font-size: 8.5px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -8918,7 +8918,7 @@ samp {
   font-size: 23px;
   font-weight: 400;
   line-height: 1.08;
-  letter-spacing: -0.018em;
+  letter-spacing: -0.02em;
   font-optical-sizing: auto;
   color: #e9e3d9;
 }
@@ -9039,7 +9039,7 @@ samp {
 .mini-phone-title {
   font-family: var(--font-mono);
   font-size: 7px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -9122,7 +9122,7 @@ samp {
   font-family: var(--font-serif);
   font-size: 22px;
   font-weight: 400;
-  letter-spacing: -0.018em;
+  letter-spacing: -0.02em;
   font-optical-sizing: auto;
   color: #e9e3d9;
 }
@@ -9447,7 +9447,7 @@ samp {
 .avg-hero-eyebrow {
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -9941,7 +9941,7 @@ samp {
   gap: 2px;
   font-size: 35px;
   font-weight: 600;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.06em;
   line-height: 1;
   color: #f2ece1;
   font-variant-numeric: tabular-nums;
@@ -9958,7 +9958,7 @@ samp {
   font-size: 9.5px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.08em;
   font-weight: 500;
 }
 
@@ -10013,7 +10013,7 @@ samp {
   font-size: 9.5px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -10265,7 +10265,7 @@ samp {
   font-size: 9px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
 }
 
 .insight-category-chip {
@@ -10404,7 +10404,7 @@ samp {
   white-space: nowrap;
   font-size: clamp(15px, 1.5vw, 19px);
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   line-height: 1.2;
   color: #f2ece1;
   font-variant-numeric: tabular-nums;
@@ -10529,7 +10529,7 @@ samp {
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: 9px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -10563,7 +10563,7 @@ samp {
   font-size: clamp(42px, 5.6vw, 68px);
   font-weight: 400;
   line-height: 1.01;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   color: #f2ece1;
 }
 
@@ -10588,7 +10588,7 @@ samp {
   flex-wrap: wrap;
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -10722,7 +10722,7 @@ samp {
   text-align: center;
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -10816,7 +10816,7 @@ samp {
   font-size: 9px;
   color: var(--faint);
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.08em;
 }
 
 .pattern-legend-swatch {
@@ -10934,7 +10934,7 @@ samp {
   white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: #efe8dc;
   font-variant-numeric: tabular-nums;
 }
@@ -11011,7 +11011,7 @@ samp {
 .home-today-grid strong {
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   color: #efe8dc;
   font-variant-numeric: tabular-nums;
 }
@@ -11052,7 +11052,7 @@ samp {
 .focus-history-stats strong {
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   color: #efe8dc;
   font-variant-numeric: tabular-nums;
 }
@@ -11492,7 +11492,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 8.5px;
   font-weight: 500;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -11500,7 +11500,7 @@ samp {
 .setup-download-copy strong {
   font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: #efe8dc;
 }
 
@@ -11987,7 +11987,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -12099,7 +12099,7 @@ samp {
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 500;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -12547,7 +12547,7 @@ samp {
   padding: 9px 10px 5px;
   font-family: var(--font-mono);
   font-size: 8.5px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -12824,7 +12824,7 @@ samp {
     color: var(--muted);
     font-size: 9px;
     font-weight: 550;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.04em;
     line-height: 1.1;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -13030,15 +13030,11 @@ samp {
   line-height: 1.65;
 }
 
-.eyebrow {
-  font-size: 10.5px;
-  letter-spacing: 0.13em;
-}
 
 .card-title {
   font-size: 18px;
   font-weight: 600;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
   color: #f2ece1;
 }
 
@@ -13080,7 +13076,7 @@ samp {
 
 .home-stat span {
   font-size: 10.5px;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   color: var(--dim);
 }
 
@@ -13137,7 +13133,7 @@ samp {
 
 .pattern-head h3 {
   font-size: 15.5px;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: #f2ece1;
 }
 
@@ -13319,7 +13315,7 @@ samp {
   font-family: var(--font-serif);
   font-size: 20px;
   font-weight: 500;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   line-height: 1.15;
 }
 
@@ -13327,7 +13323,7 @@ samp {
   font-family: var(--font-serif);
   font-size: 18px;
   font-weight: 500;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
@@ -13665,7 +13661,7 @@ samp {
 }
 
 .device-connection-token {
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
 }
 
 .device-connection .btn {
@@ -14080,7 +14076,7 @@ samp {
 body {
   font-size: var(--text-body);
   line-height: var(--leading-body);
-  letter-spacing: -0.006em;
+  letter-spacing: -0.01em;
 }
 
 p {
@@ -14110,7 +14106,7 @@ h1 {
 .title {
   font-size: clamp(34px, 4vw, 46px);
   line-height: 1.1;
-  letter-spacing: -0.024em;
+  letter-spacing: -0.02em;
 }
 
 h2,
@@ -14118,7 +14114,7 @@ h2,
   font-size: var(--text-heading);
   font-weight: 400;
   line-height: 1.14;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 
@@ -14126,7 +14122,7 @@ h3 {
   font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   margin: 0;
 }
 
@@ -14134,7 +14130,7 @@ h3 {
   font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.01em;
   margin: 0;
 }
 
@@ -14176,7 +14172,7 @@ button,
   font-size: 13.5px;
   line-height: 1.2;
   font-weight: 600;
-  letter-spacing: -0.005em;
+  letter-spacing: 0em;
 }
 
 .btn,
@@ -14219,7 +14215,7 @@ table th,
 .usage-table th {
   font-size: 11px;
   line-height: 1.3;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   font-weight: 600;
   text-transform: uppercase;
   color: var(--dim);
