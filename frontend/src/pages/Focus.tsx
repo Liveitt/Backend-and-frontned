@@ -82,6 +82,23 @@ function clock(seconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
+function FocusDailyTip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null;
+  const minutes = Number(payload[0].value) || 0;
+  // Nothing happened that day: the faint cursor band already marks the
+  // slot, so a "0m" popup only adds noise over empty space.
+  if (minutes <= 0) return null;
+  return (
+    <div className="chart-tip">
+      <strong>{label}</strong>
+      <span>
+        <i style={{ background: "#e9e3d9" }} />
+        {formatMinutes(minutes)} focus
+      </span>
+    </div>
+  );
+}
+
 export function FocusPage() {
   const { data, error, reload } = useApi<ActivityResponse>(
     "/activity?range=week",
@@ -729,13 +746,8 @@ export function FocusPage() {
                       tickFormatter={(value) => `${Math.round(Number(value))}m`}
                     />
                     <Tooltip
-                      contentStyle={{
-                        background: "#26231f",
-                        border: "1px solid #3d3730",
-                        borderRadius: 10,
-                        fontSize: 11,
-                      }}
-                      formatter={(value) => [formatMinutes(Number(value)), "focus"]}
+                      content={<FocusDailyTip />}
+                      cursor={{ fill: "rgba(233, 227, 217, 0.05)" }}
                     />
                     <Bar
                       dataKey="minutes"

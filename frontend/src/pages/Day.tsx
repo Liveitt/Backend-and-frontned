@@ -849,7 +849,10 @@ export function DayPage() {
                     />
                     <YAxis yAxisId="screen" hide />
                     <YAxis yAxisId="reels" orientation="right" hide />
-                    <Tooltip content={<ReportTip />} />
+                    <Tooltip
+                      content={<ReportTip />}
+                      cursor={{ fill: "rgba(255, 245, 232, 0.04)" }}
+                    />
                     <Bar
                       yAxisId="screen"
                       dataKey="phone"

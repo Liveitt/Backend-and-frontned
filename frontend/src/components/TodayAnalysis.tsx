@@ -63,7 +63,10 @@ function HourChart({
             dy={6}
           />
           <YAxis hide />
-          <Tooltip content={<HourTip />} />
+          <Tooltip
+            content={<HourTip />}
+            cursor={{ fill: "rgba(233, 227, 217, 0.05)" }}
+          />
           <Bar
             dataKey="value"
             name={name}

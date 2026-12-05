@@ -235,7 +235,10 @@ export function DayDetail({
                       dy={6}
                     />
                     <YAxis hide />
-                    <Tooltip content={<DayTip />} />
+                    <Tooltip
+                      content={<DayTip />}
+                      cursor={{ fill: "rgba(233, 227, 217, 0.05)" }}
+                    />
                     <Bar
                       dataKey="screen"
                       name="Phone"
