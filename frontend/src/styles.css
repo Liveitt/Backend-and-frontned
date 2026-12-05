@@ -490,6 +490,36 @@ ol {
   position: relative;
 }
 
+/* One entrance for every route — the fade + small lift Home's cards
+   already used — so no tab just pops in. Route changes remount the root,
+   so it replays on each navigation. The keyframe ends at `none` (not
+   translateY(0)) so no containing block is left behind for the fixed
+   sidebar or any other fixed layer. */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page,
+.landing,
+.legal-page {
+  animation: page-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .landing,
+  .legal-page {
+    animation: none;
+  }
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
