@@ -53,7 +53,7 @@ typography:
   sans:
     fontFamily: "'IBM Plex Sans', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
   display:
-    fontFamily: "'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif"
+    fontFamily: "'IBM Plex Serif', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif"
     fontSize: "clamp(46px, 5.4vw, 68px)"
     lineHeight: "1"
     fontWeight: 400
@@ -80,10 +80,10 @@ typography:
 
 - Data (metrics, counts, durations) is always tabular-nums so columns do not jitter.
 - Headings are balanced (`text-wrap: balance`), body and paragraphs pretty.
-- Page titles use Newsreader; interface text uses IBM Plex Sans. IBM Plex Mono is a
+- Page titles use IBM Plex Serif; interface text uses IBM Plex Sans. IBM Plex Mono is a
   small accent for eyebrows, timestamps, code and chart ticks — never for body copy.
-- Newsreader's optical sizing is enabled on display type so the large sizes keep
-  their editorial contrast instead of looking like scaled-up body text.
+- The serif and sans are one superfamily (IBM Plex), so headings, interface
+  text and mono accents share the same design DNA instead of clashing.
 
 ## Shapes
 

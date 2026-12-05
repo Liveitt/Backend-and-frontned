@@ -10,7 +10,7 @@
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "IBM Plex Sans", "SF Pro Text", -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, sans-serif;
-  --serif: "Newsreader", "Iowan Old Style", Palatino, Georgia, serif;
+  --serif: "IBM Plex Serif", "Iowan Old Style", Palatino, Georgia, serif;
 }
 
 *,

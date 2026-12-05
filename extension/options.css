@@ -45,7 +45,7 @@ body {
 }
 
 .brand-word {
-  font-family: "Newsreader", Georgia, serif;
+  font-family: "IBM Plex Serif", Georgia, serif;
   font-size: 24px;
   font-weight: 500;
   letter-spacing: -0.03em;
@@ -75,7 +75,7 @@ body {
 
 .card-head h1 {
   margin: 0;
-  font-family: "Newsreader", Georgia, serif;
+  font-family: "IBM Plex Serif", Georgia, serif;
   font-size: 28px;
   font-weight: 400;
   letter-spacing: -0.02em;

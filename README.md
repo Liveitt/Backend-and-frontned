@@ -389,7 +389,7 @@ and accessibility. The full token system and do/don't rules are in [`DESIGN.md`]
 - **Warm monochrome.** Ink `#171512`, surfaces `#1e1c18` / `#26231f`, bone text
   `#e9e3d9` and an editorial serif for page titles. Green is reserved for the focus
   heatmap (`#0a2313` → `#30d158`).
-- **An editorial type pairing.** Newsreader carries the display and brand voice, IBM Plex Sans
+- **An editorial type pairing.** IBM Plex Serif carries the display and brand voice, IBM Plex Sans
   handles the interface and data, and IBM Plex Mono is a small accent for eyebrows, timestamps,
   code and chart ticks. The mix keeps Liveit from reading like a generic dashboard template.
 - **Matte, not glass.** Flat surfaces, one-pixel borders, no gradients, inset highlights,
