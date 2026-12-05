@@ -127,7 +127,6 @@ def device_from_token(
     db: Session,
     token: str | None,
     device_id: str,
-    client_ip: str | None = None,
 ) -> tuple[User | None, Device | None, str]:
     if not token:
         return None, None, "missing"
@@ -147,7 +146,8 @@ def device_from_token(
     if device.device_id is None:
         device.device_id = device_id
         device.last_seen = now
-        device.last_ip = client_ip
+        # No IP: binding uses the random device id; storing addresses
+        # would keep personal data nothing ever reads.
         db.commit()
         return db.get(User, device.user_id), device, "ok"
 
@@ -167,7 +167,6 @@ def device_from_token(
         audit(
             "device.mismatch_lockdown",
             user_id=device.user_id,
-            client=client_ip,
             device_row=device.id,
             reason="device_mismatch",
         )
@@ -178,7 +177,6 @@ def device_from_token(
         or (now - device.last_seen).total_seconds() > 60
     ):
         device.last_seen = now
-        device.last_ip = client_ip
         db.commit()
     return db.get(User, device.user_id), device, "ok"
 
@@ -215,7 +213,6 @@ def resolve_request_user(request: Request, db: Session) -> User:
         db,
         request_device_token(request),
         request_device_id(request),
-        request.client.host if request.client else None,
     )
     if user is None:
         raise HTTPException(
@@ -231,7 +228,6 @@ def require_device_user(request: Request, db: Session) -> User:
         db,
         request_device_token(request),
         request_device_id(request),
-        request.client.host if request.client else None,
     )
     if user is None:
         raise HTTPException(

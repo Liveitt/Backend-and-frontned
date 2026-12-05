@@ -196,7 +196,6 @@ class RequestContextMiddleware:
                     "path": path,
                     "status": status["code"] or None,
                     "duration_ms": round(duration_ms, 1),
-                    "client": _client_ip(scope),
                     "slow": duration_ms >= settings.LOG_SLOW_MS,
                 },
             )

@@ -47,8 +47,9 @@ export function PrivacyPage() {
             name, email address, profile picture and Google account identifier.
             We also store a session record, an essential session cookie and
             separate device tokens for each browser extension. Each token is
-            bound to a random device identifier, and we keep its creation time,
-            last-seen time and last IP address for security and abuse detection.
+            bound to a random device identifier, and we keep its creation time
+            and last-seen time for security and abuse detection. We do not
+            store the IP address of the device.
           </li>
           <li>
             <strong>Browser extension data.</strong> The active tab&apos;s
@@ -72,8 +73,12 @@ export function PrivacyPage() {
             connection data such as IP address and request timestamps for
             security and to deliver the service. Liveit also writes a local
             security audit log for sign-in, sign-out, focus-lock and focus
-            allowlist changes, containing the event, user id/email, client IP and
-            request id. Tokens and request bodies are never logged.
+            allowlist changes, containing the event, user id/email, a one-way
+            client reference (a hash — never the raw IP address) and request id.
+            Tokens and request bodies are never logged. Rate limiting reads your
+            IP address in memory only and stores nothing. Every font and script
+            is served from this instance: the pages make no third-party
+            requests and contain no analytics, advertising or tracking pixels.
           </li>
         </ul>
       </LegalSection>

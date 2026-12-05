@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 from datetime import datetime, timezone
@@ -40,8 +41,15 @@ def audit(
         payload["actor"] = actor
     if user_id is not None:
         payload["user_id"] = user_id
-    if client:
-        payload["client"] = client
+    # Never persist a raw IP: a short one-way reference keeps events from
+    # the same source correlatable without storing personal data.
+    client_ref = (
+        hashlib.sha256(str(client).encode("utf-8")).hexdigest()[:12]
+        if client
+        else None
+    )
+    if client_ref:
+        payload["client"] = client_ref
     payload.update(fields)
 
     logger.info(
@@ -52,7 +60,7 @@ def audit(
             "audit": True,
             "actor": actor,
             "user_id": user_id,
-            "client": client,
+            "client": client_ref,
         },
     )
 
