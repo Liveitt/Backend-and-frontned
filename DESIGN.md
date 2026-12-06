@@ -119,22 +119,17 @@ rounded:
   six-screen interface tour, a closer-look bento for the focus map, average day,
   visit timeline, focus timer and Android tracker, an architecture flow, the
   privacy and permissions model, an FAQ and a final call to action. The layout is
-  editorial and rule-led; the only soft cards are the interface details. Links
-  into the read-only `/demo` workspace appear in the nav and under the hero.
-- **Live demo** — a public, read-only workspace at `/demo`. It mirrors the
-  Overview, Insights, Activity and Browser screens with fixed sample data, uses
-  the same matte cards, heatmap, rings and charts as the signed-in app, and
-  points back to Google sign-in without creating an account.
+  editorial and rule-led; the only soft cards are the interface details.
 - **Focus** — timer plus a history panel: total focus time, completed blocks,
   average and longest block, goal days, current/best streak, daily bars, method
   breakdown, peak hour/weekday and recent completed blocks.
 - **Settings** — account, focus allowlist, tracking switches, editable focus
   goal and screen budget, configurable late-night window and week start, device
   sync interval and overlay bubble, full JSON export, and legal links.
-- **Legal pages** — public privacy, terms, cookie, data-deletion, accessibility and
-  contact pages outside the app shell, with the brand, a back link and the same
-  legal footer. They use the editorial serif title and plain prose sections; no
-  decorative cards.
+- **Legal pages** — public privacy, terms, cookie, data-deletion, accessibility,
+  contact and complaints pages outside the app shell, with the brand, a back
+  link and the same legal footer. They use the editorial serif title and plain
+  prose sections; no decorative cards.
 - **Cookie notice** — a flat bottom-right panel explaining the two essential
   sign-in cookies and linking to the cookie and privacy pages. Dismissal is kept
   in local storage; it is hidden on the cookie policy page itself.
@@ -144,12 +139,11 @@ rounded:
   surface with no shadow.
 - **Segmented** — single-select group (`role="group"`, `aria-pressed`); the active
   thumb is a `layoutId` spring animation.
-- **Heatmap** (Home) — defaults to the current month plus the previous three,
-  laid out as four month blocks. A `>` control expands it to the full 12-month
-  year and `<` returns to four months. Month (one large calendar) and Week
-  (7 day columns × 24 hour rows) views remain available. Green cells encode
-  focus minutes; hover reveals exact values and clicking any cell opens that
-  day's report; a visually-hidden table carries the data.
+- **Heatmap** (Home) — the Browse map with a Month / 4M / Year segmented
+  range. Cells encode browsing minutes (green where the day ran deep); hover
+  reveals exact values and clicking any cell opens that day's browsing report —
+  totals, first check-in, last close, sessions and a comparison to the average
+  day; a visually-hidden table carries the data.
 - **Insights** (Home) — a dedicated period-over-period page. A focus-score ring
   sits beside six comparison cards (phone, focus, reels, opens, other screen and
   late-night time), followed by automatic “what stands out” notes, a daily
@@ -161,9 +155,12 @@ rounded:
   cells encode average minutes, with weekday/weekend averages, consistency,
   peak/quiet hours, active streak, visit gaps, late-window totals and budget or
   goal days beside it.
-- **Day report** — a flat modal opened from a heatmap cell: phone/focus/other
-  screen split, focus app minutes, reels, opens, an hourly bar chart, the day's
-  app rows with focus tags, category totals, and recent sessions.
+- **Day report** — a flat modal opened from a heatmap cell. The Home browse map
+  opens the browsing day report: minutes, check-ins, first check-in, last
+  close, sessions in order, and a comparison to the average day. The phone
+  analysis opens the phone day report: focus/other screen split, focus app
+  minutes, reels, opens, an hourly bar chart, the day's app rows with focus
+  tags, category totals, and recent sessions.
 - **Activity table** — today's phone and focus-app totals, plus time, opens,
   clicks, reels, last closed and average session per app; focus apps are tagged.
   Selecting a row opens that app's own analysis screen. An "Overall usage"

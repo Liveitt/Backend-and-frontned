@@ -8,7 +8,7 @@ services:
   backend:
     build: ./backend
     container_name: liveit
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --no-server-header
     environment:
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/liveit.db}
       TZ: ${TZ:-UTC}
@@ -27,7 +27,9 @@ services:
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       SECURITY_HEADERS: ${SECURITY_HEADERS:-true}
-      HSTS_ENABLED: ${HSTS_ENABLED:-false}
+      # Browsers ignore HSTS over plain HTTP, so defaulting to on is safe
+      # for local dev and protects a self-hosted production deploy.
+      HSTS_ENABLED: ${HSTS_ENABLED:-true}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       RATE_LIMIT_SENSITIVE_PER_MINUTE: ${RATE_LIMIT_SENSITIVE_PER_MINUTE:-120}

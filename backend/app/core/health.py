@@ -34,7 +34,11 @@ def readiness_payload(db: Session) -> tuple[bool, dict]:
         db.execute(text("SELECT 1"))
         checks["database"] = "ok"
     except Exception as exc:  # noqa: BLE001 -- readiness reports, never raises
-        checks["database"] = f"error: {type(exc).__name__}"
+        # The exception class can reveal infrastructure details, so the
+        # public readiness payload stays generic in production.
+        checks["database"] = (
+            "error" if settings.is_prod else f"error: {type(exc).__name__}"
+        )
         ok = False
     return ok, {
         "status": "ok" if ok else "degraded",

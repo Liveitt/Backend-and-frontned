@@ -37,14 +37,20 @@ def _default_audit_path() -> str:
     return "data/audit.jsonl"
 
 
-def _cors_origins(frontend_url: str) -> tuple[str, ...]:
-    origins = {
-        frontend_url,
-        "http://localhost:7180",
-        "http://127.0.0.1:7180",
-        "http://localhost:8180",
-        "http://127.0.0.1:8180",
-    }
+def _cors_origins(frontend_url: str, env: str) -> tuple[str, ...]:
+    origins = {frontend_url}
+    # Local dev origins only outside production: in prod the SPA is
+    # same-origin, and a standing localhost origin with credentials is an
+    # unnecessary hole. Extra origins stay opt-in via CORS_ORIGINS.
+    if env not in {"prod", "staging"}:
+        origins.update(
+            {
+                "http://localhost:7180",
+                "http://127.0.0.1:7180",
+                "http://localhost:8180",
+                "http://127.0.0.1:8180",
+            }
+        )
     origins.update(_env_list("CORS_ORIGINS"))
     return tuple(sorted(origins))
 
@@ -98,7 +104,7 @@ def _load() -> Settings:
         LOG_SLOW_MS=_env_int("LOG_SLOW_MS", 800, 0),
         TRUSTED_HOSTS=_env_list("TRUSTED_HOSTS"),
         TRUST_PROXY_HEADERS=_env_bool("TRUST_PROXY_HEADERS", False),
-        CORS_ORIGINS=_cors_origins(frontend_url),
+        CORS_ORIGINS=_cors_origins(frontend_url, env),
         CORS_ALLOW_HEADERS=(
             "Content-Type",
             "Authorization",

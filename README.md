@@ -25,14 +25,14 @@ Liveit is made of clients that talk to one local backend:
 | Screen | What it does |
 | --- | --- |
 | **Landing** | The public product page: Google sign-in, a benefit-led feature index, an interactive interface tour, a "designed to stay out of your way" section, the privacy and security section, a launch-ready FAQ, and the legal footer. |
-| **Home** `/app` | **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's browsing budget** (the limit from Settings with a progress bar and a plain-language nudge), the **Browse map** month/4-month/year heatmap with the best day, a summary strip (browser average, top site, check-ins, active days) and **Where the time went** — the per-site donut. |
+| **Home** `/app` | **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's browsing budget** (the limit from Settings with a progress bar and a plain-language nudge), the **Browse map** month/4-month/year heatmap — click a square for that day's browsing report — a summary strip (browser average, top site, check-ins, active days), **Where the time went** — the per-site donut — and the **Average day** panel (on-screen split, peak hour, stacked 24-hour chart and category averages with 7D/30D/90D ranges). |
 | **Browser** `/app/browser` | Laptop browser time from the extension: period totals and averages, weekday/hour rhythm, a daily chart, an all-sites table with period change, last-used date and active streak, then per-site deep analysis with daily logs, session lengths and visit timelines. Domains only — never full URLs. |
 | **Extension** `/app/extension` | Detection and one-click pairing for the browser extension: install steps, connection state, and a fallback for entering a device token by hand. |
 | **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, a working timer that logs focus sessions (even if you navigate away mid-block) and switches on the phone + browser focus lock, daily goal progress, plus focus history: total focus, block counts, methods, goal days, streaks, a daily chart and recent completed blocks. |
 | **Settings** `/app/settings` | Account and sign-out, the daily focus goal and browsing budget, the late-night window and week start, the focus-mode app and website allowlists, extension connection, full JSON data export, and legal links. |
-| **Legal** `/privacy`, `/terms`, `/cookies`, `/data-deletion`, `/accessibility`, `/contact` | Public, signed-out pages for the privacy policy, terms of service, cookie policy, data-deletion instructions, accessibility statement and operator contact details. |
+| **Legal** `/privacy`, `/terms`, `/cookies`, `/data-deletion`, `/accessibility`, `/contact`, `/complaints` | Public, signed-out pages for the privacy policy, terms of service, cookie policy, data-deletion instructions, accessibility statement, operator contact details and the complaints process. |
 
-Old URLs from earlier releases (`/app/insights`, `/app/activity`, `/app/day`, `/app/setup`) redirect to the current screens.
+Legacy URLs from earlier releases (`/sites`, `/browser/all-sites`, `/app/browser/sites`) redirect to the current browser screens.
 
 ## Run it with Docker
 
@@ -291,7 +291,7 @@ Install:
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
-On desktop, the dashboard detects the extension and does not let a focus timer start without it; first-time desktop visitors are sent to the extension download page before the dashboard. While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
+On desktop, the dashboard detects the extension and does not let a focus timer start without it; first-time desktop visitors get a dismissible strip suggesting the extension install. While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
 
 ![Browser extension options](docs/screenshots/extension-options.png)
 
@@ -538,3 +538,7 @@ a public instance:
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.
+
+## License
+
+All rights reserved. The Liveit source in this repository is proprietary — see [`LICENSE`](LICENSE) for the full terms. Personal use of a running Liveit instance is free; copying, redistributing, reselling or publicly forking this code requires written permission from the operator (contact: crzyfprojects@gmail.com).
