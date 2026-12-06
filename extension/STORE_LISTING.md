@@ -182,6 +182,14 @@ PERMISSION JUSTIFICATION
 
 Privacy policy: https://liveit.fastapicloud.dev/privacy
 Complaints process: https://liveit.fastapicloud.dev/complaints
+
+TESTING THE ADD-ON
+Sign-in is open: any Google account can create a free Liveit account at
+https://liveit.fastapicloud.dev and the extension pairs to it automatically
+while that dashboard is open. If automatic pairing is unavailable, the
+extension Settings page accepts a device token minted from
+Settings -> Device connection on the dashboard. Nothing in the add-on is
+paywalled or invite-only.
 ```
 
 ### Submit and after
