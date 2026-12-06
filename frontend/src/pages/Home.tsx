@@ -78,7 +78,9 @@ export function HomePage() {
   const [bRange, setBRange] = useState<"four" | "year" | "month">("month");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
-  const bNow = useMemo(() => new Date(), []);
+  // "Today" must roll over while the page stays open: the interval refresh
+  // below re-reads it, so the budget and heatmap never stay on yesterday.
+  const [bNow, setBNow] = useState(() => new Date());
   const bTodayUtc = Date.UTC(
     bNow.getFullYear(),
     bNow.getMonth(),
@@ -136,6 +138,7 @@ export function HomePage() {
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState !== "visible") return;
+      setBNow(new Date());
       browser.reload();
     };
     const timer = window.setInterval(refresh, 60_000);
@@ -205,7 +208,9 @@ export function HomePage() {
   const bMax = Math.max(1, ...bDaily.map((d) => d.minutes));
   const byDate = new Map(bDaily.map((d) => [d.date, d]));
   const bCells: HeatCell[] = [];
-  const today = new Date(bNow.getFullYear(), bNow.getMonth(), bNow.getDate());
+  // Anchor "today" to the server's date so a browser in another timezone
+  // does not look up the wrong day's rows.
+  const serverToday = bdata.today ?? bNow.toLocaleDateString("en-CA");
   const firstDay =
     bRange === "year"
       ? new Date(bNow.getFullYear(), 0, 1)
@@ -222,7 +227,7 @@ export function HomePage() {
     day.setDate(day.getDate() + 1)
   ) {
     const iso = day.toLocaleDateString("en-CA");
-    const future = day.getTime() > today.getTime();
+    const future = iso > serverToday;
     const entry = future ? undefined : byDate.get(iso);
     const minutes = entry?.minutes ?? 0;
     bCells.push({
@@ -272,7 +277,7 @@ export function HomePage() {
   const bTopSite = bdata.domains[0];
   const best = [...bDaily].sort((a, b) => b.minutes - a.minutes)[0];
   const budget = profile.data?.screen_budget ?? 240;
-  const usedToday = byDate.get(today.toLocaleDateString("en-CA"))?.minutes ?? 0;
+  const usedToday = byDate.get(serverToday)?.minutes ?? 0;
   const overBudget = usedToday > budget;
   const budgetLeft = Math.max(0, budget - usedToday);
   const budgetNudge =
@@ -414,6 +419,7 @@ export function HomePage() {
             noun="browsing"
             remainder=""
             onSelectDay={setSelectedDay}
+            today={serverToday}
           />
           <div className="browse-foot">
             {best && best.minutes > 0 ? (

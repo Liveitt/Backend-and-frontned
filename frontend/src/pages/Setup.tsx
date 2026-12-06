@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import { API_BASE } from "../api";
 import {
   ArrowRight,
   BarChart3,
@@ -160,7 +161,7 @@ export function SetupPage() {
 
   const refreshStatus = async () => {
     try {
-      const response = await fetch("/api/setup/status", {
+      const response = await fetch(`${API_BASE}/api/setup/status`, {
         credentials: "include",
       });
       if (response.ok) setSourceStatus(await response.json());
@@ -183,7 +184,7 @@ export function SetupPage() {
     setBrowserChecking(true);
     setBrowserMessage(null);
     try {
-      const response = await fetch("/api/browser?days=1", {
+      const response = await fetch(`${API_BASE}/api/browser?days=1`, {
         credentials: "include",
       });
       if (!response.ok) {

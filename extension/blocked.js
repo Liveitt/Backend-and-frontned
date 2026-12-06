@@ -5,6 +5,7 @@ const params = new URLSearchParams(window.location.search);
 const blockedDomain = (params.get("domain") || "").toLowerCase();
 const initialLabel = params.get("label") || "Focus";
 const initialEnds = Number(params.get("ends") || 0);
+const returnUrl = params.get("return") || "";
 
 const domain = document.getElementById("domain");
 const domainNote = document.getElementById("domainNote");
@@ -63,6 +64,12 @@ function urlForDomain(item) {
   return `${item === "localhost" ? "http" : "https"}://${item}`;
 }
 
+/** Where to send the tab when the block lifts. */
+function releaseUrl() {
+  if (returnUrl && /^https?:/i.test(returnUrl)) return returnUrl;
+  return blockedDomain ? urlForDomain(blockedDomain) : "";
+}
+
 function renderAllowed() {
   allowed.replaceChildren();
   const domains = Array.isArray(focus.allowedDomains) ? focus.allowedDomains : [];
@@ -105,7 +112,8 @@ async function refresh(force = false) {
   }
   if (result) focus = { ...focus, ...result };
   if (!focus.active) {
-    if (blockedDomain) window.location.replace(urlForDomain(blockedDomain));
+    const target = releaseUrl();
+    if (target) window.location.replace(target);
     return;
   }
   if (
@@ -114,7 +122,8 @@ async function refresh(force = false) {
       domainMatches(blockedDomain, item),
     )
   ) {
-    window.location.replace(urlForDomain(blockedDomain));
+    const target = releaseUrl();
+    if (target) window.location.replace(target);
     return;
   }
   render();
@@ -135,4 +144,23 @@ refresh();
 window.setInterval(() => {
   countdown.textContent = remainingText();
 }, 1000);
-window.setInterval(() => refresh(), 5000);
+// React to lock changes as they happen instead of force-fetching every 5 s
+// from every open blocked tab (which stormed the backend and could apply a
+// stale response). A slow poll is only a fallback while visible.
+if (ext.storage?.onChanged) {
+  ext.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes["liveit:focus"]) return;
+    const value = changes["liveit:focus"].newValue;
+    if (!value) return;
+    focus = { ...focus, ...value };
+    if (!focus.active) {
+      const target = releaseUrl();
+      if (target) window.location.replace(target);
+      return;
+    }
+    render();
+  });
+}
+window.setInterval(() => {
+  if (document.visibilityState === "visible") refresh();
+}, 30_000);

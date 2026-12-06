@@ -148,6 +148,11 @@ class Device(UserOwned, Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Sliding inactivity expiry: renewed whenever the device is used, so an
+    # active phone/extension never re-pairs but an abandoned token dies.
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
     last_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     revoked_reason: Mapped[str] = mapped_column(String(80), default="")
@@ -168,18 +173,26 @@ class AppSession(UserOwned, Base):
 
 
 class BrowserUsage(UserOwned, Base):
-    """One domain's daily total from the browser extension."""
+    """One domain's daily total from one paired browser extension."""
 
     __tablename__ = "browser_usage"
     __table_args__ = (
         UniqueConstraint(
-            "user_id", "day", "browser", "domain", name="uq_browser_user_day_domain"
+            "user_id",
+            "day",
+            "browser",
+            "device",
+            "domain",
+            name="uq_browser_user_day_device_domain",
         ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date] = mapped_column(Date, index=True)
     browser: Mapped[str] = mapped_column(String(40), default="Chrome")
+    # The paired device's random id. Without it, two Chrome installs on one
+    # account replaced each other's day bucket on every sync.
+    device: Mapped[str] = mapped_column(String(120), default="")
     domain: Mapped[str] = mapped_column(String(180), index=True)
     label: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(60), default="Browsing")
@@ -188,13 +201,14 @@ class BrowserUsage(UserOwned, Base):
 
 
 class BrowserSession(UserOwned, Base):
-    """One active-tab session from the browser extension."""
+    """One active-tab session from a paired browser extension."""
 
     __tablename__ = "browser_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date] = mapped_column(Date, index=True)
     browser: Mapped[str] = mapped_column(String(40), default="Chrome")
+    device: Mapped[str] = mapped_column(String(120), default="")
     domain: Mapped[str] = mapped_column(String(180), index=True)
     label: Mapped[str] = mapped_column(String(120))
     start: Mapped[datetime] = mapped_column(DateTime, index=True)

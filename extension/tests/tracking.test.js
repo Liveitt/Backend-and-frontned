@@ -36,6 +36,7 @@ globalThis.Date = FakeDate;
 // --- mocked extension APIs ------------------------------------------------
 const storage = new Map();
 const fetchLog = [];
+const tabUpdates = [];
 let activeUrl = "https://ideaproof.io/article";
 let windowFocused = true;
 let idleStateValue = "active";
@@ -89,7 +90,9 @@ globalThis.browser = {
     async get(id) {
       return { id, url: activeUrl, active: true };
     },
-    async update() {},
+    async update(id, props) {
+      tabUpdates.push({ id, props });
+    },
   },
   windows: {
     onFocusChanged: mkListener(),
@@ -134,7 +137,7 @@ const code = fs.readFileSync(
 );
 vm.runInThisContext(code, { filename: "background.js" });
 
-for (const fn of ["start", "flush", "tick", "performSync", "readDay", "readCurrent", "dayKey", "setSettings"]) {
+for (const fn of ["start", "flush", "tick", "performSync", "readDay", "readCurrent", "dayKey", "setSettings", "enforceFocus"]) {
   assert.strictEqual(typeof globalThis[fn], "function", `${fn} must be global`);
 }
 
@@ -197,6 +200,77 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(await readCurrent(), null, "idle flush closes the session");
   data = await readDay(day);
   assert.strictEqual(data.sites["news.example"].minutes, 2, "idle span recorded");
+
+  // 6. Focus mode: a blocked site is replaced from the cached lock without a
+  //    network round-trip; allowlisted sites and loopback are left alone.
+  const focusKey = "liveit:focus";
+  await globalThis.browser.storage.local.set({
+    [focusKey]: {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["allowed.test"],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  const fetchesBefore = fetchLog.length;
+  const updatesBefore = tabUpdates.length;
+  assert.strictEqual(
+    await enforceFocus(5, "https://blocked.test/page?q=1"),
+    true,
+    "blocked site is enforced",
+  );
+  const blockedUpdate = tabUpdates[tabUpdates.length - 1];
+  assert.ok(
+    blockedUpdate.props.url.includes("blocked.html"),
+    "blocked page is opened",
+  );
+  assert.ok(
+    blockedUpdate.props.url.includes("domain=blocked.test"),
+    "blocked page names the domain",
+  );
+  assert.ok(
+    blockedUpdate.props.url.includes("return="),
+    "original URL is carried so release restores scheme and port",
+  );
+  assert.strictEqual(
+    await enforceFocus(6, "https://allowed.test/some/page"),
+    false,
+    "allowlisted domain passes",
+  );
+  assert.strictEqual(
+    await enforceFocus(7, "http://[::1]:8180/"),
+    false,
+    "IPv6 loopback is skipped",
+  );
+  assert.strictEqual(
+    fetchLog.length,
+    fetchesBefore,
+    "enforcement never waits on the network",
+  );
+  assert.strictEqual(
+    tabUpdates.length,
+    updatesBefore + 1,
+    "only the blocked tab is replaced",
+  );
+
+  // 7. A stopped lock releases immediately.
+  await globalThis.browser.storage.local.set({
+    [focusKey]: {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  assert.strictEqual(
+    await enforceFocus(8, "https://blocked.test/again"),
+    false,
+    "inactive lock stops enforcement",
+  );
 
   console.log("tracking tests passed");
 })().catch((error) => {

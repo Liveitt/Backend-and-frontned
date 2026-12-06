@@ -59,7 +59,9 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     total_focus = sum(row.focus_minutes for row in rows)
     total_screen = sum(row.screen_minutes for row in rows)
     avg_focus = round(total_focus / days)
-    avg_score = round(sum(row.score for row in rows) / max(1, len(rows)))
+    # Same denominator as avg_focus: scoring only rows that had data made a
+    # 30-day summary report one recorded day as the period average.
+    avg_score = round(sum(row.score for row in rows) / max(1, days))
     prev_focus = sum(row.focus_minutes for row in previous)
     prev_avg = prev_focus / days if days else 0
     # Same rule as insights._pct: no previous focus means there is nothing

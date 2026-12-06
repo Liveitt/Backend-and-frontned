@@ -51,14 +51,17 @@ export function Heatmap({
   onSelectDay,
   noun = "focus",
   remainder = "other screen",
+  today,
 }: {
   data: HeatmapData;
   onSelectDay?: (date: string) => void;
   noun?: string;
   remainder?: string;
+  /** Server local date (YYYY-MM-DD); defaults to the browser's date. */
+  today?: string;
 }) {
   const [tip, setTip] = useState<Tip | null>(null);
-  const todayIso = new Date().toLocaleDateString("en-CA");
+  const todayIso = today ?? new Date().toLocaleDateString("en-CA");
 
   const showTip = (
     event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>,

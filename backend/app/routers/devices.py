@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
@@ -15,14 +17,28 @@ class DeviceCreate(BaseModel):
     name: str = Field(default="Device", max_length=80)
 
 
+def _iso_utc(value: datetime | None) -> str | None:
+    """Serialise a naive-UTC device timestamp with an explicit offset.
+
+    ``created_at``/``last_seen`` are written with ``datetime.utcnow()`` (no
+    tzinfo); without the ``Z`` the browser parses them as local time and the
+    Settings "last seen" line is shifted by the client's UTC offset.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
 def _payload(device: Device) -> dict:
     return {
         "id": device.id,
         "name": device.name,
         "token_hint": device.token_hint,
         "bound": bool(device.device_id),
-        "created_at": device.created_at.isoformat() if device.created_at else None,
-        "last_seen": device.last_seen.isoformat() if device.last_seen else None,
+        "created_at": _iso_utc(device.created_at),
+        "last_seen": _iso_utc(device.last_seen),
         "revoked": device.revoked,
         "revoked_reason": device.revoked_reason,
     }

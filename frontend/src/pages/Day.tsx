@@ -261,7 +261,7 @@ export function DayPage() {
         name: "others",
         value: bRestMinutes,
         share: (bRestMinutes / Math.max(1, bTotal)) * 100,
-        detail: "<1%",
+        detail: `${Math.round((bRestMinutes / Math.max(1, bTotal)) * 100)}%`,
       });
     }
     return (
@@ -498,7 +498,7 @@ export function DayPage() {
           <StatRing
             value={peakHourLabel ?? "—"}
             label="busiest hour"
-            fraction={peakHourVal > 0 ? 0.85 : 0}
+            fraction={0}
           />
         </div>
         <div className="avg-trio">

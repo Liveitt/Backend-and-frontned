@@ -120,8 +120,25 @@ export function PrivacyPage() {
             navigation group is expanded.
           </li>
           <li>
-            <code>liveit.home.simple</code> remembers whether Home opens in the
-            simple or detailed view.
+            <code>liveit.activity.simple</code> remembers whether Activity opens
+            in the simple or detailed view.
+          </li>
+          <li>
+            <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses —
+            your usage and browsing reports — so pages paint instantly. It is
+            cleared when you sign out or switch accounts.
+          </li>
+          <li>
+            <code>liveit.focus.pending</code> holds a focus block that is
+            waiting to be logged.
+          </li>
+          <li>
+            <code>liveit.pair.backoff</code> remembers when to retry connecting
+            the browser extension.
+          </li>
+          <li>
+            <code>liveit.extension.skip</code> remembers that you chose to
+            continue without the extension.
           </li>
           <li>
             <code>liveit.recent-pages</code> keeps the last few dashboard pages
@@ -534,8 +551,26 @@ export function CookiePolicyPage() {
             navigation group is expanded.
           </li>
           <li>
-            <code>liveit.home.simple</code> remembers whether Home opens in the
-            simple or detailed view.
+            <code>liveit.activity.simple</code> remembers whether Activity opens
+            in the simple or detailed view.
+          </li>
+          <li>
+            <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses
+            (your usage and browsing reports) so pages paint instantly. Only
+            your own signed-in responses are stored, keyed by build, and the
+            cache is cleared on sign-out or account switch.
+          </li>
+          <li>
+            <code>liveit.focus.pending</code> holds a focus block that is
+            waiting to be logged.
+          </li>
+          <li>
+            <code>liveit.pair.backoff</code> remembers when to retry connecting
+            the browser extension.
+          </li>
+          <li>
+            <code>liveit.extension.skip</code> remembers that you chose to
+            continue without the extension.
           </li>
           <li>
             <code>liveit.recent-pages</code> stores the last few dashboard pages

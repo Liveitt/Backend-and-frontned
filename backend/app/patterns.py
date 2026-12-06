@@ -42,7 +42,7 @@ def _session_hourly(
     sessions: list[tuple[date, datetime, datetime, int]],
 ) -> dict[tuple[date, int], int]:
     hourly: dict[tuple[date, int], int] = defaultdict(int)
-    for day, start, end, _minutes in sessions:
+    for _day, start, end, _minutes in sessions:
         cursor = start
         while cursor < end:
             boundary = (
@@ -50,7 +50,9 @@ def _session_hourly(
                 + timedelta(hours=1)
             )
             slice_end = min(end, boundary)
-            hourly[(day, cursor.hour)] += int(
+            # Bucket by the slice's own date: a session crossing midnight must
+            # not credit its after-midnight minutes to the day it started.
+            hourly[(cursor.date(), cursor.hour)] += int(
                 (slice_end - cursor).total_seconds() // 60
             )
             cursor = slice_end

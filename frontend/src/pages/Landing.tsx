@@ -337,7 +337,7 @@ export function LandingPage() {
               Open dashboard
             </a>
           ) : config?.google ? (
-            <a className="landing-nav-link" href="/api/auth/google/login">
+            <a className="landing-nav-link" href={`${API_BASE}/api/auth/google/login`}>
               Sign in
             </a>
           ) : (
@@ -387,7 +387,10 @@ export function LandingPage() {
           ) : (
             <>
               {config.google ? (
-                <a className="google-btn google-btn-large" href="/api/auth/google/login">
+                <a
+                  className="google-btn google-btn-large"
+                  href={`${API_BASE}/api/auth/google/login`}
+                >
                   <GoogleMark />
                   Start Free with Google
                 </a>

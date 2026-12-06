@@ -104,6 +104,19 @@ save.addEventListener("click", async () => {
   save.disabled = true;
   connectionStatus.textContent = "Saving…";
   connectionStatus.style.color = "#aaa294";
+  // A custom/self-hosted backend lives outside the declared host list, so it
+  // needs host permission at runtime. This click is a user gesture; asking
+  // anywhere else is ignored by the browser.
+  try {
+    const origin = new URL(
+      backendUrl.value.trim() || DEFAULT_BACKEND,
+    ).origin;
+    if (origin.startsWith("http")) {
+      await ext.permissions.request({ origins: [`${origin}/*`] });
+    }
+  } catch {
+    /* keep saving: sync will surface a permission failure */
+  }
   const result = await send({
     type: "liveit-settings",
     settings: {
@@ -142,9 +155,11 @@ sync.addEventListener("click", async () => {
   if (!result) {
     status.textContent = "The tracker service is starting…";
   } else if (result.ok) {
-    status.textContent = `Synced ${result.sites} sites · ${formatMinutes(
-      result.minutes,
-    )}.`;
+    status.textContent = result.skipped
+      ? "Already up to date — nothing new."
+      : `Synced ${result.sites ?? 0} sites · ${formatMinutes(
+          result.minutes ?? 0,
+        )}.`;
   } else if (result.reason === "empty") {
     status.textContent = "Nothing tracked yet today.";
   } else if (result.reason === "missing-token") {

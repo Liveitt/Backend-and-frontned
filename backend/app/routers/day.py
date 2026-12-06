@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -10,7 +10,14 @@ from ..focus_split import (
     is_focus_app,
     manual_focus_minutes,
 )
-from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..models import (
+    AppSession,
+    AppUsage,
+    DailyStat,
+    FocusSession,
+    HourlyStat,
+    Profile,
+)
 from ..scope import current_user_id, ensure_profile
 
 router = APIRouter(prefix="/api", tags=["day"])
@@ -156,7 +163,29 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
                 (slice_end - cursor).total_seconds() // 60
             )
             cursor = slice_end
-    if session_rows:
+    # Manual focus-timer minutes are part of the day's focus total, so they
+    # belong in the hourly focus series as well.
+    manual_rows = db.scalars(
+        select(FocusSession).where(
+            FocusSession.started_at >= datetime.combine(day, time.min),
+            FocusSession.started_at
+            < datetime.combine(day + timedelta(days=1), time.min),
+        )
+    ).all()
+    for session in manual_rows:
+        cursor = session.started_at
+        end = cursor + timedelta(minutes=session.minutes)
+        while cursor < end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(end, boundary)
+            hour_focus[cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
+    if session_rows or manual_rows:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly
         ]

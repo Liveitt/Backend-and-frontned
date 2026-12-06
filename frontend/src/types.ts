@@ -463,6 +463,9 @@ export interface AppAnalysis {
   end: string;
   summary: {
     total_minutes: number;
+    /** Minutes covered by logged sessions (may trail total_minutes when
+     *  visits are shorter than a minute or sessions were capped). */
+    sessions_total_minutes?: number;
     daily_avg_minutes: number;
     active_daily_avg_minutes: number;
     share_of_screen_pct: number;
@@ -559,6 +562,9 @@ export interface BrowserCategory {
 
 export interface BrowserReport extends AppAnalysis {
   has_data: boolean;
+  /** Server's local "today" (YYYY-MM-DD); anchors budget/heatmap when the
+   *  browser's timezone differs from the backend's. */
+  today?: string;
   domains: BrowserDomain[];
   categories: BrowserCategory[];
 }
@@ -694,6 +700,7 @@ export interface TrackingSourceStatus {
 }
 
 export interface SetupStatus {
+  today?: string;
   phone: TrackingSourceStatus;
   browser: TrackingSourceStatus;
 }

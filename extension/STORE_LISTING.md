@@ -101,9 +101,13 @@ Everything below matches what is being submitted for **version 1.0.0**.
 
 ### Pre-submit test
 
-In Firefox open `about:debugging#/runtime/this-firefox` → **Load Temporary
-Add-on** → pick `extension/manifest.json`. Browse a little and confirm minutes
-and visits land on the dashboard's Browser page.
+Build the Firefox package first (`bash extension/build.sh`), unzip
+`frontend/public/liveit-firefox.zip` into a scratch folder, then open Firefox:
+`about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → pick the
+**unzipped** folder's `manifest.json`. Do not load `extension/manifest.json`
+directly — the source manifest declares a service worker, which Firefox ignores,
+so the add-on would load with no background script. Browse a little and confirm
+minutes and visits land on the dashboard's Browser page.
 
 ### Form values (Submit a New Add-on → Describe Add-on)
 

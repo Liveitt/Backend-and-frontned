@@ -86,13 +86,32 @@ class Settings:
     AUDIT_LOG_ENABLED: bool
     AUDIT_LOG_PATH: str
 
+    # Sliding inactivity expiry for paired device tokens (phone/extension).
+    DEVICE_TOKEN_DAYS: int
+
     @property
     def is_prod(self) -> bool:
         return self.ENV in {"prod", "staging"}
 
 
+# APP_ENV accepts common aliases so a deployment that sets "production"
+# still gets production behaviour (docs off, HSTS on, localhost CORS off).
+_APP_ENV_ALIASES = {
+    "production": "prod",
+    "prod": "prod",
+    "staging": "staging",
+    "stage": "staging",
+    "development": "dev",
+    "local": "dev",
+    "dev": "dev",
+    "testing": "test",
+    "test": "test",
+}
+
+
 def _load() -> Settings:
     env = os.getenv("APP_ENV", os.getenv("ENV", "dev")).strip().lower()
+    env = _APP_ENV_ALIASES.get(env, env)
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
     return Settings(
         APP_NAME=os.getenv("APP_NAME", "Liveit"),
@@ -129,6 +148,7 @@ def _load() -> Settings:
         AUDIT_LOG_ENABLED=_env_bool("AUDIT_LOG_ENABLED", True),
         AUDIT_LOG_PATH=os.getenv("AUDIT_LOG_PATH", "").strip()
         or _default_audit_path(),
+        DEVICE_TOKEN_DAYS=_env_int("DEVICE_TOKEN_DAYS", 180, 1),
     )
 
 

@@ -140,6 +140,7 @@ export function ActivityPage() {
           status={setupStatus.data}
           onRefresh={refreshAll}
           refreshing={overview.loading || browserReport.loading}
+          error={!!setupStatus.error}
         />
 
         {phoneHasData && (
@@ -472,6 +473,20 @@ export function ActivityPage() {
                 </tbody>
               </table>
             </div>
+          </motion.section>
+        )}
+        {browserReport.error && !browserReport.data && (
+          <motion.section className="card">
+            <p className="empty-note">
+              Couldn&apos;t load your browser sites — check your connection.{" "}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => browserReport.reload()}
+              >
+                Try again
+              </button>
+            </p>
           </motion.section>
         )}
         {!phoneHasData &&

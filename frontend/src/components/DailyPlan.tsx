@@ -23,11 +23,20 @@ export function DailyPlan() {
   const [pending, setPending] = useState<string | null>(null);
   const [intentionSaving, setIntentionSaving] = useState(false);
   const savedIntention = useRef("");
+  const intentionRef = useRef("");
   const goalInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!data) return;
+    // Never clobber text the person is typing or has not saved yet. The
+    // cached response paints first and is replaced by a fresh one a moment
+    // later; without this guard that refresh wiped mid-sentence input.
+    if (intentionRef.current !== savedIntention.current) {
+      savedIntention.current = data.intention;
+      return;
+    }
     setIntention(data.intention);
+    intentionRef.current = data.intention;
     savedIntention.current = data.intention;
   }, [data]);
 
@@ -41,11 +50,15 @@ export function DailyPlan() {
         body: JSON.stringify({ text: value }),
       });
       savedIntention.current = value;
-      setIntention(value);
+      // Only mirror the saved value when nothing new was typed meanwhile.
+      if (intentionRef.current === value) {
+        setIntention(value);
+        intentionRef.current = value;
+      }
       toast(value ? "Intention saved" : "Intention cleared");
     } catch {
+      // Keep whatever is on screen; a failed save must not erase typing.
       toast("Could not save that intention");
-      setIntention(savedIntention.current);
     } finally {
       setIntentionSaving(false);
     }
@@ -163,7 +176,10 @@ export function DailyPlan() {
               maxLength={280}
               value={intention}
               placeholder="What would make today feel complete?"
-              onChange={(event) => setIntention(event.target.value)}
+              onChange={(event) => {
+                setIntention(event.target.value);
+                intentionRef.current = event.target.value;
+              }}
               onBlur={saveIntention}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {

@@ -408,7 +408,7 @@ export function AnalysisBlock({
             {siteMode
               ? ` · ${summary.apps} ${summary.apps === 1 ? "site" : "sites"}`
               : !isOverall
-                ? ` · ${summary.share_of_screen_pct}% of screen time`
+                ? ` · ${summary.share_of_screen_pct}% of phone time`
                 : ""}
           </p>
           <div className="analysis-chips">
@@ -637,7 +637,7 @@ export function AnalysisBlock({
       )}
 
       <SessionTimeline
-        key={`${data.days}-${data.start}`}
+        key={`${data.days}-${data.start}-${data.package}-${data.app_name}`}
         data={data}
         siteMode={siteMode}
       />

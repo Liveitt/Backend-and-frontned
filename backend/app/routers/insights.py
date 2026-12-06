@@ -479,6 +479,19 @@ def insights(
             }
         )
 
+    all_active_days = {
+        row[0]
+        for row in db.execute(
+            select(
+                DailyStat.day,
+                DailyStat.raw_screen_minutes,
+                DailyStat.screen_minutes,
+                DailyStat.focus_app_minutes,
+            )
+        ).all()
+        if (row[1] or (row[2] + row[3])) > 0
+    }
+
     patterns = build_patterns(
         start=start,
         today=today,
@@ -495,6 +508,7 @@ def insights(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
+        all_active_days=all_active_days,
     )
 
     return {

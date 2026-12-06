@@ -174,8 +174,18 @@ function AuthSplash() {
 }
 
 function Protected({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, error, refresh } = useAuth();
   if (loading) return <AuthSplash />;
+  if (error && !user) {
+    return (
+      <div className="auth-splash">
+        <p>{error}</p>
+        <button type="button" className="btn" onClick={() => void refresh()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/" replace />;
   return <>{children}</>;
 }

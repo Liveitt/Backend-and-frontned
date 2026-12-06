@@ -7,7 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { DonateLink } from "../components/DonateLink";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
-import { useApi, clearApiCache } from "../hooks";
+import { useApi } from "../hooks";
 import { API_BASE, api } from "../api";
 import type {
   DeviceCreateResponse,
@@ -169,7 +169,6 @@ export function SettingsPage() {
         }),
       });
       toast("Goals and rhythm preferences saved");
-      clearApiCache();
       reload();
     } catch {
       toast("Could not save goals");
@@ -267,7 +266,6 @@ export function SettingsPage() {
         }),
       )
       .then(() => {
-        clearApiCache();
         reload();
       })
       .catch(() => {

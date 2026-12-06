@@ -2,7 +2,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from ..focus_split import (
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile, require_device_user
 from ..scoring import focus_score
+from ..timeutil import local_naive
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -99,6 +100,11 @@ class SessionPayload(BaseModel):
     start: datetime
     end: datetime
     minutes: int = Field(default=1, ge=1, le=1440)
+
+    @field_validator("start", "end")
+    @classmethod
+    def _local_time(cls, value: datetime) -> datetime:
+        return local_naive(value)
 
 
 class UsagePayload(BaseModel):

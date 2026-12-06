@@ -289,6 +289,8 @@ Install:
 4. Reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
 5. Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
+Automatic pairing only runs from the hosted dashboard (`liveit.fastapicloud.dev`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, paste a device token from **Settings → Device connection**. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active phone or extension renews its own token automatically.
+
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
 On desktop, the dashboard detects the extension and does not let a focus timer start without it; first-time desktop visitors get a dismissible strip suggesting the extension install. While a Liveit focus lock is active, the extension checks the public `/api/focus/lock` state and replaces any non-exempt top-level site with a full-page focus screen. Exempt websites are managed from **Settings → Focus mode → Allowed websites**; a domain also covers its subdomains. The dashboard itself is always allowed. Ending the focus timer releases blocked tabs back to their site.
@@ -471,6 +473,7 @@ Configuration knobs are in `.env.example`:
 | `RATE_LIMIT_SENSITIVE_PER_MINUTE` | `120` | Auth, ingest and token-rotation limit |
 | `AUDIT_LOG_ENABLED` | `true` | Write audit events |
 | `AUDIT_LOG_PATH` | `/data/audit.jsonl` | Docker path on the data volume |
+| `DEVICE_TOKEN_DAYS` | `180` | Sliding inactivity expiry for paired device tokens |
 
 The limiter is per process. Liveit runs one Uvicorn worker, so this is a real global limit; if you
 scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false`.

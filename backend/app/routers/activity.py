@@ -1,6 +1,6 @@
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
-from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..models import (
+    AppSession,
+    AppUsage,
+    DailyStat,
+    FocusSession,
+    HourlyStat,
+    Profile,
+)
 from ..scope import ensure_profile
 from ..scoring import current_streak, level_for, longest_streak
 
@@ -86,7 +93,9 @@ def _range_stats(
         "phone_hours": round(phone / 60, 1),
         "score": round(sum(scored) / len(scored)) if scored else 0,
         "peak_day": (
-            {"date": peak.day.isoformat(), "minutes": peak.focus_minutes} if peak else None
+            {"date": peak.day.isoformat(), "minutes": peak.focus_minutes}
+            if peak and peak.focus_minutes > 0
+            else None
         ),
         "current_streak": streak,
         "longest_streak": longest,
@@ -235,7 +244,33 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
                 + timedelta(hours=1)
             )
             slice_end = min(session.end, boundary)
-            focus_by_day[session.day][cursor.hour] += int(
+            # Slice by the bucket's own day so midnight-crossing sessions do
+            # not credit after-midnight minutes to the previous day.
+            focus_by_day[cursor.date()][cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
+
+    # Manual focus-timer minutes are focus time but never phone screen time,
+    # so they raise the hourly focus value without lowering the phone total.
+    manual_by_day: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
+    manual_sessions = db.scalars(
+        select(FocusSession).where(
+            FocusSession.started_at >= datetime.combine(start, time.min),
+            FocusSession.started_at
+            < datetime.combine(today + timedelta(days=1), time.min),
+        )
+    ).all()
+    for session in manual_sessions:
+        cursor = session.started_at
+        end = cursor + timedelta(minutes=session.minutes)
+        while cursor < end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(end, boundary)
+            manual_by_day[cursor.date()][cursor.hour] += int(
                 (slice_end - cursor).total_seconds() // 60
             )
             cursor = slice_end
@@ -249,11 +284,13 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
         for hour in range(24):
             stat = by_key.get((day, hour))
             phone = stat.screen_minutes if stat else 0
+            manual = manual_by_day[day][hour]
             if day in days_with_sessions:
-                value = focus_by_day[day][hour]
-                screen = max(0, phone - value)
+                session_focus = focus_by_day[day][hour]
+                value = session_focus + manual
+                screen = max(0, phone - session_focus)
             else:
-                value = stat.focus_minutes if stat else 0
+                value = (stat.focus_minutes if stat else 0) + manual
                 screen = phone
             hours.append(
                 {

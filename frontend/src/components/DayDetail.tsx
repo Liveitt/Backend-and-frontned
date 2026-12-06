@@ -25,6 +25,7 @@ import { CategoryBreakdown } from "./CategoryBreakdown";
 import { useApi } from "../hooks";
 import type { DayDetailResponse } from "../types";
 import { formatMinutes, formatNumber, longDate, pad } from "../utils";
+import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 
 const axisTick = { fill: "#938a7d", fontSize: 11 };
 
@@ -63,12 +64,13 @@ export function DayDetail({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const focusBefore = document.activeElement as HTMLElement | null;
+    lockBodyScroll();
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = previous;
+      unlockBodyScroll();
       window.removeEventListener("keydown", onKey);
+      focusBefore?.focus?.();
     };
   }, [onClose]);
 
@@ -84,6 +86,7 @@ export function DayDetail({
   return createPortal(
     <motion.div
       className="day-modal-backdrop"
+      data-modal-open
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

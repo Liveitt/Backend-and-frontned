@@ -24,6 +24,7 @@ export interface AuthUser {
 interface AuthValue {
   user: AuthUser | null;
   loading: boolean;
+  error: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -31,6 +32,7 @@ interface AuthValue {
 const AuthContext = createContext<AuthValue>({
   user: null,
   loading: true,
+  error: null,
   refresh: async () => undefined,
   logout: async () => undefined,
 });
@@ -42,37 +44,52 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE}/api/auth/me`, {
-        credentials: "include",
-        headers: { Accept: "application/json" },
-      });
-      if (response.ok) {
-        const payload = (await response.json()) as { user: AuthUser | null };
-        const nextId = payload.user?.id ?? null;
-        const previous = apiCacheUser();
-        if (nextId === null || (previous && previous !== String(nextId))) {
-          // Never let one account see the previous account's cached pages on
-          // a shared browser. On a first load with no marker, keep the cache
-          // so the dashboard can still paint instantly.
-          clearApiCache();
+    setError(null);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await fetch(`${API_BASE}/api/auth/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        });
+        if (response.ok) {
+          const payload = (await response.json()) as { user: AuthUser | null };
+          const nextId = payload.user?.id ?? null;
+          const previous = apiCacheUser();
+          if (nextId === null || (previous && previous !== String(nextId))) {
+            // Never let one account see the previous account's cached pages on
+            // a shared browser. On a first load with no marker, keep the cache
+            // so the dashboard can still paint instantly.
+            clearApiCache();
+          }
+          setApiCacheUser(nextId);
+          setUser(payload.user ?? null);
+          setLoading(false);
+          return;
         }
-        setApiCacheUser(nextId);
-        setUser(payload.user ?? null);
-      } else if (response.status === 401 || response.status === 403) {
-        clearApiCache();
-        setApiCacheUser(null);
-        setUser(null);
+        if (response.status === 401 || response.status === 403) {
+          clearApiCache();
+          setApiCacheUser(null);
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+        // A 5xx is transient: retry below instead of signing the user out.
+      } catch {
+        // Network blip: retry below.
       }
-      // A 5xx or a network blip must not sign the user out of the open tab;
-      // keep the last known user and let the next request retry.
-    } catch {
-      // Keep the current user on a transient network failure.
-    } finally {
-      setLoading(false);
+      if (attempt < 2) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1200 * (attempt + 1)),
+        );
+      }
     }
+    // Keep the last known user; only surface the failure when we never had
+    // one (otherwise the open tab would drop to the landing page).
+    setError("Couldn't reach Liveit. Check your connection and try again.");
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -109,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, refresh, logout }}>
+    <AuthContext.Provider value={{ user, loading, error, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -12,7 +12,7 @@ import hashlib
 import secrets
 import time
 from contextvars import ContextVar, Token
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, event, select, update
@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from .core.audit import audit
+from .core.settings import settings
 from .models import AuthSession, Device, Profile, User, UserOwned
 
 _current_user_id: ContextVar[int | None] = ContextVar(
@@ -105,6 +106,8 @@ def issue_device_token(db: Session, user_id: int, name: str) -> tuple[Device, st
         name=(name.strip() or "Device")[:80],
         token_hash=hash_token(raw),
         token_hint=token_hint(raw),
+        expires_at=datetime.utcnow()
+        + timedelta(days=settings.DEVICE_TOKEN_DAYS),
     )
     db.add(device)
     db.commit()
@@ -138,6 +141,12 @@ def device_from_token(
     )
     if device is None:
         return None, None, "invalid"
+
+    now = datetime.utcnow()
+    if device.expires_at is not None and device.expires_at < now:
+        # Sliding inactivity expiry. The dashboard re-pairs automatically on
+        # the next sync, so an active device never notices.
+        return None, device, "expired"
     device_id = device_id[:120]
     if not device_id:
         return None, device, "device-required"
@@ -146,6 +155,7 @@ def device_from_token(
     if device.device_id is None:
         device.device_id = device_id
         device.last_seen = now
+        device.expires_at = now + timedelta(days=settings.DEVICE_TOKEN_DAYS)
         # No IP: binding uses the random device id; storing addresses
         # would keep personal data nothing ever reads.
         db.commit()
@@ -177,6 +187,8 @@ def device_from_token(
         or (now - device.last_seen).total_seconds() > 60
     ):
         device.last_seen = now
+        # Sliding renewal: any use pushes the expiry out again.
+        device.expires_at = now + timedelta(days=settings.DEVICE_TOKEN_DAYS)
         db.commit()
     return db.get(User, device.user_id), device, "ok"
 
@@ -196,6 +208,7 @@ def session_user_from_request(request: Request, db: Session) -> User | None:
 _DEVICE_ERRORS = {
     "missing": "Missing device token",
     "invalid": "Invalid or revoked device token",
+    "expired": "Device token expired. Re-pair this device to continue.",
     "device-required": "Device identifier required",
     "device-mismatch": (
         "Device mismatch. All device tokens and browser sessions for this "

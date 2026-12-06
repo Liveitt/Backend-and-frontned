@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 import {
   Activity,
   ArrowDown,
@@ -153,12 +154,18 @@ export function CommandPalette() {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        // A day report is already a modal; opening the palette behind it
+        // would hide the input and stack two scroll locks.
+        if (document.querySelector("[data-modal-open]")) return;
         setOpen((value) => !value);
       } else if (event.key === "Escape") {
         setOpen(false);
       }
     };
-    const onCommand = () => setOpen(true);
+    const onCommand = () => {
+      if (document.querySelector("[data-modal-open]")) return;
+      setOpen(true);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("liveit:command", onCommand);
     return () => {
@@ -177,11 +184,12 @@ export function CommandPalette() {
     setQuery("");
     setActive(0);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const focusBefore = document.activeElement as HTMLElement | null;
+    lockBodyScroll();
     return () => {
       window.clearTimeout(timer);
-      document.body.style.overflow = previous;
+      unlockBodyScroll();
+      focusBefore?.focus?.();
     };
   }, [open]);
 

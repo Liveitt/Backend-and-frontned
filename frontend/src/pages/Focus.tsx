@@ -265,10 +265,16 @@ export function FocusPage() {
     }
     if (!lockWasActive.current) return;
     lockWasActive.current = false;
+    // Natural expiry is a completion, not an external stop: leave the
+    // pending record alone so the completion path can log the block. The
+    // clock tick already reaches zero and finishes it.
+    const deadline = endAt.current;
+    if (deadline !== null && Date.now() >= deadline) {
+      return;
+    }
     endAt.current = null;
-    // Stopped from the popup or another tab (or expired while this tab
-    // slept): the block never finished here, so drop its pending
-    // log instead of letting the shell report a full block later.
+    // Stopped from the popup or another tab before the deadline: the block
+    // never finished here, so drop its pending log.
     clearPendingFocus();
     pendingStored.current = false;
     if (!running || phase !== "focus") return;

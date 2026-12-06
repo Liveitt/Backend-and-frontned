@@ -17,10 +17,13 @@ aggregate to your own Liveit backend.
 
 ### Firefox (free, temporary until store-signed)
 
-1. Download and unzip the same zip.
+1. Use `frontend/public/liveit-firefox.zip` (built by `build.sh` — it rewrites
+   the manifest to `background.scripts`, which Firefox requires), and unzip it.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Choose **Load Temporary Add-on** and pick `manifest.json` inside the
-   unzipped folder.
+   unzipped folder. Loading `extension/manifest.json` from the source tree does
+   **not** work — it declares a service worker, which Firefox ignores, so the
+   add-on would start with no background script.
 4. Note: stock Firefox removes temporary add-ons on every restart. The
    permanent fix is publishing on
    [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome

@@ -2,14 +2,14 @@ import hashlib
 import secrets
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import inspect, text
+from sqlalchemy import MetaData, UniqueConstraint, inspect, text
 
 from .core import (
     configure_logging,
@@ -59,22 +59,42 @@ PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
 # device token (the extension popup's emergency exit).
 PUBLIC_DEVICE_WRITES = {"/api/focus/lock"}
 
+# Every table that gained a user_id column in the isolation migration.
+DATA_TABLES = (
+    "daily_stats",
+    "app_usage",
+    "hourly_stats",
+    "goals",
+    "day_plans",
+    "focus_sessions",
+    "profile",
+    "app_sessions",
+    "browser_usage",
+    "browser_sessions",
+)
+
 
 def _ensure_profile_columns() -> None:
     """Tiny forward-only migration for the single-user SQLite database."""
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
+    # DDL must be dialect-correct: PostgreSQL rejects SQLite's DATETIME and a
+    # bare "BOOLEAN DEFAULT 1", and a failed ALTER here blocks every startup.
+    postgres = engine.dialect.name == "postgresql"
+    true = "TRUE" if postgres else "1"
+    false = "FALSE" if postgres else "0"
+    timestamp = "TIMESTAMP" if postgres else "DATETIME"
     additions = {
         "profile": {
-            "track_apps": "BOOLEAN DEFAULT 1",
-            "track_opens": "BOOLEAN DEFAULT 1",
-            "track_touches": "BOOLEAN DEFAULT 1",
-            "track_reels": "BOOLEAN DEFAULT 1",
-            "overlay_bubble": "BOOLEAN DEFAULT 0",
+            "track_apps": f"BOOLEAN DEFAULT {true}",
+            "track_opens": f"BOOLEAN DEFAULT {true}",
+            "track_touches": f"BOOLEAN DEFAULT {true}",
+            "track_reels": f"BOOLEAN DEFAULT {true}",
+            "overlay_bubble": f"BOOLEAN DEFAULT {false}",
             "sync_interval_minutes": "INTEGER DEFAULT 15",
             "focus_allowed_packages": "TEXT DEFAULT '[]'",
             "focus_allowed_domains": "TEXT DEFAULT '[]'",
-            "focus_lock_until": "DATETIME",
+            "focus_lock_until": timestamp,
             "focus_lock_label": "TEXT DEFAULT ''",
             "late_night_start": "INTEGER DEFAULT 22",
             "late_night_end": "INTEGER DEFAULT 6",
@@ -106,19 +126,11 @@ def _ensure_user_isolation() -> None:
     the best available owner for the old shared workspace. Every other account
     starts empty and gets its own profile and device token the first time it
     signs in.
+
+    Returns the account that claimed the legacy (``user_id IS NULL``) rows,
+    so the quarantine step can move exactly those rows and nothing else.
     """
-    data_tables = [
-        "daily_stats",
-        "app_usage",
-        "hourly_stats",
-        "goals",
-        "day_plans",
-        "focus_sessions",
-        "profile",
-        "app_sessions",
-        "browser_usage",
-        "browser_sessions",
-    ]
+    data_tables = DATA_TABLES
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     if not tables:
@@ -227,8 +239,8 @@ def _ensure_user_isolation() -> None:
         "hourly_stats": ("uq_hour_user_day", ["user_id", "day", "hour"]),
         "day_plans": ("uq_plan_user_day", ["user_id", "day"]),
         "browser_usage": (
-            "uq_browser_user_day_domain",
-            ["user_id", "day", "browser", "domain"],
+            "uq_browser_user_day_device_domain",
+            ["user_id", "day", "browser", "device", "domain"],
         ),
         "profile": ("uq_profile_user", ["user_id"]),
     }
@@ -258,6 +270,186 @@ def _ensure_user_isolation() -> None:
                         f"ON {table} (user_id)"
                     )
                 )
+
+    return owner_id
+
+
+def _model_unique_column_sets(table) -> set[frozenset[str]]:
+    """Every uniqueness rule the current model declares for a table."""
+    sets: set[frozenset[str]] = set()
+    for constraint in table.constraints:
+        if isinstance(constraint, UniqueConstraint):
+            sets.add(frozenset(column.name for column in constraint.columns))
+    for index in table.indexes:
+        if index.unique:
+            sets.add(frozenset(column.name for column in index.columns))
+    return sets
+
+
+def _missing_column_literal(column) -> str:
+    """SQL literal for a required column the legacy table never had."""
+    default = getattr(column, "default", None)
+    arg = getattr(default, "arg", None)
+    if arg is not None and not callable(arg):
+        return "'" + str(arg).replace("'", "''") + "'"
+    try:
+        python_type = column.type.python_type
+    except NotImplementedError:
+        return "NULL"
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+
+    if python_type in {bool, int, float}:
+        return "0"
+    if python_type is str:
+        return "''"
+    if python_type is _datetime:
+        return "CURRENT_TIMESTAMP"
+    if python_type is _date:
+        return "CURRENT_DATE"
+    try:
+        from decimal import Decimal
+
+        if python_type is Decimal:
+            return "0"
+    except ImportError:
+        pass
+    return "NULL"
+
+
+def _rebuild_sqlite_table(connection, name: str) -> None:
+    """Recreate one SQLite table from the current model.
+
+    SQLite has no ALTER TABLE ... DROP CONSTRAINT, so the only way to remove
+    a legacy single-user UNIQUE constraint is to rebuild the table. The new
+    table is created under a temporary name so the old table's internal
+    indexes cannot collide with the rebuilt ones.
+    """
+    table = Base.metadata.tables[name]
+    legacy = f"{name}__legacy"
+    temp = f"{name}__new"
+    # SQLite index names are database-wide; drop the old explicit indexes so
+    # the model's indexes can take their names back.
+    for row in connection.exec_driver_sql(
+        f'PRAGMA index_list("{name}")'
+    ).fetchall():
+        index_name, origin = row[1], row[3]
+        if origin == "c":
+            connection.exec_driver_sql(f'DROP INDEX "{index_name}"')
+    connection.exec_driver_sql(f'ALTER TABLE "{name}" RENAME TO "{legacy}"')
+    new_table = table.to_metadata(MetaData(), name=temp)
+    new_table.create(bind=connection)
+    old_columns = {
+        column["name"] for column in inspect(connection).get_columns(legacy)
+    }
+    insert_columns: list[str] = []
+    select_expressions: list[str] = []
+    for column in new_table.columns:
+        if column.name in old_columns:
+            insert_columns.append(f'"{column.name}"')
+            select_expressions.append(f'"{column.name}"')
+        elif not column.nullable:
+            # A required column added since the legacy schema needs a value.
+            insert_columns.append(f'"{column.name}"')
+            select_expressions.append(_missing_column_literal(column))
+    columns = ", ".join(insert_columns)
+    expressions = ", ".join(select_expressions)
+    connection.exec_driver_sql(
+        f'INSERT INTO "{temp}" ({columns}) SELECT {expressions} FROM "{legacy}"'
+    )
+    connection.exec_driver_sql(f'DROP TABLE "{legacy}"')
+    connection.exec_driver_sql(f'ALTER TABLE "{temp}" RENAME TO "{name}"')
+
+
+def _ensure_browser_device() -> None:
+    """Bucket browser rows per paired device, not just per browser family.
+
+    Two Chrome installs on one account used to share a (user, day, browser)
+    bucket, and the backend replaces buckets on sync, so whichever synced
+    last erased the other's day. The device id comes from the authenticated
+    X-Liveit-Device header.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as connection:
+        for table in ("browser_usage", "browser_sessions"):
+            if table not in tables:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if "device" not in columns:
+                connection.execute(
+                    text(f"ALTER TABLE {table} ADD COLUMN device VARCHAR(120) DEFAULT ''")
+                )
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            # A model-created index is backed by a UNIQUE CONSTRAINT and
+            # cannot be dropped with DROP INDEX; a migration-created one is a
+            # plain index. Clear both forms before rebuilding the rule.
+            for name in (
+                "uq_browser_user_day_domain",
+                "uq_browser_user_day_device_domain",
+            ):
+                connection.execute(
+                    text(
+                        f'ALTER TABLE browser_usage '
+                        f'DROP CONSTRAINT IF EXISTS "{name}"'
+                    )
+                )
+                connection.execute(text(f'DROP INDEX IF EXISTS "{name}"'))
+            connection.execute(
+                text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS '
+                    '"uq_browser_user_day_device_domain" ON browser_usage '
+                    "(user_id, day, browser, device, domain)"
+                )
+            )
+
+
+def _rebuild_legacy_sqlite_uniques() -> None:
+    """Drop the pre-isolation single-user UNIQUE constraints on SQLite.
+
+    Only PostgreSQL can drop the old constraints directly, so existing local
+    SQLite databases keep them and a second account syncing a day the old
+    workspace already has would hit IntegrityError. Rebuild affected tables
+    once from the current models instead. Uniqueness rules the model still
+    declares (for example the unique token columns) are left alone.
+    """
+    if engine.dialect.name != "sqlite":
+        return
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    affected: list[str] = []
+    for table_name in DATA_TABLES:
+        if table_name not in tables:
+            continue
+        model_sets = _model_unique_column_sets(Base.metadata.tables[table_name])
+        legacy = False
+        for index in inspector.get_indexes(table_name):
+            columns = set(index.get("column_names") or [])
+            if (
+                index.get("unique")
+                and "user_id" not in columns
+                and frozenset(columns) not in model_sets
+            ):
+                legacy = True
+                break
+        if not legacy:
+            for constraint in inspector.get_unique_constraints(table_name):
+                columns = set(constraint.get("column_names") or [])
+                if "user_id" not in columns and frozenset(columns) not in model_sets:
+                    legacy = True
+                    break
+        if legacy:
+            affected.append(table_name)
+    if not affected:
+        return
+    with engine.begin() as connection:
+        # SQLite rewrites foreign-key references when a table is renamed;
+        # keep them pointed at the names we restore after the rebuild.
+        connection.exec_driver_sql("PRAGMA legacy_alter_table=ON")
+        for table_name in affected:
+            _rebuild_sqlite_table(connection, table_name)
+        connection.exec_driver_sql("PRAGMA legacy_alter_table=OFF")
 
 
 def _hash_token(value: str) -> str:
@@ -357,29 +549,24 @@ def _ensure_token_hashing() -> None:
             )
 
 
-def _quarantine_legacy_data() -> None:
+def _quarantine_legacy_data(run: bool, owner_id: int | None) -> None:
     """Move the old mixed shared-workspace rows out of every real account.
 
     The pre-isolation app had one workspace, so its rows cannot be attributed
     to a specific person. Assigning them to any real account would expose one
     person's history to another. They are moved to user_id = -1, which no login
     can match, and left in place for the database owner to export or delete.
+
+    Only the startup that just ran ``_ensure_user_isolation`` knows which rows
+    were legacy: they are exactly the rows that migration claimed for
+    ``owner_id``. Any later startup must not guess — moving "the first
+    profile's" rows would erase a real account's history.
     """
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     if not tables:
         return
-    data_tables = [
-        "daily_stats",
-        "app_usage",
-        "hourly_stats",
-        "goals",
-        "day_plans",
-        "focus_sessions",
-        "app_sessions",
-        "browser_usage",
-        "browser_sessions",
-    ]
+    data_tables = DATA_TABLES
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -396,37 +583,15 @@ def _quarantine_legacy_data() -> None:
         if done:
             return
 
-        legacy_owner = None
-        if "profile" in tables:
-            legacy_owner = connection.execute(
-                text("SELECT user_id FROM profile ORDER BY id ASC LIMIT 1")
-            ).scalar()
-        if legacy_owner is None and "daily_stats" in tables:
-            legacy_owner = connection.execute(
-                text(
-                    "SELECT user_id FROM daily_stats "
-                    "WHERE user_id IS NOT NULL GROUP BY user_id "
-                    "ORDER BY COUNT(*) DESC LIMIT 1"
-                )
-            ).scalar()
-        if legacy_owner is None and "browser_usage" in tables:
-            legacy_owner = connection.execute(
-                text(
-                    "SELECT user_id FROM browser_usage "
-                    "WHERE user_id IS NOT NULL GROUP BY user_id "
-                    "ORDER BY COUNT(*) DESC LIMIT 1"
-                )
-            ).scalar()
-
-        if legacy_owner is not None and legacy_owner > 0:
+        if run and owner_id is not None and owner_id > 0:
             for table in data_tables:
-                if table in tables:
+                if table in tables and table != "profile":
                     connection.execute(
                         text(
                             f"UPDATE {table} SET user_id = -1 "
-                            "WHERE user_id = :legacy_owner"
+                            "WHERE user_id = :owner_id"
                         ),
-                        {"legacy_owner": legacy_owner},
+                        {"owner_id": owner_id},
                     )
             if "profile" in tables:
                 quarantine_profile = connection.execute(
@@ -436,16 +601,16 @@ def _quarantine_legacy_data() -> None:
                     connection.execute(
                         text(
                             "UPDATE profile SET user_id = -1 "
-                            "WHERE user_id = :legacy_owner"
+                            "WHERE user_id = :owner_id"
                         ),
-                        {"legacy_owner": legacy_owner},
+                        {"owner_id": owner_id},
                     )
                 else:
                     connection.execute(
                         text(
-                            "DELETE FROM profile WHERE user_id = :legacy_owner"
+                            "DELETE FROM profile WHERE user_id = :owner_id"
                         ),
-                        {"legacy_owner": legacy_owner},
+                        {"owner_id": owner_id},
                     )
 
         connection.execute(
@@ -536,8 +701,38 @@ def _migrate_legacy_device_tokens() -> None:
         )
 
 
-@asynccontextmanager
-def _run_once(key: str, migration) -> None:
+def _ensure_device_expiry() -> None:
+    """Add the sliding device-token expiry column and backfill it.
+
+    Existing tokens get one full window from now; from then on any normal use
+    (last_seen renewal in scope.device_from_token) pushes the expiry out.
+    """
+    inspector = inspect(engine)
+    if "devices" not in set(inspector.get_table_names()):
+        return
+    columns = {column["name"] for column in inspector.get_columns("devices")}
+    postgres = engine.dialect.name == "postgresql"
+    with engine.begin() as connection:
+        if "expires_at" not in columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE devices ADD COLUMN expires_at "
+                    + ("TIMESTAMP" if postgres else "DATETIME")
+                )
+            )
+        connection.execute(
+            text(
+                "UPDATE devices SET expires_at = :expires "
+                "WHERE expires_at IS NULL"
+            ),
+            {
+                "expires": datetime.utcnow()
+                + timedelta(days=settings.DEVICE_TOKEN_DAYS)
+            },
+        )
+
+
+def _run_once(key: str, migration):
     """Run a forward-only startup migration once per database.
 
     Each of these inspects the schema over the wire. Against a remote
@@ -559,8 +754,8 @@ def _run_once(key: str, migration) -> None:
             {"key": key},
         ).scalar()
         if done:
-            return
-    migration()
+            return False, None
+    result = migration()
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -570,6 +765,7 @@ def _run_once(key: str, migration) -> None:
             ),
             {"key": key},
         )
+    return True, result
 
 
 def _clear_default_intention() -> None:
@@ -599,14 +795,21 @@ async def lifespan(_: FastAPI):
     )
     Base.metadata.create_all(bind=engine)
     _run_once("profile_columns_v1", _ensure_profile_columns)
-    _run_once("user_isolation_v1", _ensure_user_isolation)
+    # Device columns must exist before user isolation creates the per-device
+    # unique index, or that index cannot be built on a legacy database.
+    _run_once("browser_device_v1", _ensure_browser_device)
+    isolation_ran, isolation_owner = _run_once(
+        "user_isolation_v1", _ensure_user_isolation
+    )
     _run_once("token_hashing_v1", _ensure_token_hashing)
+    _run_once("device_expiry_v1", _ensure_device_expiry)
     _run_once("clear_default_intention_v1", _clear_default_intention)
+    _run_once("sqlite_unique_rebuild_v2", _rebuild_legacy_sqlite_uniques)
     # Migrate device tokens while the legacy profile still has a real user_id;
     # quarantine moves that profile to -1 and would hide the token from the
     # migration, silently breaking existing phones and extensions.
     _migrate_legacy_device_tokens()
-    _quarantine_legacy_data()
+    _quarantine_legacy_data(isolation_ran, isolation_owner)
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield
@@ -626,12 +829,26 @@ app = FastAPI(
 register_exception_handlers(app)
 
 
+# Read-only JSON responses are cached briefly per session. The database is
+# remote (Neon), so a single page makes several roundtrips; this keeps tab
+# switches and reloads instant. The cache lives *inside* the auth middleware
+# and is keyed by user id: a revoked or expired session must never be served
+# from it, and a login/switch can never read another account's rows.
+_READ_CACHE_TTL = 30.0
+_READ_CACHE_MAX = 128
+_read_cache: dict[str, tuple[float, bytes, str]] = {}
+
+
 @app.middleware("http")
 async def require_session(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
     path = request.url.path
+    # Any write invalidates the read cache so the next GET sees its effect.
+    if request.method != "GET" and path.startswith("/api/"):
+        _read_cache.clear()
+
     public = (
         path.startswith(PUBLIC_API_PREFIXES)
         or (request.method == "GET" and path in PUBLIC_DEVICE_READS)
@@ -656,54 +873,33 @@ async def require_session(request: Request, call_next):
                 content={"detail": "Not authenticated"},
             )
 
+    cacheable = (
+        user_id is not None
+        and request.method == "GET"
+        and path.startswith("/api/")
+        and not path.startswith("/api/auth/")
+        and not path.startswith("/api/ingest")
+        and path not in {"/api/health", "/api/ready"}
+    )
+    cache_key = f"{user_id}:{path}?{request.url.query}"
+    if cacheable:
+        hit = _read_cache.get(cache_key)
+        if hit and hit[0] > time.monotonic():
+            return Response(content=hit[1], media_type=hit[2])
+
     scope_token = set_user_scope(user_id) if user_id is not None else None
     try:
-        return await call_next(request)
+        response = await call_next(request)
     finally:
         if scope_token is not None:
             reset_user_scope(scope_token)
 
-
-# Read-only JSON responses are cached briefly per session. The database is
-# remote (Neon), so a single page makes several roundtrips; this makes tab
-# switches and reloads instant while writes clear the cache immediately.
-_READ_CACHE_TTL = 30.0
-_READ_CACHE_MAX = 128
-_read_cache: dict[str, tuple[float, bytes, str]] = {}
-
-
-@app.middleware("http")
-async def cache_api_reads(request: Request, call_next):
-    path = request.url.path
-    if request.method != "GET":
-        if path.startswith("/api/"):
-            _read_cache.clear()
-        return await call_next(request)
-
-    if (
-        not path.startswith("/api/")
-        or (path.startswith("/api/auth/") and path != "/api/auth/me")
-        or path.startswith("/api/ingest")
-        or path in {"/api/health", "/api/ready"}
-    ):
-        return await call_next(request)
-
-    token = request.cookies.get(COOKIE)
-    if not token:
-        return await call_next(request)
-
-    key = f"{token}:{path}?{request.url.query}"
-    hit = _read_cache.get(key)
-    if hit and hit[0] > time.monotonic():
-        return Response(content=hit[1], media_type=hit[2])
-
-    response = await call_next(request)
-    if response.status_code == 200:
+    if cacheable and response.status_code == 200:
         body = b"".join([chunk async for chunk in response.body_iterator])
         media_type = response.media_type or "application/json"
         if len(_read_cache) >= _READ_CACHE_MAX:
             _read_cache.clear()
-        _read_cache[key] = (
+        _read_cache[cache_key] = (
             time.monotonic() + _READ_CACHE_TTL,
             body,
             media_type,
@@ -844,10 +1040,14 @@ def _find_frontend_dist() -> Path | None:
     here = Path(__file__).resolve()
     candidates.extend(
         [
-            here.parent.parent / "dist",  # backend/dist (FastAPI Cloud)
+            # Prefer the freshest source build: backend/dist is a copied
+            # mirror and used to go stale (old Google-Fonts links that the
+            # CSP now blocks) after a new `npm run build`.
             here.parent.parent.parent / "frontend" / "dist",  # repo layout
-            Path.cwd() / "backend" / "dist",
+            here.parent.parent / "frontend_dist",  # Dockerfile: /app/frontend_dist
+            here.parent.parent / "dist",  # backend/dist (FastAPI Cloud)
             Path.cwd() / "frontend" / "dist",
+            Path.cwd() / "backend" / "dist",
         ]
     )
     for candidate in candidates:

@@ -2,15 +2,16 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
 from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
-from ..scope import ensure_profile, require_device_user
+from ..scope import ensure_profile, request_device_id, require_device_user
 from ..scoring import current_streak, longest_streak
+from ..timeutil import local_naive
 
 router = APIRouter(prefix="/api", tags=["browser"])
 
@@ -37,10 +38,15 @@ class BrowserSessionPayload(BaseModel):
     end: datetime
     minutes: int = Field(default=1, ge=1, le=1440)
 
+    @field_validator("start", "end")
+    @classmethod
+    def _local_time(cls, value: datetime) -> datetime:
+        return local_naive(value)
+
 
 class BrowserIngestPayload(BaseModel):
     day: date | None = None
-    browser: str = Field(default="Chrome", max_length=40)
+    browser: str = Field(default="Browser", max_length=40)
     sites: list[BrowserSitePayload] = Field(default_factory=list, max_length=2000)
     sessions: list[BrowserSessionPayload] | None = Field(
         default=None, max_length=2000
@@ -83,7 +89,10 @@ def ingest_browser(
             status_code=400,
             detail="Day is outside the allowed sync window",
         )
-    browser = payload.browser.strip()[:40] or "Chrome"
+    browser = payload.browser.strip()[:40] or "Browser"
+    # The authenticated header value: the device binding already verified it
+    # matches this token, so it is safe to use as the bucket key.
+    device = request_device_id(request)[:120]
 
     # Normalize first: www.example.com and example.com collapse to one row,
     # and a duplicate domain in one payload would otherwise break the unique
@@ -109,6 +118,7 @@ def ingest_browser(
             BrowserUsage.user_id == user_id,
             BrowserUsage.day == day,
             BrowserUsage.browser == browser,
+            BrowserUsage.device == device,
         )
     )
     db.flush()
@@ -118,6 +128,7 @@ def ingest_browser(
                 user_id=user_id,
                 day=day,
                 browser=browser,
+                device=device,
                 domain=domain,
                 label=label,
                 category=category,
@@ -133,6 +144,7 @@ def ingest_browser(
                 BrowserSession.user_id == user_id,
                 BrowserSession.day == day,
                 BrowserSession.browser == browser,
+                BrowserSession.device == device,
             )
         )
         db.flush()
@@ -153,6 +165,7 @@ def ingest_browser(
                     user_id=user_id,
                     day=day,
                     browser=browser,
+                    device=device,
                     domain=domain,
                     label=(session.label or domain)[:120],
                     start=session.start,
@@ -183,17 +196,21 @@ def _clock(minutes: int) -> str:
     return f"{value // 60:02d}:{value % 60:02d}"
 
 
-def _empty_report(days: int, start: date, today: date) -> dict:
+def _empty_report(
+    days: int, start: date, today: date, domain: str | None = None
+) -> dict:
     return {
-        "package": "all",
-        "app_name": "Browser",
+        "package": f"web:{domain}" if domain else "all",
+        "app_name": domain or "Browser",
         "category": "Browser",
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
+        "today": today.isoformat(),
         "has_data": False,
         "summary": {
             "total_minutes": 0,
+            "sessions_total_minutes": 0,
             "daily_avg_minutes": 0,
             "active_daily_avg_minutes": 0,
             "share_of_screen_pct": 100,
@@ -297,7 +314,7 @@ def browser_report(
         sessions = [row for row in sessions if row.domain == only_domain]
 
     if not usage and not sessions:
-        return _empty_report(days, start, today)
+        return _empty_report(days, start, today, only_domain)
 
     if only_domain:
         previous_usage = [
@@ -543,8 +560,8 @@ def browser_report(
     current_daily_avg = total_minutes / days if days else 0
     previous_daily_avg = previous_total / days if days else 0
     change_pct = (
-        round((current_daily_avg - previous_daily_avg) / max(1, previous_daily_avg) * 100)
-        if previous_total > 0
+        round((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
+        if previous_daily_avg > 0
         else None
     )
     best_day = max(daily, key=lambda item: item["minutes"], default=None)
@@ -585,6 +602,11 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
+    active_stmt = select(BrowserUsage.day).where(BrowserUsage.minutes > 0)
+    if only_domain:
+        active_stmt = active_stmt.where(BrowserUsage.domain == only_domain)
+    all_active_days = set(db.scalars(active_stmt).all())
+
     patterns = build_patterns(
         start=start,
         today=today,
@@ -599,6 +621,7 @@ def browser_report(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
+        all_active_days=all_active_days,
     )
 
     return {
@@ -616,9 +639,13 @@ def browser_report(
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
+        "today": today.isoformat(),
         "has_data": True,
         "summary": {
             "total_minutes": total_minutes,
+            "sessions_total_minutes": sum(
+                session.minutes for session in sessions
+            ),
             "daily_avg_minutes": round(total_minutes / days) if days else 0,
             "active_daily_avg_minutes": round(total_minutes / day_denom),
             "share_of_screen_pct": 100,

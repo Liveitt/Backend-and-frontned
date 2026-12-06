@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
-from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
+from ..models import (
+    AppSession,
+    AppUsage,
+    DailyStat,
+    FocusSession,
+    HourlyStat,
+    Profile,
+)
 from ..scope import ensure_profile
 from ..patterns import build_patterns
 
@@ -96,7 +103,11 @@ def daily_report(
     phone_days.update(row.day for row in usage if row.minutes > 0)
     focus_days = {stat.day for stat in stats if stat.focus_minutes > 0}
     tracked_days = len(phone_days | focus_days)
-    day_denom = max(1, len(phone_days))
+    # One denominator for the whole "average day" block, and it must count
+    # every tracked day: a focus-timer-only user has phone_days = 0, and
+    # max(1, 0) divided no total at all — reporting 30 days of focus as a
+    # single average day.
+    day_denom = max(1, tracked_days)
 
     total_phone = sum(_phone_minutes(stat) for stat in stats)
     total_screen = sum(stat.screen_minutes for stat in stats)
@@ -263,11 +274,37 @@ def daily_report(
         focus_minutes = max(0, min(bucket.focus_minutes, bucket.screen_minutes))
         hour_focus[bucket.hour] += focus_minutes
         hour_other[bucket.hour] += max(0, bucket.screen_minutes - focus_minutes)
+    # Manual focus-timer minutes are part of the focus total but never phone
+    # screen time, so they lift the hourly focus series without touching the
+    # phone/other split.
+    hour_manual = [0] * 24
+    manual_sessions = db.scalars(
+        select(FocusSession).where(
+            FocusSession.started_at >= datetime.combine(start, time.min),
+            FocusSession.started_at
+            < datetime.combine(today + timedelta(days=1), time.min),
+        )
+    ).all()
+    for session in manual_sessions:
+        cursor = session.started_at
+        end = cursor + timedelta(minutes=session.minutes)
+        while cursor < end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(end, boundary)
+            hour_manual[cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
     hours = [
         {
             "hour": hour,
             "avg_minutes": round(hour_screen[hour] / day_denom),
-            "avg_focus": round(hour_focus[hour] / day_denom),
+            "avg_focus": round(
+                (hour_focus[hour] + hour_manual[hour]) / day_denom
+            ),
             "avg_other": round(hour_other[hour] / day_denom),
             "total_minutes": hour_screen[hour],
         }

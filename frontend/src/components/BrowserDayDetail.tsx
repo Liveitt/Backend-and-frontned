@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { BrowserReport } from "../types";
 import { formatMinutes, formatNumber, longDate } from "../utils";
+import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 
 function clock(iso: string | null): string {
   if (!iso) return "—";
@@ -39,12 +40,13 @@ export function BrowserDayDetail({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const focusBefore = document.activeElement as HTMLElement | null;
+    lockBodyScroll();
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = previous;
+      unlockBodyScroll();
       window.removeEventListener("keydown", onKey);
+      focusBefore?.focus?.();
     };
   }, [onClose]);
 
@@ -61,6 +63,7 @@ export function BrowserDayDetail({
   return createPortal(
     <motion.div
       className="day-modal-backdrop"
+      data-modal-open
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -160,7 +163,13 @@ export function BrowserDayDetail({
                 <div className="day-modal-section-head">
                   <div>
                     <h3>Sessions</h3>
-                    <p>First check-in to last close, in order</p>
+                    <p>
+                      First check-in to last close, in order ·{" "}
+                      {formatMinutes(
+                        report.summary.sessions_total_minutes ?? 0,
+                      )}{" "}
+                      logged
+                    </p>
                   </div>
                 </div>
                 <ul className="day-session-list">
@@ -185,6 +194,10 @@ export function BrowserDayDetail({
                 days — the totals above cover the full period.
               </p>
             )}
+            <p className="day-modal-note">
+              <Clock3 size={12} /> The total can exceed logged sessions: visits
+              shorter than a minute are counted but not listed.
+            </p>
             <p className="day-modal-note">
               <Globe2 size={12} /> Hostnames only — Liveit never records full
               URLs.

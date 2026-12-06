@@ -325,8 +325,8 @@ def _build_analysis(
     current_daily_avg = total_minutes / days if days else 0
     previous_daily_avg = previous_total / days if days else 0
     change_pct = (
-        round((current_daily_avg - previous_daily_avg) / max(1, previous_daily_avg) * 100)
-        if previous_total > 0
+        round((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
+        if previous_daily_avg > 0
         else None
     )
     share_of_screen_pct = (
@@ -400,6 +400,11 @@ def _build_analysis(
         )
         cursor -= timedelta(days=1)
 
+    active_stmt = select(AppUsage.day).where(AppUsage.minutes > 0)
+    if package:
+        active_stmt = active_stmt.where(AppUsage.package == package)
+    all_active_days = set(db.scalars(active_stmt).all())
+
     patterns = build_patterns(
         start=start,
         today=today,
@@ -421,6 +426,7 @@ def _build_analysis(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
+        all_active_days=all_active_days,
     )
 
     return {
