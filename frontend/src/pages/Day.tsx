@@ -27,6 +27,7 @@ import { ForecastCard, trailingAverage } from "../components/Forecast";
 import { ClockDial, HourBars, ShareDonut, StatRing } from "../components/AvgView";
 import { CategoryBreakdown } from "../components/CategoryBreakdown";
 import { CountUp } from "../components/CountUp";
+import { SoonTag } from "../components/SoonTag";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
@@ -464,7 +465,9 @@ export function DayPage() {
 
       <div className="home-stack">
         <div className="avg-hero-block">
-          <span className="eyebrow">Phone time · app split</span>
+          <span className="eyebrow">
+            Phone time · app split <SoonTag />
+          </span>
           <h1 className="avg-title">
             Your phone took{" "}
             <em>{formatMinutesWords(summary.avg_phone_minutes)}</em> of 24 hours.

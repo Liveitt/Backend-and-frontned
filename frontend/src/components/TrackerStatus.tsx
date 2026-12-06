@@ -1,4 +1,5 @@
 import { Globe2, RefreshCw, Smartphone } from "lucide-react";
+import { SoonTag } from "./SoonTag";
 import type { SetupStatus } from "../types";
 import { localTodayIso, shortDate } from "../utils";
 
@@ -27,6 +28,7 @@ export function TrackerStatus({
       <div className={`tracker-chip${phone?.connected ? " on" : ""}`}>
         <Smartphone size={14} aria-hidden="true" />
         <span>Phone</span>
+        <SoonTag />
         <strong>
           {!status
             ? "checking…"

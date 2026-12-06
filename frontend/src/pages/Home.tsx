@@ -16,6 +16,8 @@ import { Segmented } from "../components/Segmented";
 import { Heatmap } from "../components/Heatmap";
 import { CountUp } from "../components/CountUp";
 import { DailyPlan } from "../components/DailyPlan";
+import { AverageDay } from "../components/AverageDay";
+import { BrowserDayDetail } from "../components/BrowserDayDetail";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import { useExtensionSync } from "../extension";
@@ -74,6 +76,7 @@ function PieTip({ active, payload }: any) {
 
 export function HomePage() {
   const [bRange, setBRange] = useState<"four" | "year" | "month">("month");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
   const bNow = useMemo(() => new Date(), []);
   const bTodayUtc = Date.UTC(
@@ -406,7 +409,12 @@ export function HomePage() {
               </span>
             </div>
           </div>
-          <Heatmap data={bHeat} noun="browsing" remainder="" />
+          <Heatmap
+            data={bHeat}
+            noun="browsing"
+            remainder=""
+            onSelectDay={setSelectedDay}
+          />
           <div className="browse-foot">
             {best && best.minutes > 0 ? (
               <span>
@@ -424,7 +432,9 @@ export function HomePage() {
             )}
             <span className="sep">·</span>
             <span>one square = one day</span>
-            <span className="browse-foot-right">hover any square for detail</span>
+            <span className="browse-foot-right">
+              hover for detail · click for the day report
+            </span>
           </div>
         </motion.section>
 
@@ -549,7 +559,24 @@ export function HomePage() {
             </ul>
           </div>
         </motion.section>
+
+        <motion.div
+          custom={3}
+          variants={rise}
+          initial="hidden"
+          animate="show"
+        >
+          <AverageDay />
+        </motion.div>
       </div>
+
+      {selectedDay && (
+        <BrowserDayDetail
+          date={selectedDay}
+          report={bdata}
+          onClose={() => setSelectedDay(null)}
+        />
+      )}
     </motion.main>
   );
 }

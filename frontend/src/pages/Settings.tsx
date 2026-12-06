@@ -4,6 +4,7 @@ import { Copy, Download, Globe2, RefreshCw, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
+import { DonateLink } from "../components/DonateLink";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi, clearApiCache } from "../hooks";
@@ -804,6 +805,8 @@ export function SettingsPage() {
             <Link to="/data-deletion">Data deletion</Link>
             <Link to="/accessibility">Accessibility</Link>
             <Link to="/contact">Contact</Link>
+            <Link to="/complaints">Complaints</Link>
+            <DonateLink />
           </div>
         </motion.section>
       </div>

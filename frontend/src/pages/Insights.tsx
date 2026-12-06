@@ -256,7 +256,7 @@ export function InsightsPage() {
       subtitle={
         data.has_data
           ? "Week-over-week movement, late-night habits and the patterns behind your app time."
-          : "Laptop browsing insights first; phone app insights appear once the Android tracker syncs."
+          : "Laptop browsing insights first — phone app insights are coming soon with the Android tracker."
       }
       actions={
         <>
@@ -415,12 +415,11 @@ export function InsightsPage() {
               </motion.section>
 
               <SetupBanner
-                title="Phone insights need the Android tracker"
+                title="Phone insights are coming soon"
                 body={`Laptop browsing is connected${
                   lastBrowser ? ` (last used ${shortDate(lastBrowser)})` : ""
-                }. To see focus, reels, late-night use and app movers here, open the Android app, connect it with your device token, and tap Sync now.`}
-                actionLabel="Connect the phone"
-                to="/app/setup"
+                }. Focus, reels, late-night use and app movers arrive here as soon as the Android tracker ships.`}
+                comingSoon
               />
             </>
           ) : (

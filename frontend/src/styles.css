@@ -626,6 +626,59 @@ ol {
   box-shadow: none;
 }
 
+/* Non-interactive status pill: the feature it names isn't shipped yet. */
+.btn-coming-soon {
+  cursor: default;
+  color: var(--dim);
+  background: #211e1a;
+  border-style: dashed;
+}
+
+.btn.btn-coming-soon:hover {
+  background: #211e1a;
+  border-color: #322d27;
+  box-shadow: none;
+}
+
+.btn.btn-coming-soon:active {
+  transform: none;
+}
+
+/* Inline "Coming soon" pill for feature status inside headings and chips */
+.soon-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px dashed #4a433a;
+  border-radius: 999px;
+  background: #211e1a;
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* Donate link (landing footer, Settings, legal footer). Liveit takes no
+   payments; this is an optional tip opened in a new tab. */
+.donate-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.donate-link svg {
+  flex: none;
+}
+
+.donate-soon {
+  cursor: default;
+  opacity: 0.55;
+}
+
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -10478,297 +10531,10 @@ samp {
   }
 }
 
-/* ---------- public demo ---------- */
-
 .landing-nav-right {
   display: flex;
   align-items: center;
   gap: 18px;
-}
-
-.landing-demo-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 16px;
-  font-size: 12.5px;
-  color: var(--muted);
-  text-decoration: underline;
-  text-decoration-color: #4a433a;
-  text-underline-offset: 4px;
-  transition: color 0.18s ease;
-}
-
-.landing-demo-link:hover {
-  color: var(--text);
-}
-
-.demo-page {
-  min-height: 100vh;
-  background: var(--bg);
-}
-
-.demo-nav {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: min(1120px, 100%);
-  margin: 0 auto;
-  padding: 24px 32px;
-  border-bottom: 1px solid #2a2621;
-}
-
-.demo-pill {
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.demo-nav-actions {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-left: auto;
-}
-
-.demo-signin {
-  padding: 8px 12px;
-  font-size: 12px;
-}
-
-.demo-shell {
-  width: min(1120px, 100%);
-  margin: 0 auto;
-  padding: 20px 32px 72px;
-}
-
-.demo-hero {
-  max-width: 800px;
-  padding: clamp(42px, 7vw, 76px) 0 18px;
-}
-
-.demo-hero h1 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(42px, 5.6vw, 68px);
-  font-weight: 400;
-  line-height: 1.01;
-  letter-spacing: -0.02em;
-  color: #f2ece1;
-}
-
-.demo-hero h1 em {
-  font-style: italic;
-  color: #e9e3d9;
-}
-
-.demo-hero p {
-  max-width: 650px;
-  margin-top: 22px;
-  font-size: 15.5px;
-  line-height: 1.7;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-
-.demo-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.demo-meta-dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: #4a433a;
-}
-
-.demo-tabs {
-  display: inline-flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  width: fit-content;
-  max-width: 100%;
-  margin: 24px 0 22px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: #1e1c18;
-}
-
-.demo-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 14px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  transition:
-    color 0.18s ease,
-    background 0.18s ease,
-    border-color 0.18s ease;
-}
-
-.demo-tab:hover {
-  color: var(--text);
-  background: rgba(233, 227, 217, 0.035);
-}
-
-.demo-tab.active {
-  background: #e9e3d9;
-  border-color: #e9e3d9;
-  color: #26231f;
-}
-
-.demo-content {
-  min-height: 420px;
-}
-
-.demo-site-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: rgba(233, 227, 217, 0.03);
-  color: var(--muted);
-}
-
-.demo-habits {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 0 26px 24px;
-}
-
-.demo-app-row {
-  padding: 10px 0;
-}
-
-.demo-note {
-  max-width: 760px;
-  padding: 0 26px 24px;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.demo-cta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 32px;
-  margin-top: 40px;
-  padding: 28px 30px;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: #1e1c18;
-}
-
-.demo-cta .eyebrow {
-  display: block;
-  margin-bottom: 8px;
-}
-
-.demo-cta h2 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(25px, 2.8vw, 34px);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: #f2ece1;
-}
-
-.demo-cta p {
-  max-width: 560px;
-  margin: 10px 0 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-.demo-cta-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-}
-
-.demo-footnote {
-  margin-top: 24px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-@media (max-width: 760px) {
-  .demo-nav {
-    flex-wrap: wrap;
-    padding: 18px 18px;
-  }
-
-  .demo-nav-actions {
-    gap: 12px;
-  }
-
-  .demo-nav-actions .landing-nav-link {
-    display: none;
-  }
-
-  .demo-shell {
-    padding: 10px 18px 52px;
-  }
-
-  .demo-hero {
-    padding-top: 36px;
-  }
-
-  .demo-tabs {
-    display: flex;
-    width: 100%;
-  }
-
-  .demo-tab {
-    flex: 1 1 calc(50% - 4px);
-    justify-content: center;
-  }
-
-  .demo-cta {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 18px;
-    padding: 22px 18px;
-  }
-
-  .demo-habits {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0 18px 18px;
-  }
-
-  .demo-note {
-    padding: 0 18px 18px;
-  }
 }
 
 /* ---------- weekday/hour patterns ---------- */
@@ -12996,6 +12762,27 @@ samp {
 }
 
 .browser-insight-bar span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: var(--bar-fill);
+  transition: transform 0.5s var(--spring);
+}
+
+/* Per-site share bar inside the Activity usage table. */
+.site-share-bar {
+  display: block;
+  width: 132px;
+  max-width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: #322d27;
+  overflow: hidden;
+}
+
+.site-share-bar span {
   display: block;
   width: 100%;
   height: 100%;

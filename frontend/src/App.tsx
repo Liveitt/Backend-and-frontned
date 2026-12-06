@@ -158,6 +158,9 @@ const AccessibilityPage = lazyPage(() =>
 const ContactPage = lazyPage(() =>
   import("./pages/Legal").then((m) => ({ default: m.ContactPage })),
 );
+const ComplaintsPage = lazyPage(() =>
+  import("./pages/Legal").then((m) => ({ default: m.ComplaintsPage })),
+);
 
 function AuthSplash() {
   return (
@@ -298,6 +301,7 @@ export default function App() {
                 <Route path="/data-deletion" element={<DataDeletionPage />} />
                 <Route path="/accessibility" element={<AccessibilityPage />} />
                 <Route path="/contact" element={<ContactPage />} />
+                <Route path="/complaints" element={<ComplaintsPage />} />
                 <Route
                   path="/app"
                   element={

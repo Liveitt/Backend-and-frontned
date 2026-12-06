@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
+import { DonateLink } from "../components/DonateLink";
 import { useApi } from "../hooks";
 import type { FocusLockResponse } from "../types";
 
@@ -49,6 +50,10 @@ const FAQ = [
   {
     q: "How is focus time counted?",
     a: "Minutes spent on sites in your focus allowlist count as focus time, not as other browsing, so the same minute is never counted twice.",
+  },
+  {
+    q: "Is Liveit really free?",
+    a: "Yes — free forever, with no paid tier, trial or credit card. If it helps you, you can leave a voluntary donation through Buy me a coffee; donations buy nothing extra and are optional.",
   },
   {
     q: "How do I delete my data?",
@@ -753,6 +758,8 @@ export function LandingPage() {
           <Link to="/data-deletion">Data deletion</Link>
           <Link to="/accessibility">Accessibility</Link>
           <Link to="/contact">Contact</Link>
+          <Link to="/complaints">Complaints</Link>
+          <DonateLink />
         </nav>
         <span>Private by design · No ads</span>
       </footer>

@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { ArrowRight, Clock3, Globe2, Smartphone } from "lucide-react";
+import { SoonTag } from "./SoonTag";
 import { Link } from "react-router-dom";
 import { AppIcon } from "./AppIcon";
 import { CategoryBreakdown } from "./CategoryBreakdown";
@@ -111,6 +112,7 @@ function PhoneToday({
           <div>
             <h2 className="card-title">
               <Smartphone size={16} aria-hidden="true" /> Today, in detail
+              <SoonTag />
             </h2>
             <p className="card-sub">
               {longDate(date)} · phone snapshot, updating as you sync

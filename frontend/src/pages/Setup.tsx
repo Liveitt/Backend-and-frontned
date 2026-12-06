@@ -13,6 +13,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { SoonTag } from "../components/SoonTag";
 import { useExtensionStatus, useExtensionSync } from "../extension";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
@@ -70,11 +71,13 @@ export function SetupBanner({
   body,
   actionLabel = "Set up tracking",
   to = "/app/setup",
+  comingSoon = false,
 }: {
   title: string;
   body: string;
   actionLabel?: string;
   to?: string;
+  comingSoon?: boolean;
 }) {
   return (
     <section className="setup-banner">
@@ -85,10 +88,16 @@ export function SetupBanner({
         <strong>{title}</strong>
         <p>{body}</p>
       </div>
-      <Link to={to} className="btn">
-        {actionLabel}
-        <ArrowRight size={14} />
-      </Link>
+      {comingSoon ? (
+        <span className="btn btn-coming-soon" aria-disabled="true">
+          Coming soon
+        </span>
+      ) : (
+        <Link to={to} className="btn">
+          {actionLabel}
+          <ArrowRight size={14} />
+        </Link>
+      )}
     </section>
   );
 }
@@ -143,8 +152,6 @@ export function SetupPage() {
     () => phoneSteps(),
     [],
   );
-  const [checking, setChecking] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [browserChecking, setBrowserChecking] = useState(false);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SetupStatus | null>(null);
@@ -171,41 +178,6 @@ export function SetupPage() {
   useExtensionSync(() => {
     void refreshStatus();
   });
-
-  const check = async () => {
-    setChecking(true);
-    setMessage(null);
-    try {
-      const response = await fetch("/api/apps?days=7", {
-        credentials: "include",
-      });
-      if (!response.ok) {
-        setMessage(
-          response.status === 401
-            ? "Your session expired. Sign in again."
-            : "Could not read the tracker data.",
-        );
-        return;
-      }
-      const data = await response.json();
-      if (
-        data.totals?.minutes > 0 ||
-        (data.today?.length ?? 0) > 0 ||
-        (data.range?.length ?? 0) > 0
-      ) {
-        navigate("/app");
-        return;
-      }
-      setMessage(
-        "No usage yet. Open Liveit on your phone, grant the permissions, tap Start tracking, then check again.",
-      );
-    } catch {
-      setMessage("Could not connect. Check your internet connection and try again.");
-    } finally {
-      setChecking(false);
-      refreshStatus();
-    }
-  };
 
   const checkBrowser = async () => {
     setBrowserChecking(true);
@@ -270,15 +242,15 @@ export function SetupPage() {
       <div className="setup-banner-copy">
         <strong>
           {platform.isAndroid
-            ? "You're on Android — start below"
+            ? "You're on Android — phone tracking is coming soon"
             : platform.isMobile
-              ? "You're on a phone — start below"
+              ? "You're on a phone — tracker coming soon"
               : "You're on desktop — start with the browser"}
         </strong>
         <p>
           {platform.isDesktop
-            ? "The extension is the fastest first data. Add the phone tracker after for the full picture."
-            : "The phone tracker fills the whole dashboard. Add the browser extension on your laptop for site detail."}
+            ? "The extension is the fastest first data. The Android tracker is coming soon, then it joins the picture."
+            : "The Android tracker is coming soon. Add the browser extension on your laptop for site detail in the meantime."}
         </p>
       </div>
       <span className="setup-banner-chip">
@@ -300,7 +272,7 @@ export function SetupPage() {
       <PageHeader
         eyebrow="Permissions"
         title="Set up tracking"
-        subtitle="Liveit starts empty. Your phone fills it after you grant a few permissions — the web app can’t do that for you."
+        subtitle="Liveit starts empty. The browser extension connects today — the Android tracker is coming soon."
         actions={
           <Link to="/app" className="btn">
             Back to dashboard
@@ -320,9 +292,11 @@ export function SetupPage() {
                 <Smartphone size={18} />
               </span>
               <div>
-                <h2 className="card-title">On your Android phone</h2>
+                <h2 className="card-title">
+                  On your Android phone <SoonTag />
+                </h2>
                 <p className="card-sub">
-                  Four steps, then the dashboard fills itself.
+                  Coming soon — the Android tracker isn't public yet.
                 </p>
               </div>
             </div>
@@ -352,28 +326,18 @@ export function SetupPage() {
                 <strong>
                   {sourceStatus?.phone.connected
                     ? "Phone data is arriving"
-                    : "Waiting for the first phone sync"}
+                    : "Phone tracking opens soon"}
                 </strong>
                 <span>
-                  Start tracking on the phone first, then check for data.
+                  Grant Usage access and Accessibility once the tracker ships,
+                  then start tracking on the phone.
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={check}
-              disabled={checking}
-            >
-              <RefreshCw size={14} />
-              {checking ? "Checking…" : "Check for data"}
-            </button>
+            <span className="btn btn-coming-soon" aria-disabled="true">
+              Coming soon
+            </span>
           </div>
-          {message && (
-            <p className="landing-alert setup-message" role="status">
-              {message}
-            </p>
-          )}
         </section>
 
         <section

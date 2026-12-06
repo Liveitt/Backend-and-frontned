@@ -7,9 +7,16 @@
 export const LEGAL = {
   appName: "Liveit",
   operator: "Liveit",
-  contactEmail: "codemohammadrizv@gmail.com",
-  privacyEmail: "codemohammadrizv@gmail.com",
-  securityEmail: "codemohammadrizv@gmail.com",
+  contactEmail: "crzyfprojects@gmail.com",
+  privacyEmail: "crzyfprojects@gmail.com",
+  securityEmail: "crzyfprojects@gmail.com",
+  complaintsEmail: "crzyfprojects@gmail.com",
+  /**
+   * Buy Me a Coffee page. Replace CHANGE_ME with the real
+   * buymeacoffee.com/… username — every donate link in the app reads this
+   * one value, and until then the buttons render as "coming soon".
+   */
+  donateUrl: "https://www.buymeacoffee.com/CHANGE_ME",
   jurisdiction: "the jurisdiction in which the operator is established",
   lastUpdated: "3 December 2026",
   minimumAge: 16,

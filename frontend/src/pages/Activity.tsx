@@ -12,18 +12,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Segmented } from "../components/Segmented";
 import { AppIcon } from "../components/AppIcon";
-import { CategoryBreakdown } from "../components/CategoryBreakdown";
 import { CountUp } from "../components/CountUp";
-import { AnalysisBlock } from "../components/AnalysisBlock";
+import { SoonTag } from "../components/SoonTag";
 import { TrackerStatus } from "../components/TrackerStatus";
 import { SetupBanner, WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import type {
-  AppAnalysis,
   AppsOverview,
   BrowserReport,
-  ReportResponse,
   SetupStatus,
 } from "../types";
 import { formatMinutes, formatNumber, longDate, shortDate } from "../utils";
@@ -31,7 +28,7 @@ import { formatMinutes, formatNumber, longDate, shortDate } from "../utils";
 export function ActivityPage() {
   const navigate = useNavigate();
   const [popularRange, setPopularRange] = useState<"week" | "month">("week");
-  const [analysisDays, setAnalysisDays] = useState("30");
+  const [analysisDays] = useState("30");
   const [simple, setSimple] = useState(() => {
     try {
       return window.localStorage.getItem("liveit.activity.simple") !== "0";
@@ -53,8 +50,6 @@ export function ActivityPage() {
   };
   
   const overview = useApi<AppsOverview>("/apps?days=90");
-  const overall = useApi<AppAnalysis>(`/usage/analysis?days=${analysisDays}`);
-  const categories = useApi<ReportResponse>(`/report?days=${analysisDays}`);
   const browserReport = useApi<BrowserReport>(
     `/browser?days=${analysisDays}`,
   );
@@ -89,10 +84,10 @@ export function ActivityPage() {
   const browserStatus = setupStatus.data?.browser;
   const browserHasData =
     !!browserReport.data?.has_data || !!browserStatus?.connected;
+  const browserDomains = browserReport.data?.domains ?? [];
+  const maxSiteMinutes = Math.max(1, ...browserDomains.map((s) => s.minutes));
   const refreshAll = () => {
     overview.reload();
-    overall.reload();
-    categories.reload();
     browserReport.reload();
     setupStatus.reload();
   };
@@ -123,14 +118,14 @@ export function ActivityPage() {
         eyebrow={todayLabel}
         title="Activity"
         subtitle={simple 
-          ? "Quick view of today's usage and top apps"
-          : "Today's usage, then the overall picture. Apps you allow in focus mode count as focus, not other screen time."
+          ? "Quick view of today's usage, top apps and site time"
+          : "Detailed analysis is coming soon — today's usage stays here in the meantime."
         }
         actions={
           <Segmented
             options={[
               { value: "simple", label: "Simple" },
-              { value: "detailed", label: "Detailed" },
+              { value: "detailed", label: "Detailed · soon" },
             ]}
             value={simple ? "simple" : "detailed"}
             onChange={(value) => setViewMode(value === "detailed")}
@@ -153,15 +148,19 @@ export function ActivityPage() {
             <motion.section className="card popular-card">
               <div className="card-head">
                 <div>
-                  <h2 className="card-title">{simple ? "Top App" : "Most used app"}</h2>
-                  <p className="card-sub">{simple ? `This ${popularRange}` : "By app time"}</p>
+                  <h2 className="card-title">
+                    {simple ? "Top App" : "Most used app"}
+                  </h2>
+                  <p className="card-sub">
+                    {simple ? `This ${popularRange}` : "By app time"}
+                  </p>
                 </div>
                 {simple ? (
                   overview.data ? (
                     // The detailed view gets its period totals from the
                     // analysis block; the simple view needs the same anchor.
                     <span className="badge">
-                      {formatMinutes(overview.data.totals.minutes)} in90 days
+                      {formatMinutes(overview.data.totals.minutes)} in 90 days
                     </span>
                   ) : null
                 ) : (
@@ -171,7 +170,9 @@ export function ActivityPage() {
                       { value: "month", label: "Month" },
                     ]}
                     value={popularRange}
-                    onChange={(value) => setPopularRange(value as "week" | "month")}
+                    onChange={(value) =>
+                      setPopularRange(value as "week" | "month")
+                    }
                     layoutId="popular-range"
                     label="Popular app range"
                   />
@@ -346,96 +347,28 @@ export function ActivityPage() {
             )}
           </motion.section>
 
-          <motion.section className="card">
-            <div className="card-head">
-              <div>
-                <h2 className="card-title">Overall usage</h2>
-                <p className="card-sub">
-                  Every app together · last {analysisDays} days
-                </p>
-              </div>
-              {!simple && (
-                <Segmented
-                  options={[
-                    { value: "7", label: "7D" },
-                    { value: "30", label: "30D" },
-                    { value: "90", label: "90D" },
-                  ]}
-                  value={analysisDays}
-                  onChange={setAnalysisDays}
-                  layoutId="overall-range"
-                  label="Overall analysis range"
-                />
-              )}
-            </div>
-
-            {!simple && overall.data ? (
-              <AnalysisBlock data={overall.data} />
-            ) : !simple && overall.loading ? (
-              <p className="empty-note">Loading analysis…</p>
-            ) : !simple && overall.error && !overall.data ? (
-              <p className="empty-note">
-                Couldn&apos;t load the analysis — check your connection.{" "}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => overall.reload()}
-                >
-                  Try again
-                </button>
-              </p>
-            ) : !simple ? (
-              <p className="empty-note">No usage in this range yet.</p>
-            ) : (
-              <div className="simple-view-hint">
-                <p>
-                  <strong>Want deeper insights?</strong> Switch to “Detailed” above
-                  to see usage patterns, timelines, and category breakdowns.
-                </p>
-              </div>
-            )}
-          </motion.section>
+            </>
+          )}
 
           {!simple && (
             <motion.section className="card">
               <div className="card-head">
                 <div>
-                  <h2 className="card-title">By category</h2>
+                  <h2 className="card-title">
+                    Detailed analysis <SoonTag />
+                  </h2>
                   <p className="card-sub">
-                    Social, productivity, entertainment and the rest · last{" "}
-                    {analysisDays} days
+                    Overall usage, categories and timelines
                   </p>
                 </div>
-                {categories.data && (
-                  <span className="badge">
-                    {categories.data.categories.length} categories
-                  </span>
-                )}
               </div>
-
-              {categories.data ? (
-                <CategoryBreakdown categories={categories.data.categories} />
-              ) : categories.loading ? (
-                <p className="empty-note">Loading categories…</p>
-              ) : categories.error && !categories.data ? (
-                <p className="empty-note">
-                  Couldn&apos;t load categories — check your connection.{" "}
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => categories.reload()}
-                  >
-                    Try again
-                  </button>
-                </p>
-              ) : (
-                <p className="empty-note">No category data in this range.</p>
-              )}
+              <p className="empty-note">
+                The detailed view is coming soon. Simple shows today&apos;s
+                usage, top apps and site time in the meantime.
+              </p>
             </motion.section>
           )}
-            </>
-          )}
-        {!simple && browserReport.data?.has_data && (
+        {browserReport.data?.has_data && (
           <motion.section className="card">
             <div className="card-head">
               <div>
@@ -462,7 +395,7 @@ export function ActivityPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {browserReport.data.domains.map((site) => {
+                  {browserDomains.map((site) => {
                     const to = `/app/browser/${encodeURIComponent(site.domain)}`;
                     return (
                       <tr
@@ -482,6 +415,23 @@ export function ActivityPage() {
                             <span>
                               <strong>{site.label}</strong>
                               <em>{site.category}</em>
+                              <span
+                                className="site-share-bar"
+                                aria-hidden="true"
+                              >
+                                <span
+                                  style={{
+                                    transform: `scaleX(${
+                                      site.minutes > 0
+                                        ? Math.max(
+                                            0.04,
+                                            site.minutes / maxSiteMinutes,
+                                          )
+                                        : 0
+                                    })`,
+                                  }}
+                                />
+                              </span>
                             </span>
                           </button>
                         </td>
@@ -527,14 +477,13 @@ export function ActivityPage() {
         {!phoneHasData &&
           (browserHasData ? (
             <SetupBanner
-              title="Phone tracker hasn't synced yet"
+              title="Phone tracker is coming soon"
               body={`Laptop browsing is connected${
                 browserStatus?.last_day
                   ? ` (last used ${shortDate(browserStatus.last_day)})`
                   : ""
-              }. To fill app time, focus and reels, open the Android app, connect it with your device token, and tap Sync now.`}
-              actionLabel="Connect the phone"
-              to="/app/setup"
+              }. App time, focus and reels will land here as soon as the Android tracker ships.`}
+              comingSoon
             />
           ) : (
             phoneWaiting

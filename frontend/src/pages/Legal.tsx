@@ -147,6 +147,10 @@ export function PrivacyPage() {
           <li>Screen content, keystrokes, full browsing URLs or page content.</li>
           <li>Contacts, messages, call logs or precise location.</li>
           <li>Advertising identifiers, cross-site tracking or analytics profiles.</li>
+          <li>
+            Payment card or bank details — Liveit never processes payments;
+            the optional donation happens off-site on Buy Me a Coffee.
+          </li>
         </ul>
         <p>
           The extension records only the active tab&apos;s hostname. Liveit does
@@ -191,9 +195,18 @@ export function PrivacyPage() {
           a hosting provider that processes it on our behalf.
         </p>
         <p>
-          The web app loads its typefaces from Google Fonts. That request
-          sends your IP address to Google; an operator can self-host the fonts to
-          avoid it. Liveit loads no analytics, advertising or session-recording
+          Liveit is free and takes no payments itself. The optional
+          &quot;Buy me a coffee&quot; link opens Buy Me a Coffee in a new tab:
+          payment details are handled entirely by that platform under its own
+          privacy policy, and this site sets no cookies or trackers when you
+          follow the link. If you choose to donate, that platform may show the
+          operator your display name and email — nothing else from Liveit is
+          shared with it.
+        </p>
+        <p>
+          The web app self-hosts its typefaces, so no font request leaves this
+          origin — your IP address is never sent to Google Fonts or any other
+          font CDN. Liveit loads no analytics, advertising or session-recording
           scripts.
         </p>
       </LegalSection>
@@ -234,7 +247,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Send requests to <Mail address={LEGAL.privacyEmail} />. You may also
-          complain to your local data-protection authority.
+          raise a matter through our <Link to="/complaints">complaints process</Link>{" "}
+          or complain to your local data-protection authority.
         </p>
       </LegalSection>
 
@@ -300,6 +314,14 @@ export function TermsPage() {
           of uninterrupted availability. Liveit is not a medical, mental-health,
           employment or parental-control service.
         </p>
+        <p>
+          Liveit is free forever: there is no paid tier, trial or credit card,
+          and the core features stay free. Support is optional — if the app
+          helps you, you can leave a voluntary donation through Buy Me a
+          Coffee. Donations are gifts that buy no features, higher limits,
+          support commitments or advantage over other users, and they are
+          handled entirely by that third party under its own terms.
+        </p>
       </LegalSection>
 
       <LegalSection title="3. Accounts">
@@ -354,9 +376,12 @@ export function TermsPage() {
       <LegalSection title="7. Intellectual property">
         <p>
           Liveit&apos;s name, design, code and content are owned by the operator
-          or its licensors. Google and other third-party marks belong to their
-          owners. These Terms do not grant you ownership of the software; they
-          grant a limited, revocable right to use this instance.
+          or its licensors. Liveit is proprietary, closed-source software: the
+          source code and repository are not public, and no open-source
+          license is granted — a donation does not change this. Google and
+          other third-party marks belong to their owners. These Terms do not
+          grant you ownership of the software; they grant a limited,
+          revocable right to use this instance.
         </p>
       </LegalSection>
 
@@ -564,7 +589,10 @@ export function CookiePolicyPage() {
             Google cookie policy
           </a>{" "}
           for cookies Google may set during authentication. Your hosting
-          provider may also process connection data.
+          provider may also process connection data. The optional
+          &quot;Buy me a coffee&quot; donation link leaves this site for Buy Me
+          a Coffee&apos;s own domain, where their cookie policy applies; no
+          cookie is set here when you follow it.
         </p>
       </LegalSection>
 
@@ -682,13 +710,115 @@ export function ContactPage() {
         </p>
       </LegalSection>
 
+      <LegalSection title="Complaints">
+        <p>
+          To complain about privacy handling, security, service quality or a
+          breach of the <Link to="/terms">Terms</Link>, email{" "}
+          <Mail address={LEGAL.complaintsEmail} />. We acknowledge within five
+          business days. See the full{" "}
+          <Link to="/complaints">complaints process</Link>.
+        </p>
+      </LegalSection>
+
       <LegalSection title="Policies">
         <p>
           Read the <Link to="/privacy">Privacy Policy</Link>,{" "}
           <Link to="/terms">Terms of Service</Link>,{" "}
           <Link to="/cookies">Cookie Policy</Link>,{" "}
-          <Link to="/data-deletion">Data Deletion</Link> and{" "}
-          <Link to="/accessibility">Accessibility Statement</Link>.
+          <Link to="/data-deletion">Data Deletion</Link>,{" "}
+          <Link to="/accessibility">Accessibility Statement</Link> and{" "}
+          <Link to="/complaints">Complaints</Link>.
+        </p>
+      </LegalSection>
+    </LegalLayout>
+  );
+}
+
+export function ComplaintsPage() {
+  return (
+    <LegalLayout
+      eyebrow="Legal · Complaints"
+      title="Complaints"
+      intro="How to raise a complaint about Liveit, and what to expect after you do."
+    >
+      <LegalSection title="1. How to complain">
+        <p>
+          Email <Mail address={LEGAL.complaintsEmail} /> with the subject
+          &quot;Complaint&quot;. Please include:
+        </p>
+        <ul className="legal-list">
+          <li>
+            The email address you use to sign in, so we can find your account.
+          </li>
+          <li>What happened and when, in your own words.</li>
+          <li>What a fair resolution looks like for you.</li>
+          <li>
+            Any screenshots or reference details that help — please strip
+            unrelated personal data from them first.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="2. What complaints cover">
+        <ul className="legal-list">
+          <li>
+            <strong>Privacy and data:</strong> access, correction, export,
+            deletion, or how your data is handled — see the{" "}
+            <Link to="/privacy">Privacy Policy</Link>.
+          </li>
+          <li>
+            <strong>Security:</strong> suspected vulnerabilities or
+            unauthorised access to an account.
+          </li>
+          <li>
+            <strong>Service:</strong> broken features, lost data, sync failures
+            or focus mode not working as described.
+          </li>
+          <li>
+            <strong>Account:</strong> sign-in problems, a blocked or revoked
+            device token, or a sign-out you cannot complete.
+          </li>
+          <li>
+            <strong>Conduct:</strong> content or behaviour that breaches the{" "}
+            <Link to="/terms">Terms of Service</Link>.
+          </li>
+        </ul>
+        <p>
+          General questions that are not complaints go to{" "}
+          <Mail address={LEGAL.contactEmail} /> instead.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="3. What happens next">
+        <p>
+          We acknowledge every complaint within five business days. We
+          investigate and reply with an outcome — or with what we are doing
+          about it and when you can expect a full answer — within 14 calendar
+          days. Complex matters may take longer; if that happens, we will say
+          why and give a new deadline.
+        </p>
+        <p>
+          Keep your evidence (screenshots, dates, the emails you received)
+          until the complaint is closed. We use what you send only to
+          investigate and answer your complaint.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="4. If you are not satisfied">
+        <p>
+          Reply to our outcome and explain why it does not resolve the issue;
+          we will review it once more. You may also complain to your local
+          data-protection or consumer-protection authority at any time, and
+          nothing in this process limits rights you have under applicable law.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="5. Security reports">
+        <p>
+          Vulnerabilities go to <Mail address={LEGAL.securityEmail} /> with
+          steps to reproduce. Please do not access other people&apos;s data or
+          disrupt a live instance while testing. See{" "}
+          <Link to="/contact">Contact</Link>.
         </p>
       </LegalSection>
     </LegalLayout>

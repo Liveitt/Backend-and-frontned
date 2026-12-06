@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../auth";
 import { LEGAL } from "../legal";
+import { DonateLink } from "./DonateLink";
 
 export function LegalFooter() {
   return (
@@ -21,6 +22,8 @@ export function LegalFooter() {
         <Link to="/data-deletion">Data deletion</Link>
         <Link to="/accessibility">Accessibility</Link>
         <Link to="/contact">Contact</Link>
+        <Link to="/complaints">Complaints</Link>
+        <DonateLink />
       </nav>
     </footer>
   );
