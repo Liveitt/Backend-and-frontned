@@ -1,21 +1,33 @@
-# Chrome Web Store listing — Liveit
+# Store listings — Liveit
 
-Status: package ready (`frontend/public/liveit-browser-extension.zip`, served
-live at `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`).
-Publishing itself needs a human: a Chrome Web Store developer account belongs
-to a person, costs a one-time $5, and Google reviews the first upload.
+Status: both packages ready and validated —
 
-## What the owner does (about 10 minutes + review wait)
+- Chrome/Edge: `frontend/public/liveit-browser-extension.zip` (served live at
+  `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`)
+- Firefox: `frontend/public/liveit-firefox.zip` (AMO upload; `addons-linter`
+  reports 0 errors / 0 warnings / 0 notices on this exact file)
+
+Rebuild both with `bash extension/build.sh` (the script is not executable by
+default). Bump `version` in `extension/manifest.json` first for an update.
+
+Publishing itself needs a human: store developer accounts belong to a person.
+Chrome costs a one-time $5; AMO is free.
+
+---
+
+## Chrome Web Store listing — Liveit
+
+### What the owner does (about 10 minutes + review wait)
 
 1. Go to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
-   and sign in with the publisher Gmail.
+   and sign in with `crzyfprojects@gmail.com`.
 2. Pay the one-time $5 developer registration if not done yet.
 3. **Add new item** → upload `liveit-browser-extension.zip`.
 4. Fill the listing with the text below, upload screenshots + the 128px icon
    from `extension/icons/`, set **Privacy** tab → privacy policy URL.
 5. **Submit for review** (usually hours to a couple of days).
 
-## Listing text
+### Listing text
 
 - **Name:** Liveit
 - **Category:** Productivity
@@ -39,59 +51,143 @@ to a person, costs a one-time $5, and Google reviews the first upload.
 
 - **Website:** https://liveit.fastapicloud.dev
 - **Privacy policy:** https://liveit.fastapicloud.dev/privacy
-- **Support email:** publisher Gmail goes here.
+- **Support email:** crzyfprojects@gmail.com
 
-## Permission justification (for the review form)
+### Permission justification (for the review form)
 
 - `tabs` — read the active tab's hostname so time and visits can be counted
   per site. Only the hostname is stored; full URLs are never read.
 - `storage` — keep today's per-site totals in the browser until synced.
-- `alarms` — wake once a minute to count; sync every five minutes.
+- `alarms` — wake once a minute to count; periodic sync.
 - `idle` — stop counting when the computer is idle or locked.
+- `webNavigation` — close the current site's session when navigation starts a
+  new one, so the next site's time is attributed correctly.
 - Host access (`*.fastapicloud.dev`, localhost) — POST the daily aggregate to
   the user's own Liveit backend.
+- Optional host access (`http://*/*`, `https://*/*`) — reserved for a
+  user-configured custom backend URL; never requested by default.
 
-## Screenshots (1280×800 or 640×400, at least 1)
+### Screenshots (1280×800 or 640×400, at least 1)
 
 1. The Liveit Browser page with per-site minutes and visits.
 2. The extension popup showing today's total, visits and top sites.
 3. The extension options page showing the connected backend.
 
-## After the first publish
+### After the first publish
 
-Later updates can be pushed from this repo: bump `version` in
-`extension/manifest.json`, rebuild the zip (see `extension/README.md`),
-upload the new zip to the same store item.
+Later updates: bump `version` in `extension/manifest.json`, run
+`bash extension/build.sh`, upload the new zip to the same store item.
 
 ---
 
-## Firefox store (addons.mozilla.org) — free
+## Firefox Add-ons (addons.mozilla.org) — free
 
-No fee. Upload the **Firefox build** (`liveit-firefox.zip` — same code, but
-with the `background.scripts` manifest Firefox requires instead of the
-service-worker one) from the dashboard or build it with `./extension/build.sh`.
+Everything below matches what is being submitted for **version 1.0.0**.
 
-1. Test first: in Firefox open `about:debugging#/runtime/this-firefox` →
-   **Load Temporary Add-on** → pick `manifest.json`. Browse a little and
-   confirm minutes and visits land on the dashboard's Browser page.
-2. Go to https://addons.mozilla.org/developers/ and sign in (free Firefox
-   account). Click **Submit an Add-on**.
-3. Distribution: choose **On this site** (public listing, permanent installs,
-   auto-updates) → Continue.
-4. Upload `liveit-browser-extension.zip` (download it from
-   `https://liveit.fastapicloud.dev/liveit-browser-extension.zip` so it is
-   the exact reviewed build). Wait for validation → Continue.
-5. Version: confirm `0.3.0`. Release notes optional.
-6. Listing: name **Liveit**, category **Other**, tags like
-   `time-tracking`, `productivity`. Paste the summary/description from the
-   Chrome section above.
-7. Links: homepage `https://liveit.fastapicloud.dev`, privacy policy
-   `https://liveit.fastapicloud.dev/privacy` (required — the add-on records
-   hostnames).
-8. License: keep the default. Screenshots: 1–3 (dashboard Browser page,
-   popup, options).
-9. Submit. Automated checks run first; the `tabs` permission usually triggers
-   a human review too, so allow days to ~2 weeks. Approval arrives by email.
-10. Share the `addons.mozilla.org/firefox/addon/liveit/` link — one click,
-    stays installed forever. Later versions: upload a new zip with a bumped
-    `version` to the same listing; users auto-update.
+### Build and validation (done)
+
+- Build: `bash extension/build.sh` → `frontend/public/liveit-firefox.zip`
+  (same source as Chrome, but `background.scripts` instead of the
+  `service_worker` manifest Firefox requires).
+- Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
+  **0 errors, 0 warnings, 0 notices**.
+- Manifest facts reviewers check:
+  - id `liveit@fastapicloud.dev`, version `1.0.0`
+  - `strict_min_version`: **140.0** desktop, **142.0** Android
+    (Firefox's built-in data-consent requirement for new extensions)
+  - `data_collection_permissions`: **required** `browsingActivity`,
+    **optional** `technicalAndInteraction` (browser family name, only sent
+    when the user grants it)
+
+### Pre-submit test
+
+In Firefox open `about:debugging#/runtime/this-firefox` → **Load Temporary
+Add-on** → pick `extension/manifest.json`. Browse a little and confirm minutes
+and visits land on the dashboard's Browser page.
+
+### Form values (Submit a New Add-on → Describe Add-on)
+
+- **Name:** Liveit *(prefilled)*
+- **Add-on URL:** `…/liveit` *(prefilled — keep)*
+- **Summary:**
+  Counts browser time and visits per site — hostnames only — and syncs them to your own Liveit dashboard.
+- **Description:** the markdown block below (first 250 chars carry the pitch).
+- **This add-on is experimental:** ☐ leave unchecked
+- **This add-on requires payment…:** ☐ leave unchecked (free, donations only)
+- **Categories (up to 3):** **Tabs**
+- **Support email:** `crzyfprojects@gmail.com`
+- **Support website:** `https://liveit.fastapicloud.dev`
+- **License:** **All Rights Reserved** (repo ships a `LICENSE` file)
+- **This add-on has a Privacy Policy:** ☑ checked →
+  `https://liveit.fastapicloud.dev/privacy`
+- **Notes to Reviewer:** the block below.
+
+### Description (markdown — paste as-is)
+
+```markdown
+Liveit counts the active browser tab — minutes and visits per site — and syncs a daily
+aggregate to your Liveit dashboard, next to your phone screen time, focus sessions and
+app breakdowns.
+
+**What it records:** the active tab's hostname only (for example `github.com`), minutes
+per site, visit counts, and session start/end times for the timeline.
+
+**What it never touches:** page content, full URLs, paths, queries, form data, cookies or
+credentials. No content scripts run on the pages you visit. Counting pauses the moment
+you step away, lock the screen, or switch windows.
+
+**Focus mode:** during an active focus session, sites outside your allow-list are blocked
+until it ends.
+
+**Data collection (declared):** browsing activity — hostnames and time only — is required
+to use the add-on. Sharing the browser name (technical data) is optional and only sent
+if you grant it.
+
+Install it and it is already connected to hosted Liveit — just browse, then open the
+Browser page on your dashboard.
+```
+
+### Notes to Reviewer (paste as-is)
+
+```
+BUILD / SOURCE CODE
+The uploaded file contains plain, unminified, unobfuscated source — no minification
+or bundling. The build only zips the extension/ files and rewrites one manifest key:
+background.service_worker -> background.scripts (the MV3 form Firefox requires). The
+uploaded zip IS the source code; the repository is private, so a source archive can
+be provided on request during review.
+
+DATA COLLECTION DECLARATION (browser_specific_settings.gecko.data_collection_permissions)
+- required: browsingActivity — the active tab's hostname and minutes are POSTed to
+  the user's own backend at /api/ingest/browser. Hostnames only, never full URLs or
+  page content.
+- optional: technicalAndInteraction — the browser family name ("Firefox"/"Chrome"/"Edge").
+  Only transmitted when the user grants the optional consent; feature-detected via
+  browser.permissions.getAll() (technicalDataGranted() in background.js).
+
+PERMISSION JUSTIFICATION
+- tabs — read the active tab's hostname to count time and visits per site (hostname only)
+- storage — keep today's per-site totals locally until synced
+- alarms — minute tick for counting and periodic sync
+- idle — stop counting when the computer is idle or locked
+- webNavigation — close the current site's session when navigation starts a new one
+- host access (*.fastapicloud.dev, localhost) — send the aggregate to the user's own
+  Liveit backend
+- optional host permissions (http://*/*, https://*/*) — reserved for a user-configured
+  custom backend URL; not requested by default
+
+Privacy policy: https://liveit.fastapicloud.dev/privacy
+Complaints process: https://liveit.fastapicloud.dev/complaints
+```
+
+### Submit and after
+
+1. Automated checks run first (they should show 0/0/0 — the zip above was
+   linted). The `tabs` permission usually triggers a human review too, so allow
+   days to ~2 weeks. Approval arrives by email.
+2. Screenshots: 1–3 from the Chrome section (dashboard Browser page, popup,
+   options).
+3. Share the `addons.mozilla.org/firefox/addon/liveit/` link — one click,
+   stays installed forever.
+4. Later versions: bump `version`, rebuild with `bash extension/build.sh`,
+   upload the new zip to the same listing; users auto-update.

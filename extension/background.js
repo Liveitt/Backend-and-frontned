@@ -703,6 +703,24 @@ function browserName() {
 }
 
 /**
+ * Whether the user granted the optional technicalAndInteraction data
+ * collection (the browser family name sent with each sync). Firefox 140+
+ * exposes a `data_collection` list in getAll(); its absence means the
+ * browser has no built-in consent experience (Chrome, older Firefox), so
+ * nothing is gated there.
+ */
+async function technicalDataGranted() {
+  try {
+    if (typeof ext.permissions?.getAll !== "function") return true;
+    const perms = await ext.permissions.getAll();
+    if (!Array.isArray(perms?.data_collection)) return true;
+    return perms.data_collection.includes("technicalAndInteraction");
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Coalesce every trigger for the same day (page sync-now, the minute alarm,
  * pairing, a click) into the one sync already in flight. This keeps a burst
  * of requests from stacking up while still letting the next request run once
@@ -818,6 +836,14 @@ async function performSync(day = dayKey()) {
 
   try {
     const deviceId = await getDeviceId();
+    const payload = {
+      day,
+      sites,
+      sessions: sessions.slice(-800),
+    };
+    // The browser family name is technical data: only transmit it when the
+    // optional technicalAndInteraction consent is granted.
+    if (await technicalDataGranted()) payload.browser = browserName();
     const response = await fetchWithTimeout(
       `${settings.backendUrl}/api/ingest/browser`,
       {
@@ -825,12 +851,7 @@ async function performSync(day = dayKey()) {
         headers: authHeaders(settings, deviceId, {
           "Content-Type": "application/json",
         }),
-        body: JSON.stringify({
-          day,
-          browser: browserName(),
-          sites,
-          sessions: sessions.slice(-800),
-        }),
+        body: JSON.stringify(payload),
         cache: "no-store",
         credentials: "omit",
       },
