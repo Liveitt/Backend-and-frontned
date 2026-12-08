@@ -16,7 +16,7 @@ export const LEGAL = {
    * buymeacoffee.com/… username — every donate link in the app reads this
    * one value, and until then the buttons render as "coming soon".
    */
-  donateUrl: "https://www.buymeacoffee.com/CHANGE_ME",
+  donateUrl: "https://buymeacoffee.com/haider_rizvi",
   jurisdiction: "the jurisdiction in which the operator is established",
   lastUpdated: "3 December 2026",
   minimumAge: 16,

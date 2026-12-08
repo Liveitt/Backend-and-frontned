@@ -807,6 +807,27 @@ export function SettingsPage() {
             <DonateLink />
           </div>
         </motion.section>
+
+        <motion.section
+          className="card settings-card support-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Support Liveit</h2>
+              <p className="card-sub">Free forever — donations are optional.</p>
+            </div>
+          </div>
+          <div className="support-card-body">
+            <p>
+              No ads, no tracking and no paid tier. If Liveit helps you, an
+              optional tip keeps it running — and the coffee coming.
+            </p>
+            <DonateLink className="btn btn-primary" />
+          </div>
+        </motion.section>
       </div>
     </motion.main>
   );

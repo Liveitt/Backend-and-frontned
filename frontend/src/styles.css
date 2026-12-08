@@ -679,6 +679,66 @@ ol {
   opacity: 0.55;
 }
 
+/* Support / Buy Me a Coffee */
+.landing-support {
+  text-align: center;
+}
+
+.support-inner {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.landing-support h2 {
+  max-width: 560px;
+}
+
+.support-actions {
+  margin-top: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.support-cta {
+  height: 44px;
+  padding: 0 22px;
+  font-size: 13.5px;
+  gap: 8px;
+}
+
+.support-note {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.support-card-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-top: 4px;
+}
+
+.support-card-body p {
+  margin: 0;
+  max-width: 520px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+@media (max-width: 680px) {
+  .support-card-body {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);

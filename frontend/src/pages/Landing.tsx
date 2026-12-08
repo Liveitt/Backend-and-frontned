@@ -330,6 +330,7 @@ export function LandingPage() {
           <a href="#interface">Interface</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
+          <a href="#support">Support</a>
         </nav>
         <div className="landing-nav-right">
           {user ? (
@@ -749,6 +750,24 @@ export function LandingPage() {
               <p>{item.a}</p>
             </details>
           ))}
+        </div>
+      </section>
+
+      <section className="landing-section landing-support" id="support">
+        <div className="support-inner">
+          <span className="landing-kicker">Support</span>
+          <h2>Free forever. If it helped, buy me a coffee.</h2>
+          <p className="landing-lede">
+            No ads, no tracking and no paid tier. Liveit is a one-person
+            project — an optional tip keeps the servers running and the coffee
+            flowing.
+          </p>
+          <div className="support-actions">
+            <DonateLink className="btn btn-primary support-cta" />
+            <span className="support-note">
+              Opens Buy Me a Coffee in a new tab · no account needed
+            </span>
+          </div>
         </div>
       </section>
 
