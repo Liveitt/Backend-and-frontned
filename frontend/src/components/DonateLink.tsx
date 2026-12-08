@@ -9,14 +9,17 @@ import { LEGAL } from "../legal";
  */
 export function DonateLink({
   className = "",
+  label = "Buy me a coffee",
   onDonate,
 }: {
   className?: string;
+  label?: string;
   onDonate?: () => void;
 }) {
   const href = LEGAL.donateUrl;
   const ready = !href.includes("CHANGE_ME");
   const icon = <Coffee size={13} aria-hidden="true" />;
+  const accessibleLabel = label || "Buy me a coffee";
 
   if (!ready) {
     return (
@@ -25,7 +28,7 @@ export function DonateLink({
         title="Donate link coming soon"
       >
         {icon}
-        Buy me a coffee
+        {label}
       </span>
     );
   }
@@ -36,10 +39,12 @@ export function DonateLink({
       href={href}
       target="_blank"
       rel="noreferrer"
+      aria-label={accessibleLabel}
+      title={accessibleLabel}
       onClick={() => onDonate?.()}
     >
       {icon}
-      Buy me a coffee
+      {label}
     </a>
   );
 }

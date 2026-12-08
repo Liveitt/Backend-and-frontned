@@ -732,6 +732,44 @@ ol {
   gap: 8px;
 }
 
+/* Top-of-site support links */
+.landing-donate {
+  padding: 7px 13px;
+  border: 1px solid #4a433a;
+  border-radius: 999px;
+  color: #f2ece1;
+  font-size: 12.5px;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.landing-donate:hover {
+  border-color: #6a6053;
+  background: #211e1a;
+}
+
+.hero-donate {
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.hero-donate:hover {
+  color: var(--text);
+}
+
+.sidebar-donate {
+  font-size: 11.5px;
+}
+
+@media (max-width: 560px) {
+  .landing-donate {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+}
+
 .support-card-body {
   display: flex;
   align-items: center;

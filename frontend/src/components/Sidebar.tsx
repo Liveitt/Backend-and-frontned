@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
+import { DonateLink } from "./DonateLink";
 
 const PRIMARY = [
   { to: "/app", label: "Home", icon: House, end: true },
@@ -217,6 +218,10 @@ export function Sidebar() {
       )}
 
       <div className="sidebar-foot">
+        <DonateLink
+          className="sidebar-collapse sidebar-donate"
+          label={collapsed ? "" : "Buy me a coffee"}
+        />
         <button
           type="button"
           className="sidebar-collapse"

@@ -340,6 +340,7 @@ export function LandingPage() {
           <a href="#support">Support</a>
         </nav>
         <div className="landing-nav-right">
+          <DonateLink className="landing-donate" label="Support" />
           {user ? (
             <a className="landing-nav-link" href="/app">
               Open dashboard
@@ -412,6 +413,11 @@ export function LandingPage() {
               </p>
             </>
           )}
+          <DonateLink
+            className="hero-donate"
+            label="Or buy me a coffee"
+            onDonate={noteDonation}
+          />
         </div>
 
         <p className="landing-legal-consent">
