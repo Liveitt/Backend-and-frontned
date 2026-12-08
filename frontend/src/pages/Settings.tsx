@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { Copy, Download, Globe2, RefreshCw, X } from "lucide-react";
+import { Copy, Download, Globe2, Heart, RefreshCw, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
 import { DonateLink } from "../components/DonateLink";
+import { hasDonated, markDonated } from "../donate";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
@@ -23,6 +24,11 @@ export function SettingsPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const [donated, setDonated] = useState(() => hasDonated());
+  const noteDonation = () => {
+    markDonated();
+    setDonated(true);
+  };
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [deviceName, setDeviceName] = useState("");
   const [newDeviceToken, setNewDeviceToken] = useState<string | null>(null);
@@ -825,7 +831,15 @@ export function SettingsPage() {
               No ads, no tracking and no paid tier. If Liveit helps you, an
               optional tip keeps it running — and the coffee coming.
             </p>
-            <DonateLink className="btn btn-primary" />
+            <div className="support-card-action">
+              <DonateLink className="btn btn-primary" onDonate={noteDonation} />
+              {donated && (
+                <span className="support-thanks" role="status">
+                  <Heart size={13} aria-hidden="true" /> Thank you — you&apos;re
+                  keeping Liveit free for everyone.
+                </span>
+              )}
+            </div>
           </div>
         </motion.section>
       </div>

@@ -7,7 +7,13 @@ import { LEGAL } from "../legal";
  * holds the CHANGE_ME placeholder it renders as a non-interactive
  * "coming soon" pill, so no visitor ever hits a dead link.
  */
-export function DonateLink({ className = "" }: { className?: string }) {
+export function DonateLink({
+  className = "",
+  onDonate,
+}: {
+  className?: string;
+  onDonate?: () => void;
+}) {
   const href = LEGAL.donateUrl;
   const ready = !href.includes("CHANGE_ME");
   const icon = <Coffee size={13} aria-hidden="true" />;
@@ -30,6 +36,7 @@ export function DonateLink({ className = "" }: { className?: string }) {
       href={href}
       target="_blank"
       rel="noreferrer"
+      onClick={() => onDonate?.()}
     >
       {icon}
       Buy me a coffee

@@ -9,12 +9,14 @@ import {
   Clock3,
   Database,
   Globe2,
+  Heart,
   LockKeyhole,
   Timer,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
 import { DonateLink } from "../components/DonateLink";
+import { hasDonated, markDonated } from "../donate";
 import { useApi } from "../hooks";
 import type { FocusLockResponse } from "../types";
 
@@ -264,6 +266,11 @@ function RevealGroup({
 }
 
 export function LandingPage() {
+  const [donated, setDonated] = useState(() => hasDonated());
+  const noteDonation = () => {
+    markDonated();
+    setDonated(true);
+  };
   const { user, loading, logout } = useAuth();
   const lock = useApi<FocusLockResponse>(user ? "/focus/lock" : null);
   const focusActive = Boolean(lock.data?.active);
@@ -763,10 +770,20 @@ export function LandingPage() {
             flowing.
           </p>
           <div className="support-actions">
-            <DonateLink className="btn btn-primary support-cta" />
-            <span className="support-note">
-              Opens Buy Me a Coffee in a new tab · no account needed
-            </span>
+            <DonateLink
+              className="btn btn-primary support-cta"
+              onDonate={noteDonation}
+            />
+            {donated ? (
+              <p className="support-thanks" role="status">
+                <Heart size={13} aria-hidden="true" /> Thank you — you&apos;re
+                keeping Liveit free for everyone.
+              </p>
+            ) : (
+              <span className="support-note">
+                Opens Buy Me a Coffee in a new tab · no account needed
+              </span>
+            )}
           </div>
         </div>
       </section>

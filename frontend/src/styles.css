@@ -716,6 +716,22 @@ ol {
   color: var(--faint);
 }
 
+.support-thanks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--green);
+}
+
+.support-card-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
 .support-card-body {
   display: flex;
   align-items: center;
@@ -735,6 +751,9 @@ ol {
 @media (max-width: 680px) {
   .support-card-body {
     flex-direction: column;
+    align-items: flex-start;
+  }
+  .support-card-action {
     align-items: flex-start;
   }
 }

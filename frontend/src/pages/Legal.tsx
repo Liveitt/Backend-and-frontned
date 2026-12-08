@@ -137,6 +137,11 @@ export function PrivacyPage() {
             continue without the extension.
           </li>
           <li>
+            <code>liveit.donated</code> remembers that you clicked the support
+            link, so the site can show a thank-you note. It is a single flag —
+            no name, amount or payment detail.
+          </li>
+          <li>
             <code>liveit.recent-pages</code> keeps the last few dashboard pages
             you opened for the quick-search menu.
           </li>
@@ -563,6 +568,11 @@ export function CookiePolicyPage() {
           <li>
             <code>liveit.extension.skip</code> remembers that you chose to
             continue without the extension.
+          </li>
+          <li>
+            <code>liveit.donated</code> remembers that you clicked the support
+            link, so the site can show a thank-you note. It is a single flag —
+            no name, amount or payment detail.
           </li>
           <li>
             <code>liveit.recent-pages</code> stores the last few dashboard pages
