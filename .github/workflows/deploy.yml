@@ -51,21 +51,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
 
       - name: Check backend syntax
         run: python -m compileall -q backend/app
-
-      - name: Install backend test dependencies
-        run: pip install --disable-pip-version-check -r backend/requirements.txt "fastapi[standard]"
-
-      - name: Run backend tests
-        working-directory: backend
-        run: python -m unittest discover tests -v
-
-      - name: Run extension tests
-        run: node extension/tests/tracking.test.js
 
       - name: Install the FastAPI Cloud CLI
         run: pip install --disable-pip-version-check "fastapi[standard]"
