@@ -120,10 +120,6 @@ export function PrivacyPage() {
             navigation group is expanded.
           </li>
           <li>
-            <code>liveit.activity.simple</code> remembers whether Activity opens
-            in the simple or detailed view.
-          </li>
-          <li>
             <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses —
             your usage and browsing reports — so pages paint instantly. It is
             cleared when you sign out or switch accounts.
@@ -549,10 +545,6 @@ export function CookiePolicyPage() {
           <li>
             <code>liveit.sidebar.explore</code> remembers whether the “More”
             navigation group is expanded.
-          </li>
-          <li>
-            <code>liveit.activity.simple</code> remembers whether Activity opens
-            in the simple or detailed view.
           </li>
           <li>
             <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses

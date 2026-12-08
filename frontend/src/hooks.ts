@@ -6,6 +6,12 @@ interface ApiState<T> {
   error: string | null;
   loading: boolean;
   reload: () => void;
+  /**
+   * Update the cached response without a roundtrip. Use it for optimistic
+   * mutations so a click paints immediately and the next mount still agrees
+   * with what is on screen.
+   */
+  mutate: (updater: T | ((previous: T | null) => T | null)) => void;
 }
 
 /**
@@ -117,8 +123,27 @@ export function useApi<T>(path: string | null): ApiState<T> {
   const [cacheEpoch, setCacheEpoch] = useState(0);
   const lastPath = useRef<string | null>(path);
   const lastEpoch = useRef(cacheEpoch);
+  const dataRef = useRef<T | null>(data);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
+
+  const mutate = useCallback(
+    (updater: T | ((previous: T | null) => T | null)) => {
+      if (!path) return;
+      const previous =
+        dataRef.current ?? (cache.get(path) as T | undefined) ?? null;
+      const next =
+        typeof updater === "function"
+          ? (updater as (previous: T | null) => T | null)(previous)
+          : updater;
+      if (next === null) return;
+      dataRef.current = next;
+      cache.set(path, next);
+      setCachedInStorage(path, next);
+      setData(next);
+    },
+    [path],
+  );
 
   useEffect(() => {
     const bump = () => setCacheEpoch((value) => value + 1);
@@ -131,6 +156,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
   useEffect(() => {
     if (!path) {
       lastPath.current = null;
+      dataRef.current = null;
       setData(null);
       setError(null);
       setLoading(false);
@@ -150,11 +176,15 @@ export function useApi<T>(path: string | null): ApiState<T> {
 
     if (cached !== null) {
       // Paint the last known response immediately, then revalidate.
+      dataRef.current = cached;
       setData(cached);
       setLoading(false);
     } else {
       // Never leave another range's or account's data on screen.
-      if (pathChanged || epochChanged) setData(null);
+      if (pathChanged || epochChanged) {
+        dataRef.current = null;
+        setData(null);
+      }
       setLoading(true);
     }
     setError(null);
@@ -164,6 +194,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
         if (!alive) return;
         cache.set(path, result);
         setCachedInStorage(path, result);
+        dataRef.current = result;
         setData(result);
         setLoading(false);
       })
@@ -181,5 +212,5 @@ export function useApi<T>(path: string | null): ApiState<T> {
     };
   }, [path, nonce, cacheEpoch]);
 
-  return { data, error, loading, reload };
+  return { data, error, loading, reload, mutate };
 }

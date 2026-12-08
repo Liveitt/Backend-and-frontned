@@ -82,7 +82,7 @@ Later updates: bump `version` in `extension/manifest.json`, run
 
 ## Firefox Add-ons (addons.mozilla.org) — free
 
-Everything below matches what is being submitted for **version 1.0.0**.
+Everything below matches what is being submitted for **version 1.0.1**.
 
 ### Build and validation (done)
 
@@ -92,7 +92,7 @@ Everything below matches what is being submitted for **version 1.0.0**.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit@fastapicloud.dev`, version `1.0.0`
+  - id `liveit@fastapicloud.dev`, version `1.0.1`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,

@@ -15,16 +15,44 @@ import type { CarryOverResponse, Goal, GoalsResponse } from "../types";
 
 const CATEGORY = "Today";
 
+/** Recompute the day's progress from the goals themselves.
+ *
+ * The list is the source of truth. A server bundle can be a frame behind
+ * while a mutation is in flight, and trusting its stale `progress` was what
+ * made the card jump to "all done" at the wrong time.
+ */
+function withGoals(bundle: GoalsResponse, goals: Goal[]): GoalsResponse {
+  const done = goals.reduce((count, goal) => count + (goal.done ? 1 : 0), 0);
+  return {
+    ...bundle,
+    goals,
+    progress: { done, total: goals.length },
+  };
+}
+
+function sortGoals(goals: Goal[]): Goal[] {
+  return [...goals].sort(
+    (a, b) => a.position - b.position || a.id - b.id,
+  );
+}
+
 export function DailyPlan() {
-  const { data, error, reload } = useApi<GoalsResponse>("/goals");
+  const { data, error, reload, mutate } = useApi<GoalsResponse>("/goals");
   const toast = useToast();
   const [intention, setIntention] = useState("");
   const [title, setTitle] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [carrying, setCarrying] = useState(false);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const [intentionSaving, setIntentionSaving] = useState(false);
   const savedIntention = useRef("");
   const intentionRef = useRef("");
   const goalInput = useRef<HTMLInputElement | null>(null);
+  // A ref mirrors the rendered pending set so two clicks in the same tick
+  // cannot start two mutations for one goal.
+  const inFlight = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     if (!data) return;
@@ -64,65 +92,132 @@ export function DailyPlan() {
     }
   };
 
+  const editPlan = (edit: (bundle: GoalsResponse) => GoalsResponse) => {
+    mutate((previous) => (previous ? edit(previous) : previous));
+  };
+
+  const replaceGoal = (id: number, next: Goal) => {
+    editPlan((bundle) =>
+      withGoals(
+        bundle,
+        bundle.goals.map((goal) => (goal.id === id ? next : goal)),
+      ),
+    );
+  };
+
+  const beginGoal = (id: number) => {
+    if (inFlight.current.has(id)) return false;
+    inFlight.current.add(id);
+    setPendingIds(new Set(inFlight.current));
+    return true;
+  };
+
+  const endGoal = (id: number) => {
+    inFlight.current.delete(id);
+    setPendingIds(new Set(inFlight.current));
+  };
+
   const addGoal = async (event: FormEvent) => {
     event.preventDefault();
     const value = title.trim();
-    if (pending) return;
+    if (adding) return;
     if (!value) {
       goalInput.current?.focus();
       return;
     }
-    setPending("new");
+
+    // Paint the new goal immediately; the temporary id never reaches the API.
+    const tempId = -Date.now();
+    const nextPosition =
+      Math.max(-1, ...(data?.goals ?? []).map((goal) => goal.position)) + 1;
+    const optimistic: Goal = {
+      id: tempId,
+      title: value,
+      category: CATEGORY,
+      done: false,
+      position: nextPosition,
+    };
+    setAdding(true);
+    setTitle("");
+    editPlan((bundle) => withGoals(bundle, [...bundle.goals, optimistic]));
+
     try {
-      await api<Goal>("/goals", {
+      const saved = await api<Goal>("/goals", {
         method: "POST",
         body: JSON.stringify({ title: value, category: CATEGORY }),
       });
-      setTitle("");
-      reload();
+      replaceGoal(tempId, saved);
     } catch {
+      editPlan((bundle) =>
+        withGoals(
+          bundle,
+          bundle.goals.filter((goal) => goal.id !== tempId),
+        ),
+      );
+      setTitle(value);
       toast("Could not add that goal");
     } finally {
-      setPending(null);
+      setAdding(false);
+      goalInput.current?.focus();
     }
   };
 
   const toggleGoal = async (goal: Goal) => {
-    if (pending) return;
-    setPending(String(goal.id));
+    if (goal.id < 0 || !beginGoal(goal.id)) return;
+    const nextDone = !goal.done;
+    const previousDone = goal.done;
+
+    replaceGoal(goal.id, { ...goal, done: nextDone });
     try {
-      await api(`/goals/${goal.id}`, {
+      const saved = await api<Goal>(`/goals/${goal.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ done: !goal.done }),
+        body: JSON.stringify({ done: nextDone }),
       });
-      reload();
+      replaceGoal(saved.id, saved);
     } catch {
+      replaceGoal(goal.id, { ...goal, done: previousDone });
       toast("Could not update that goal");
     } finally {
-      setPending(null);
+      endGoal(goal.id);
     }
   };
 
   const removeGoal = async (goal: Goal) => {
-    if (pending) return;
-    setPending(String(goal.id));
+    if (goal.id < 0 || !beginGoal(goal.id)) return;
+    const snapshot = data?.goals ?? [];
+    const index = snapshot.findIndex((item) => item.id === goal.id);
+
+    editPlan((bundle) =>
+      withGoals(
+        bundle,
+        bundle.goals.filter((item) => item.id !== goal.id),
+      ),
+    );
+
     try {
       await api(`/goals/${goal.id}`, { method: "DELETE" });
-      reload();
     } catch {
+      // Put it back where it was, unless a refresh already restored it.
+      editPlan((bundle) => {
+        if (bundle.goals.some((item) => item.id === goal.id)) return bundle;
+        const goals = [...bundle.goals];
+        goals.splice(Math.max(0, index), 0, goal);
+        return withGoals(bundle, sortGoals(goals));
+      });
       toast("Could not remove that goal");
     } finally {
-      setPending(null);
+      endGoal(goal.id);
     }
   };
 
   const carryOver = async () => {
-    if (pending) return;
-    setPending("carry");
+    if (carrying) return;
+    setCarrying(true);
     try {
       const result = await api<CarryOverResponse>("/goals/carry-over", {
         method: "POST",
       });
+      mutate(result);
       toast(
         result.copied > 0
           ? `Brought over ${result.copied} unfinished ${
@@ -130,17 +225,18 @@ export function DailyPlan() {
             }`
           : "Nothing left to carry over",
       );
-      reload();
     } catch {
       toast("Could not carry goals over");
     } finally {
-      setPending(null);
+      setCarrying(false);
     }
   };
 
-  const goals = data?.goals ?? [];
-  const done = data?.progress.done ?? 0;
-  const total = data?.progress.total ?? 0;
+  const goals = sortGoals(data?.goals ?? []);
+  const total = goals.length;
+  const done = goals.reduce((count, goal) => count + (goal.done ? 1 : 0), 0);
+  const remaining = total - done;
+  const allDone = total > 0 && done === total;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
   return (
@@ -159,8 +255,15 @@ export function DailyPlan() {
           </h2>
           <p className="card-sub">One intention, a few honest goals.</p>
         </div>
-        <span className="progress-pill" aria-label={`${done} of ${total} goals done`}>
-          {total > 0 ? `${done}/${total} done` : "no goals yet"}
+        <span
+          className={`progress-pill${allDone ? " is-complete" : ""}`}
+          aria-label={`${done} of ${total} goals done`}
+        >
+          {total === 0
+            ? "no goals yet"
+            : allDone
+              ? "all done"
+              : `${done} of ${total}`}
         </span>
       </div>
 
@@ -193,14 +296,19 @@ export function DailyPlan() {
           </span>
         </label>
 
-        {total > 0 && done === total && (
-          <p className="plan-done">
-            <Check size={13} aria-hidden="true" /> All {total} done. Protect the
-            rest of the day.
-          </p>
-        )}
+        <p className="sr-only" role="status" aria-live="polite">
+          {total === 0
+            ? ""
+            : allDone
+              ? `All ${total} goals done.`
+              : `${done} of ${total} goals done, ${remaining} left.`}
+        </p>
 
-        {total > 0 && (
+        {allDone ? (
+          <p className="plan-done">
+            <Check size={13} aria-hidden="true" /> Today&apos;s plan is complete.
+          </p>
+        ) : total > 0 ? (
           <div
             className="plan-progress"
             role="progressbar"
@@ -211,7 +319,7 @@ export function DailyPlan() {
           >
             <span style={{ transform: `scaleX(${pct / 100})` }} />
           </div>
-        )}
+        ) : null}
 
         {!data ? (
           <div className="plan-empty">
@@ -226,47 +334,59 @@ export function DailyPlan() {
               </button>
             )}
           </div>
-        ) : goals.length === 0 ? (
+        ) : total === 0 ? (
           <div className="plan-empty">
             <p>No goals yet. Add the one thing that would make today count.</p>
             <button
               type="button"
               className="plan-carry"
               onClick={carryOver}
-              disabled={pending === "carry"}
+              disabled={carrying}
             >
               <RotateCcw size={13} /> Carry over unfinished goals
             </button>
           </div>
         ) : (
           <ul className="plan-goals">
-            {goals.map((goal) => (
-              <li key={goal.id} className={`plan-goal${goal.done ? " done" : ""}`}>
-                <button
-                  type="button"
-                  className="plan-check"
-                  aria-pressed={goal.done}
-                  aria-label={
-                    goal.done ? `Mark ${goal.title} as not done` : `Complete ${goal.title}`
-                  }
-                  onClick={() => toggleGoal(goal)}
-                  disabled={pending === String(goal.id)}
+            {goals.map((goal) => {
+              const pending = pendingIds.has(goal.id);
+              return (
+                <li
+                  key={goal.id}
+                  className={`plan-goal${goal.done ? " done" : ""}${
+                    pending ? " is-pending" : ""
+                  }`}
                 >
-                  {goal.done && <Check size={12} strokeWidth={3} />}
-                </button>
-                <span className="plan-goal-title">{goal.title}</span>
-                <span className="plan-goal-cat">{goal.category}</span>
-                <button
-                  type="button"
-                  className="plan-remove"
-                  aria-label={`Remove ${goal.title}`}
-                  onClick={() => removeGoal(goal)}
-                  disabled={pending === String(goal.id)}
-                >
-                  <X size={13} />
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    className="plan-check"
+                    aria-pressed={goal.done}
+                    aria-label={
+                      goal.done
+                        ? `Mark ${goal.title} as not done`
+                        : `Complete ${goal.title}`
+                    }
+                    onClick={() => toggleGoal(goal)}
+                    disabled={pending || goal.id < 0}
+                  >
+                    {goal.done && <Check size={12} strokeWidth={3} />}
+                  </button>
+                  <span className="plan-goal-title">{goal.title}</span>
+                  {goal.category && goal.category !== CATEGORY && (
+                    <span className="plan-goal-cat">{goal.category}</span>
+                  )}
+                  <button
+                    type="button"
+                    className="plan-remove"
+                    aria-label={`Remove ${goal.title}`}
+                    onClick={() => removeGoal(goal)}
+                    disabled={pending || goal.id < 0}
+                  >
+                    <X size={13} />
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -282,14 +402,14 @@ export function DailyPlan() {
             value={title}
             placeholder="Add a goal…"
             onChange={(event) => setTitle(event.target.value)}
-            disabled={!data || pending === "new"}
+            disabled={!data || adding}
           />
           <button
             type="submit"
             className="btn btn-primary plan-add-btn"
-            disabled={!data || pending === "new"}
+            disabled={!data || adding}
           >
-            <Plus size={14} /> Add
+            <Plus size={14} /> {adding ? "Adding…" : "Add"}
           </button>
         </form>
       </div>

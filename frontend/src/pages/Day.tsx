@@ -279,11 +279,6 @@ export function DayPage() {
           </div>
           <div className="avg-stats">
             <StatRing
-              value={`${bProjection.basis} / ${data.days}`}
-              label="active days"
-              fraction={bProjection.basis / Math.max(1, data.days)}
-            />
-            <StatRing
               value={`${Math.round(bShareDay)}%`}
               label="of your 24 hours"
               fraction={bShareDay / 100}

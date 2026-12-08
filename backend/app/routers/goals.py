@@ -101,13 +101,19 @@ def get_goals(day: Optional[date] = None, db: Session = Depends(get_db)) -> dict
 @router.post("/goals", status_code=201)
 def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
     day = payload.day or date.today()
-    count = len(_goals_for(db, day))
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Goal title cannot be empty")
+    existing = _goals_for(db, day)
+    # Count is not a safe position after a delete (2 goals can both sit at 2).
+    # Appending after the highest position keeps the order stable.
+    position = max((goal.position for goal in existing), default=-1) + 1
     goal = Goal(
         user_id=current_user_id(),
         day=day,
-        title=payload.title.strip(),
+        title=title,
         category=payload.category,
-        position=count,
+        position=position,
     )
     db.add(goal)
     db.commit()
@@ -121,6 +127,14 @@ def update_goal(goal_id: int, payload: GoalUpdate, db: Session = Depends(get_db)
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("title") is not None:
+        changes["title"] = changes["title"].strip()
+        if not changes["title"]:
+            raise HTTPException(
+                status_code=422, detail="Goal title cannot be empty"
+            )
+    if changes.get("category") is not None:
+        changes["category"] = changes["category"].strip() or "Today"
     for key, value in changes.items():
         if value is not None:
             setattr(goal, key, value)
@@ -163,7 +177,7 @@ def carry_over_goals(db: Session = Depends(get_db)) -> dict:
             .where(Goal.day == previous_day, Goal.done.is_(False))
             .order_by(Goal.position, Goal.id)
         ).all()
-        position = len(today_goals)
+        position = max((goal.position for goal in today_goals), default=-1) + 1
         for goal in unfinished:
             key = goal.title.strip().lower()
             if not key or key in existing:

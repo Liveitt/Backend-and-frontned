@@ -765,13 +765,19 @@ ol {
 
 .progress-pill {
   font-size: 11px;
-  color: var(--green-bright);
+  color: var(--muted);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   padding: 4px 9px;
   border-radius: 999px;
   background: rgba(233, 227, 217, 0.08);
   border: 1px solid rgba(233, 227, 217, 0.16);
+}
+
+.progress-pill.is-complete {
+  color: var(--green-bright);
+  background: rgba(48, 209, 88, 0.09);
+  border-color: rgba(48, 209, 88, 0.24);
 }
 
 .trend {
@@ -11957,6 +11963,14 @@ samp {
 
 .plan-goal:hover {
   background: #211e1a;
+}
+
+.plan-goal.is-pending {
+  opacity: 0.65;
+}
+
+.plan-goal.is-pending .plan-check {
+  border-color: #6b6559;
 }
 
 .plan-check {

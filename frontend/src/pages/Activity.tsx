@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   Activity as ActivityIcon,
@@ -10,10 +9,8 @@ import {
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
-import { Segmented } from "../components/Segmented";
 import { AppIcon } from "../components/AppIcon";
 import { CountUp } from "../components/CountUp";
-import { SoonTag } from "../components/SoonTag";
 import { TrackerStatus } from "../components/TrackerStatus";
 import { SetupBanner, WaitingHero } from "./Setup";
 import { PageSkeleton, ErrorState } from "../components/States";
@@ -27,28 +24,9 @@ import { formatMinutes, formatNumber, longDate, shortDate } from "../utils";
 
 export function ActivityPage() {
   const navigate = useNavigate();
-  const [popularRange, setPopularRange] = useState<"week" | "month">("week");
-  const [analysisDays] = useState("30");
-  const [simple, setSimple] = useState(() => {
-    try {
-      return window.localStorage.getItem("liveit.activity.simple") !== "0";
-    } catch {
-      return true;
-    }
-  });
-  
-  const setViewMode = (detailed: boolean) => {
-    setSimple(!detailed);
-    try {
-      window.localStorage.setItem(
-        "liveit.activity.simple",
-        detailed ? "0" : "1",
-      );
-    } catch {
-      /* private mode */
-    }
-  };
-  
+  const popularRange = "week" as const;
+  const analysisDays = "30";
+
   const overview = useApi<AppsOverview>("/apps?days=90");
   const browserReport = useApi<BrowserReport>(
     `/browser?days=${analysisDays}`,
@@ -117,22 +95,7 @@ export function ActivityPage() {
       <PageHeader
         eyebrow={todayLabel}
         title="Activity"
-        subtitle={simple 
-          ? "Quick view of today's usage, top apps and site time"
-          : "Detailed analysis is coming soon — today's usage stays here in the meantime."
-        }
-        actions={
-          <Segmented
-            options={[
-              { value: "simple", label: "Simple" },
-              { value: "detailed", label: "Detailed · soon" },
-            ]}
-            value={simple ? "simple" : "detailed"}
-            onChange={(value) => setViewMode(value === "detailed")}
-            layoutId="activity-view"
-            label="Activity view"
-          />
-        }
+        subtitle="Quick view of today's usage, top apps and site time"
       />
 
       <div className="home-stack">
@@ -149,35 +112,16 @@ export function ActivityPage() {
             <motion.section className="card popular-card">
               <div className="card-head">
                 <div>
-                  <h2 className="card-title">
-                    {simple ? "Top App" : "Most used app"}
-                  </h2>
-                  <p className="card-sub">
-                    {simple ? `This ${popularRange}` : "By app time"}
-                  </p>
+                  <h2 className="card-title">Top App</h2>
+                  <p className="card-sub">This {popularRange}</p>
                 </div>
-                {simple ? (
-                  overview.data ? (
-                    // The detailed view gets its period totals from the
-                    // analysis block; the simple view needs the same anchor.
-                    <span className="badge">
-                      {formatMinutes(overview.data.totals.minutes)} in 90 days
-                    </span>
-                  ) : null
-                ) : (
-                  <Segmented
-                    options={[
-                      { value: "week", label: "Week" },
-                      { value: "month", label: "Month" },
-                    ]}
-                    value={popularRange}
-                    onChange={(value) =>
-                      setPopularRange(value as "week" | "month")
-                    }
-                    layoutId="popular-range"
-                    label="Popular app range"
-                  />
-                )}
+                {overview.data ? (
+                  // The simple view needs the same 90-day anchor as the
+                  // popular-app range.
+                  <span className="badge">
+                    {formatMinutes(overview.data.totals.minutes)} in 90 days
+                  </span>
+                ) : null}
               </div>
               {featured ? (
                 <button
@@ -351,24 +295,6 @@ export function ActivityPage() {
             </>
           )}
 
-          {!simple && (
-            <motion.section className="card">
-              <div className="card-head">
-                <div>
-                  <h2 className="card-title">
-                    Detailed analysis <SoonTag />
-                  </h2>
-                  <p className="card-sub">
-                    Overall usage, categories and timelines
-                  </p>
-                </div>
-              </div>
-              <p className="empty-note">
-                The detailed view is coming soon. Simple shows today&apos;s
-                usage, top apps and site time in the meantime.
-              </p>
-            </motion.section>
-          )}
         {browserReport.data?.has_data && (
           <motion.section className="card">
             <div className="card-head">
