@@ -36,3 +36,4 @@ local.properties
 
 # FastAPI Cloud local link (machine-specific)
 .fastapicloud/
+liveit-firefox-source.zip
