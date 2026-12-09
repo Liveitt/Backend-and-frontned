@@ -766,31 +766,25 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-section landing-support" id="support">
+      <section
+        className="landing-section landing-support landing-support-compact"
+        id="support"
+      >
         <div className="support-inner">
-          <span className="landing-kicker">Support</span>
-          <h2>Free forever. If it helped, buy me a coffee.</h2>
-          <p className="landing-lede">
-            No ads, no tracking and no paid tier. Liveit is a one-person
-            project — an optional tip keeps the servers running and the coffee
-            flowing.
-          </p>
-          <div className="support-actions">
-            <DonateLink
-              className="btn btn-primary support-cta"
-              onDonate={noteDonation}
-            />
-            {donated ? (
-              <p className="support-thanks" role="status">
-                <Heart size={13} aria-hidden="true" /> Thank you — you&apos;re
-                keeping Liveit free for everyone.
-              </p>
-            ) : (
-              <span className="support-note">
-                Opens Buy Me a Coffee in a new tab · no account needed
-              </span>
-            )}
-          </div>
+          <DonateLink
+            className="btn btn-primary support-cta"
+            onDonate={noteDonation}
+          />
+          {donated ? (
+            <p className="support-thanks" role="status">
+              <Heart size={13} aria-hidden="true" /> Thank you — you&apos;re
+              keeping Liveit free for everyone.
+            </p>
+          ) : (
+            <span className="support-note">
+              Free forever — if it helped, buy me a coffee. Opens in a new tab.
+            </span>
+          )}
         </div>
       </section>
 

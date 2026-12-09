@@ -696,6 +696,15 @@ ol {
   max-width: 560px;
 }
 
+/* Compact bottom support row (just the button + a short caption). */
+.landing-support-compact {
+  padding: clamp(32px, 5vw, 44px) 0;
+}
+
+.landing-support-compact .support-inner {
+  gap: 10px;
+}
+
 .support-actions {
   margin-top: 26px;
   display: flex;
