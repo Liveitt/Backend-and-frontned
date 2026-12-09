@@ -413,11 +413,6 @@ export function LandingPage() {
               </p>
             </>
           )}
-          <DonateLink
-            className="hero-donate"
-            label="Or buy me a coffee"
-            onDonate={noteDonation}
-          />
         </div>
 
         <p className="landing-legal-consent">

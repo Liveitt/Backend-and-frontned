@@ -758,16 +758,6 @@ ol {
   background: #211e1a;
 }
 
-.hero-donate {
-  margin-top: 12px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.hero-donate:hover {
-  color: var(--text);
-}
-
 .sidebar-donate {
   font-size: 11.5px;
 }
@@ -6970,25 +6960,32 @@ samp {
 .landing-signout {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 10px 4px;
-  border: 0;
+  min-height: 54px;
+  padding: 0 22px;
+  border: 1px solid #4a433a;
+  border-radius: 12px;
   background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  text-decoration: underline;
-  text-decoration-color: #4a433a;
-  text-underline-offset: 3px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    color 0.18s ease;
 }
 
 .landing-signout:hover {
+  border-color: #6a6053;
+  background: #211e1a;
   color: var(--text);
 }
 
 .landing-signout:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: not-allowed;
-  text-decoration: none;
 }
 
 .landing-setup-note {
