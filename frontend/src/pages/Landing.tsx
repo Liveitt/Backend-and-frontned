@@ -9,14 +9,13 @@ import {
   Clock3,
   Database,
   Globe2,
-  Heart,
   LockKeyhole,
   Timer,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
 import { DonateLink } from "../components/DonateLink";
-import { hasDonated, markDonated } from "../donate";
+import { markDonated } from "../donate";
 import { useApi } from "../hooks";
 import type { FocusLockResponse } from "../types";
 
@@ -266,11 +265,6 @@ function RevealGroup({
 }
 
 export function LandingPage() {
-  const [donated, setDonated] = useState(() => hasDonated());
-  const noteDonation = () => {
-    markDonated();
-    setDonated(true);
-  };
   const { user, loading, logout } = useAuth();
   const lock = useApi<FocusLockResponse>(user ? "/focus/lock" : null);
   const focusActive = Boolean(lock.data?.active);
@@ -337,10 +331,13 @@ export function LandingPage() {
           <a href="#interface">Interface</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
-          <a href="#support">Support</a>
         </nav>
         <div className="landing-nav-right">
-          <DonateLink className="landing-donate" label="Support" />
+          <DonateLink
+            className="landing-donate"
+            label="Support"
+            onDonate={markDonated}
+          />
           {user ? (
             <a className="landing-nav-link" href="/app">
               Open dashboard
@@ -758,28 +755,6 @@ export function LandingPage() {
               <p>{item.a}</p>
             </details>
           ))}
-        </div>
-      </section>
-
-      <section
-        className="landing-section landing-support landing-support-compact"
-        id="support"
-      >
-        <div className="support-inner">
-          <DonateLink
-            className="btn btn-primary support-cta"
-            onDonate={noteDonation}
-          />
-          {donated ? (
-            <p className="support-thanks" role="status">
-              <Heart size={13} aria-hidden="true" /> Thank you — you&apos;re
-              keeping Liveit free for everyone.
-            </p>
-          ) : (
-            <span className="support-note">
-              Free forever — if it helped, buy me a coffee. Opens in a new tab.
-            </span>
-          )}
         </div>
       </section>
 
