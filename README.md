@@ -443,8 +443,8 @@ The run-time screenshots are in [`docs/screenshots`](docs/screenshots).
   for that account immediately.
 - **Request ids** accepted from `X-Request-ID` or generated, echoed in responses and audit logs.
 - **In-memory rate limiting** (600 requests/minute generally, 120/minute for auth, ingest and token
-  rotation) with `X-RateLimit-*` headers and a `429` JSON response. Health, readiness and assets are
-  excluded.
+  rotation) with `X-RateLimit-*` headers and a `429` JSON response. Liveness and assets are
+  excluded; readiness keeps a budget because it queries the database.
 - **API docs are disabled in production** to reduce exposed surface area.
 - **Readiness** at `GET /api/ready` and `/ready`: checks the configured PostgreSQL or SQLite
   database and reports the API version/uptime. `GET /api/health` remains the liveness endpoint for Docker.

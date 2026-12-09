@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import time
@@ -25,11 +26,12 @@ from .settings import settings
 logger = get_logger("http")
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Readiness performs a database query, so it keeps a rate-limit budget: an
+# unauthenticated caller must not be able to exhaust the pool with /api/ready.
+# Liveness (/api/health) is cheap and stays exempt for orchestrator probes.
 _RATE_EXCLUDED = frozenset(
     {
         "/api/health",
-        "/api/ready",
-        "/ready",
         "/docs",
         "/redoc",
         "/openapi.json",
@@ -60,13 +62,43 @@ def _request_id(scope: Scope) -> str:
     return uuid.uuid4().hex
 
 
-def _client_ip(scope: Scope) -> str:
+def _valid_ip(value: str) -> str | None:
+    """Normalise one address, or return None for anything that is not an IP."""
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
+def _client_ips(scope: Scope) -> list[str]:
+    """Resolve the caller without trusting the client-controlled XFF edge.
+
+    ``X-Forwarded-For`` is append-only, so the leftmost value is whatever the
+    caller chose to send. Reading it first let a single client rotate the
+    header and mint a fresh rate-limit bucket for every request.
+
+    The rightmost XFF hop was appended by our proxy and cannot be forged; it
+    always contributes a bucket. CF-Connecting-IP adds a per-client bucket on
+    Cloudflare deployments, but because it is only ever an *additional* key,
+    spoofing it cannot reset the proxy-derived bucket.
+    """
+    addresses: list[str] = []
     if settings.TRUST_PROXY_HEADERS:
+        cloudflare = _valid_ip(_raw_header(scope, "cf-connecting-ip"))
+        if cloudflare:
+            addresses.append(cloudflare)
         forwarded = _raw_header(scope, "x-forwarded-for")
         if forwarded:
-            return forwarded.split(",", 1)[0].strip()
-    client = scope.get("client")
-    return str(client[0]) if client else "unknown"
+            for candidate in reversed(forwarded.split(",")):
+                address = _valid_ip(candidate)
+                if address:
+                    if address not in addresses:
+                        addresses.append(address)
+                    break
+    if not addresses:
+        client = scope.get("client")
+        addresses.append(str(client[0]) if client else "unknown")
+    return addresses
 
 
 def _device_token_key(scope: Scope) -> str | None:
@@ -312,7 +344,8 @@ class RateLimitMiddleware:
             if sensitive
             else settings.RATE_LIMIT_PER_MINUTE
         )
-        keys = [f"{'sensitive' if sensitive else 'global'}:{_client_ip(scope)}"]
+        kind = "sensitive" if sensitive else "global"
+        keys = [f"{kind}:{address}" for address in _client_ips(scope)]
         credential = _device_token_key(scope) if sensitive else None
         if credential:
             # A single token gets its own bucket too, so one abusive device

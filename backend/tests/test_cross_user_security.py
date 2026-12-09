@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 import uuid
 from datetime import date, datetime, timedelta
@@ -28,6 +29,7 @@ os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.core import middleware  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AuthSession, Device, Profile, User  # noqa: E402
@@ -308,6 +310,36 @@ class CrossUserSecurityTest(unittest.TestCase):
             # The raw session cookie is never persisted.
             self.assertIsNone(session.token)
             self.assertEqual(session.token_hash, hash_token(self.alice_session))
+
+    def test_proxy_header_cannot_be_spoofed_to_reset_the_rate_limit(self) -> None:
+        """The leftmost XFF entry is client-controlled and must be ignored."""
+        original = middleware.settings
+        middleware.settings = types.SimpleNamespace(TRUST_PROXY_HEADERS=True)
+        try:
+            scope = {
+                "type": "http",
+                "headers": [
+                    (
+                        b"x-forwarded-for",
+                        b"203.0.113.9, 198.51.100.7",
+                    )
+                ],
+                "client": ("10.0.0.1", 1234),
+            }
+            self.assertEqual(
+                middleware._client_ips(scope), ["198.51.100.7"]
+            )
+
+            scope["headers"].append((b"cf-connecting-ip", b"192.0.2.5"))
+            self.assertEqual(
+                middleware._client_ips(scope),
+                ["192.0.2.5", "198.51.100.7"],
+            )
+
+            scope["headers"] = [(b"x-forwarded-for", b"not-an-ip")]
+            self.assertEqual(middleware._client_ips(scope), ["10.0.0.1"])
+        finally:
+            middleware.settings = original
 
     def test_rate_limiter_blocks_floods(self) -> None:
         """A flood of sensitive requests gets a 429 (own process, low limit)."""

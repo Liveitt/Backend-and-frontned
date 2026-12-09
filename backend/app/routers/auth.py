@@ -1,6 +1,8 @@
 import json
 import os
 import secrets
+import threading
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -27,6 +29,13 @@ STATE_COOKIE = "liveit_oauth_state"
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v3/userinfo"
+
+# The redirect preflight costs one outbound Google roundtrip. Caching a
+# successful/failed check for a few minutes keeps that work off the login
+# path without hiding a configuration fix for long.
+_PREFLIGHT_TTL_SECONDS = 300.0
+_preflight_cache: dict[tuple[str, str], tuple[float, bool]] = {}
+_preflight_lock = threading.Lock()
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -149,10 +158,19 @@ def _redirect_uri_registered() -> bool:
     the person to Google's generic "Access blocked" page. Network failures are
     not treated as a mismatch; Google still gets the final say.
     """
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "")
+    redirect = redirect_uri()
+    key = (client_id, redirect)
+    now = time.monotonic()
+    with _preflight_lock:
+        hit = _preflight_cache.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+
     params = urllib.parse.urlencode(
         {
-            "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
-            "redirect_uri": redirect_uri(),
+            "client_id": client_id,
+            "redirect_uri": redirect,
             "response_type": "code",
             "scope": "openid email profile",
             "state": "liveit-preflight",
@@ -168,12 +186,21 @@ def _redirect_uri_registered() -> bool:
         with urllib.request.urlopen(request, timeout=8) as response:
             body = response.read(8192).decode("utf-8", "replace")
             final_url = response.geturl()
+        registered = (
+            "signin/oauth/error" not in final_url
+            and "redirect_uri_mismatch" not in body
+        )
     except Exception:
+        # Do not cache a transient network failure as a mismatch.
         return True
-    return (
-        "signin/oauth/error" not in final_url
-        and "redirect_uri_mismatch" not in body
-    )
+
+    with _preflight_lock:
+        if len(_preflight_cache) > 16:
+            for old_key, (expires_at, _) in list(_preflight_cache.items()):
+                if expires_at <= now:
+                    _preflight_cache.pop(old_key, None)
+        _preflight_cache[key] = (now + _PREFLIGHT_TTL_SECONDS, registered)
+    return registered
 
 
 @router.get("/google/login")
