@@ -309,6 +309,9 @@ make check-storage
 | `GET` | `/api/export` | Full JSON export |
 | `GET` | `/api/health` | Health check |
 | `GET` | `/api/ready` | Database readiness |
+| `GET` | `/api/metrics/summary` | Public aggregate-only usage counts |
+| `GET` | `/robots.txt` | Crawler rules (public pages allowed, `/app/` blocked) |
+| `GET` | `/sitemap.xml` | Canonical URLs for the public pages |
 
 ---
 

@@ -34,6 +34,24 @@ Liveit is made of clients that talk to one local backend:
 
 Legacy URLs from earlier releases (`/sites`, `/browser/all-sites`, `/app/browser/sites`) redirect to the current browser screens.
 
+### Public discovery endpoints
+
+The public pages are pre-rendered by FastAPI so crawlers and link unfurlers get
+real metadata instead of the bare SPA shell:
+
+- `GET /robots.txt` — allows the public pages, disallows `/app/` and `/api/`.
+- `GET /sitemap.xml` — every public page with canonical URLs.
+- `GET /` and the legal pages — route-specific `<title>`, description,
+  canonical, Open Graph tags, `SoftwareApplication` / `WebPage` JSON-LD, and a
+  `<noscript>` copy of the page for clients that do not run JavaScript.
+- `GET /api/metrics/summary?days=30` — public, aggregate-only usage counts
+  (sign-ups, active accounts, paired devices, focus/browser minutes and an
+  activation rate). No emails, ids, domains or per-user rows, and results are
+  cached for a minute.
+
+Set `PUBLIC_BASE_URL` (for example `https://liveit.fastapicloud.dev`) when the
+canonical origin should not be inferred from the request's `Host` header.
+
 ## Run it with Docker
 
 ```bash

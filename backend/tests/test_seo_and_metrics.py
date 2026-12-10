@@ -1,0 +1,147 @@
+"""Public discovery surface: robots, sitemap, pre-rendered pages and metrics.
+
+These routes are deliberately outside the account boundary, so the tests also
+assert that nothing personal leaks through them.
+
+Run from `backend/`:
+
+    .venv/bin/python -m unittest tests.test_seo_and_metrics
+"""
+
+import os
+import tempfile
+import unittest
+import uuid
+from datetime import date, datetime, timedelta
+
+_TMP = tempfile.mkdtemp(prefix="liveit-seo-")
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{_TMP}/seo.db")
+os.environ["AUDIT_LOG_ENABLED"] = "false"
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.database import SessionLocal  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import BrowserUsage, DailyStat, Device, FocusSession, User  # noqa: E402
+from app.scope import hash_token  # noqa: E402
+
+
+class SeoAndMetricsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cm = TestClient(app)
+        self.root = self.cm.__enter__()
+        self.client = TestClient(app)
+        self.suffix = uuid.uuid4().hex
+        with SessionLocal() as db:
+            self.user = User(
+                google_sub=f"seo-{self.suffix}",
+                email=f"seo-{self.suffix}@example.com",
+                name="SEO User",
+                last_login=datetime.utcnow(),
+            )
+            db.add(self.user)
+            db.commit()
+            db.refresh(self.user)
+            self.user_id = self.user.id
+            self.public_id = self.user.public_id
+            db.add_all(
+                [
+                    Device(
+                        user_id=self.user_id,
+                        name="Browser",
+                        token_hash=hash_token(f"tok-{self.suffix}"),
+                        token_hint="lv1_seo…",
+                    ),
+                    DailyStat(
+                        user_id=self.user_id,
+                        day=date.today(),
+                        screen_minutes=120,
+                        focus_minutes=25,
+                    ),
+                    BrowserUsage(
+                        user_id=self.user_id,
+                        day=date.today(),
+                        domain="example.com",
+                        label="Example",
+                        minutes=45,
+                        opens=2,
+                    ),
+                    FocusSession(
+                        user_id=self.user_id,
+                        minutes=25,
+                        started_at=datetime.utcnow() - timedelta(hours=1),
+                    ),
+                ]
+            )
+            db.commit()
+
+    def tearDown(self) -> None:
+        self.cm.__exit__(None, None, None)
+
+    def test_robots_points_at_the_sitemap(self) -> None:
+        response = self.client.get("/robots.txt")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/plain"))
+        self.assertIn("Sitemap:", response.text)
+        self.assertIn("Disallow: /app/", response.text)
+        self.assertIn("Disallow: /api/", response.text)
+
+    def test_sitemap_lists_public_pages_only(self) -> None:
+        response = self.client.get("/sitemap.xml")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("application/xml"))
+        self.assertIn("<urlset", response.text)
+        self.assertIn("/privacy", response.text)
+        self.assertIn("/terms", response.text)
+        self.assertNotIn("/app", response.text)
+
+    def test_landing_is_prerendered_with_structured_data(self) -> None:
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/html"))
+        self.assertIn("application/ld+json", response.text)
+        self.assertIn("SoftwareApplication", response.text)
+        self.assertIn("<noscript>", response.text)
+        self.assertIn("Know where your attention goes.", response.text)
+        self.assertIn('rel="canonical"', response.text)
+
+    def test_legal_page_has_its_own_metadata(self) -> None:
+        response = self.client.get("/privacy")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("<title>Privacy Policy — Liveit</title>", response.text)
+        self.assertIn("What Liveit records", response.text)
+        self.assertNotIn("SoftwareApplication", response.text)
+
+    def test_metrics_are_public_and_aggregate_only(self) -> None:
+        response = self.client.get("/api/metrics/summary?days=30")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        totals = payload["totals"]
+        self.assertGreaterEqual(totals["users"], 1)
+        self.assertGreaterEqual(totals["active_users"], 1)
+        self.assertGreaterEqual(totals["browser_minutes"], 45)
+        self.assertGreaterEqual(totals["focus_minutes"], 25)
+        self.assertGreaterEqual(totals["screen_minutes"], 120)
+        self.assertGreaterEqual(totals["paired_devices"], 1)
+        self.assertEqual(len(payload["daily"]), 30)
+        self.assertEqual(payload["daily"][-1]["date"], date.today().isoformat())
+
+        # Nothing personal may cross this boundary.
+        body = response.text
+        self.assertNotIn("@example.com", body)
+        self.assertNotIn(self.public_id, body)
+        self.assertNotIn("example.com", body)
+        self.assertIn("Aggregate counts only", payload["privacy"])
+
+    def test_metrics_validate_the_window(self) -> None:
+        self.assertEqual(
+            self.client.get("/api/metrics/summary?days=0").status_code, 422
+        )
+        self.assertEqual(
+            self.client.get("/api/metrics/summary?days=400").status_code, 422
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,9 +8,10 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from sqlalchemy import MetaData, UniqueConstraint, inspect, text
 
+from . import seo
 from .core import (
     configure_logging,
     configure_middleware,
@@ -36,6 +37,7 @@ from .routers import (
     goals,
     ingest,
     insights,
+    metrics,
     patterns,
     profile,
     report,
@@ -53,7 +55,14 @@ from .scope import (
 configure_logging()
 logger = get_logger("main")
 
-PUBLIC_API_PREFIXES = ("/api/auth", "/api/health", "/api/ready", "/api/ingest")
+PUBLIC_API_PREFIXES = (
+    "/api/auth",
+    "/api/health",
+    "/api/ready",
+    "/api/ingest",
+    # Aggregate-only counts; public by design so it can back a status page.
+    "/api/metrics",
+)
 # The phone reads these without a browser session: it is the local tracker.
 PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
 # The paired browser extension and phone may also stop a focus lock with their
@@ -1050,6 +1059,7 @@ app.include_router(devices.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
 app.include_router(insights.router)
+app.include_router(metrics.router)
 app.include_router(patterns.router)
 app.include_router(profile.router)
 app.include_router(report.router)
@@ -1110,6 +1120,46 @@ def _find_frontend_dist() -> Path | None:
 
 FRONTEND_DIST = _find_frontend_dist()
 
+# Point the pre-renderer at the same build FastAPI serves, then register the
+# public HTML routes before the low-priority frontend fallback so they win.
+seo.configure(FRONTEND_DIST)
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt(request: Request) -> PlainTextResponse:
+    return PlainTextResponse(
+        seo.robots_txt(request),
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap_xml(request: Request) -> Response:
+    return Response(
+        content=seo.sitemap_xml(request),
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+def _seo_view(page: seo.PublicPage):
+    def view(request: Request) -> HTMLResponse:
+        return HTMLResponse(seo.render(page, request))
+
+    return view
+
+
+# Every public page gets its own title, description, canonical and JSON-LD,
+# plus a <noscript> block for crawlers that do not run JavaScript. `/app/*`
+# is intentionally absent: it is account-gated and must not be indexed.
+for _page in seo.PUBLIC_PAGES:
+    app.add_api_route(
+        _page.path,
+        _seo_view(_page),
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
 
 @app.api_route(
     "/api/{path:path}",
@@ -1126,13 +1176,3 @@ if FRONTEND_DIST is not None:
     # router. Without an explicit fallback the static frontend returns 404 on
     # refresh, which also makes stale browser tabs harder to replace.
     app.frontend("/", directory=FRONTEND_DIST, fallback="index.html")
-else:
-
-    @app.get("/", include_in_schema=False)
-    def root() -> dict:
-        return {
-            "app": "Liveit API",
-            "docs": "/docs",
-            "health": "/api/health",
-            "ready": "/api/ready",
-        }
