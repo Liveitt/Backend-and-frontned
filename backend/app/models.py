@@ -3,6 +3,7 @@ from datetime import date, datetime
 from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from .core.ids import new_public_id
 from .database import Base
 
 
@@ -63,6 +64,9 @@ class Goal(UserOwned, Base):
     __tablename__ = "goals"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, index=True, default=new_public_id
+    )
     day: Mapped[date] = mapped_column(Date, index=True)
     title: Mapped[str] = mapped_column(String(240))
     category: Mapped[str] = mapped_column(String(40), default="Work")
@@ -84,6 +88,9 @@ class FocusSession(UserOwned, Base):
     __tablename__ = "focus_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, index=True, default=new_public_id
+    )
     label: Mapped[str] = mapped_column(String(120), default="Deep work")
     minutes: Mapped[int] = mapped_column(Integer, default=25)
     # Local wall-clock time, matching the day buckets and the phone's
@@ -140,6 +147,9 @@ class Device(UserOwned, Base):
     __tablename__ = "devices"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, index=True, default=new_public_id
+    )
     name: Mapped[str] = mapped_column(String(80), default="Device")
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     token_hint: Mapped[str] = mapped_column(String(40), default="")
@@ -221,6 +231,9 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(
+        String(36), unique=True, index=True, default=new_public_id
+    )
     google_sub: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120), default="")

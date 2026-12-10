@@ -28,11 +28,12 @@ os.environ["AUDIT_LOG_ENABLED"] = "false"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
 from app.core import middleware  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import AuthSession, Device, Profile, User  # noqa: E402
+from app.models import AuthSession, Device, Goal, Profile, User  # noqa: E402
 from app.scope import hash_token  # noqa: E402
 
 # One marker per account, planted in every kind of data the API can hold.
@@ -221,6 +222,31 @@ class CrossUserSecurityTest(unittest.TestCase):
         self.assertIsNone(me.get("user"))
 
     # ----------------------------------------------------------------- writes
+    def test_public_ids_are_uuidv7_not_integer_keys(self) -> None:
+        """The API must speak UUIDs while integer keys stay internal."""
+        self.assertEqual(uuid.UUID(self.alice_goal_id).version, 7)
+        me = self.alice.get("/api/auth/me").json()["user"]
+        self.assertEqual(uuid.UUID(me["id"]).version, 7)
+        devices = self.alice.get("/api/devices").json()["devices"]
+        self.assertTrue(devices)
+        for device in devices:
+            self.assertEqual(uuid.UUID(device["id"]).version, 7)
+
+        # The row's internal integer key must not be addressable through the
+        # API, even by its owner: only the public UUID resolves.
+        with SessionLocal() as db:
+            goal = db.scalar(
+                select(Goal).where(Goal.public_id == self.alice_goal_id)
+            )
+            self.assertIsNotNone(goal)
+            internal_id = goal.id
+        self.assertEqual(
+            self.alice.patch(
+                f"/api/goals/{internal_id}", json={"done": True}
+            ).status_code,
+            404,
+        )
+
     def test_goal_idor_is_blocked(self) -> None:
         self.assertEqual(
             self.bob.patch(

@@ -255,11 +255,19 @@ def ensure_profile(db: Session) -> Profile:
     user_id = current_user_id()
     profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
     if profile is None:
+        user = db.get(User, user_id)
+        # Never derive a handle from the integer primary key: it would leak
+        # account age and make ids enumerable in exports and the API.
+        suffix = (
+            user.public_id[:8]
+            if user is not None and user.public_id
+            else secrets.token_hex(4)
+        )
         profile = Profile(
             user_id=user_id,
             ingest_token=non_secret_placeholder(),
             name="You",
-            handle=f"user-{user_id}",
+            handle=f"user-{suffix}",
         )
         db.add(profile)
         try:

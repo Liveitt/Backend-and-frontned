@@ -18,82 +18,50 @@ interface ApiState<T> {
  * Tab switches remount pages. Keeping the last successful response by path
  * lets those pages paint immediately instead of flashing a skeleton on every
  * visit, while the request still revalidates in the background.
- * 
- * Additionally, we use localStorage for persistence across sessions so users
- * see data instantly even on first page load.
+ *
+ * The cache is deliberately memory-only. Responses can contain the user's
+ * plan, goals, focus history and profile, so writing them to localStorage or
+ * sessionStorage would leave readable data on disk after the tab closes and
+ * on a shared device after sign-out. Nothing here is a credential, but there
+ * is no reason to persist it either.
  */
 const cache = new Map<string, unknown>();
-const CACHE_ROOT = "liveit:api:";
-const TIMESTAMP_ROOT = "liveit:ts:";
-// A cached response from an older deploy can have a different shape and crash
-// the page when it is painted before the fresh request returns. Namespacing by
-// build keeps every deploy on its own cache.
-const BUILD =
-  (import.meta.env.VITE_BUILD_SHA as string | undefined)?.slice(0, 12) || "dev";
-const CACHE_PREFIX = `${CACHE_ROOT}${BUILD}:`;
-const CACHE_TIMESTAMP_PREFIX = `${TIMESTAMP_ROOT}${BUILD}:`;
-const STALE_AFTER_MS = 5 * 60 * 1000; // 5 minutes
 
-function getCachedFromStorage<T>(path: string): { data: T | null; isStale: boolean } {
-  try {
-    const cached = window.localStorage.getItem(CACHE_PREFIX + path);
-    const timestamp = window.localStorage.getItem(CACHE_TIMESTAMP_PREFIX + path);
-    
-    if (!cached) return { data: null, isStale: true };
-    
-    const isStale = !timestamp || (Date.now() - Number(timestamp)) > STALE_AFTER_MS;
-    return { data: JSON.parse(cached) as T, isStale };
-  } catch {
-    return { data: null, isStale: true };
-  }
-}
+// Older builds persisted every response under these prefixes. Remove anything
+// they left behind so an upgrade does not keep stale user data on disk.
+const LEGACY_PREFIXES = ["liveit:api:", "liveit:ts:"];
 
-function setCachedInStorage<T>(path: string, data: T) {
+function purgeLegacyCache() {
   try {
-    window.localStorage.setItem(CACHE_PREFIX + path, JSON.stringify(data));
-    window.localStorage.setItem(CACHE_TIMESTAMP_PREFIX + path, String(Date.now()));
-  } catch {
-    // Storage might be full or unavailable in private mode
-  }
-}
-
-function clearCachedStorage() {
-  try {
-    const keys = Object.keys(window.localStorage);
-    for (const key of keys) {
-      if (key.startsWith(CACHE_ROOT) || key.startsWith(TIMESTAMP_ROOT)) {
-        window.localStorage.removeItem(key);
+    const stale: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key && LEGACY_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        stale.push(key);
       }
     }
+    for (const key of stale) window.localStorage.removeItem(key);
   } catch {
-    // Ignore errors
+    /* storage unavailable (private mode) */
   }
 }
 
+if (typeof window !== "undefined") purgeLegacyCache();
+
 const cacheListeners = new Set<() => void>();
-const CACHE_USER_KEY = `${CACHE_ROOT}user`;
+let cacheUser: string | null = null;
 
 /** Which account the current cache belongs to, if known. */
 export function apiCacheUser(): string | null {
-  try {
-    return window.localStorage.getItem(CACHE_USER_KEY);
-  } catch {
-    return null;
-  }
+  return cacheUser;
 }
 
-export function setApiCacheUser(userId: number | null) {
-  try {
-    if (userId === null) window.localStorage.removeItem(CACHE_USER_KEY);
-    else window.localStorage.setItem(CACHE_USER_KEY, String(userId));
-  } catch {
-    /* private mode */
-  }
+export function setApiCacheUser(userId: string | null) {
+  cacheUser = userId;
 }
 
 export function clearApiCache() {
   cache.clear();
-  clearCachedStorage();
   // Mounted hooks must drop the data they already rendered, not just the
   // module cache, or an account switch can keep the old account's pages.
   for (const listener of cacheListeners) listener();
@@ -107,8 +75,7 @@ if (typeof window !== "undefined" && !listening) {
 
 function readInitialCached<T>(path: string): T | null {
   const memoized = cache.get(path) as T | undefined;
-  if (memoized !== undefined) return memoized;
-  return getCachedFromStorage<T>(path).data;
+  return memoized === undefined ? null : memoized;
 }
 
 export function useApi<T>(path: string | null): ApiState<T> {
@@ -139,7 +106,6 @@ export function useApi<T>(path: string | null): ApiState<T> {
       if (next === null) return;
       dataRef.current = next;
       cache.set(path, next);
-      setCachedInStorage(path, next);
       setData(next);
     },
     [path],
@@ -169,10 +135,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
     lastPath.current = path;
     lastEpoch.current = cacheEpoch;
     const previous = cache.get(path) as T | undefined;
-    const cached =
-      previous !== undefined
-        ? previous
-        : getCachedFromStorage<T>(path).data;
+    const cached = previous === undefined ? null : previous;
 
     if (cached !== null) {
       // Paint the last known response immediately, then revalidate.
@@ -193,7 +156,6 @@ export function useApi<T>(path: string | null): ApiState<T> {
       .then((result) => {
         if (!alive) return;
         cache.set(path, result);
-        setCachedInStorage(path, result);
         dataRef.current = result;
         setData(result);
         setLoading(false);

@@ -33,7 +33,7 @@ export function SettingsPage() {
   const [deviceName, setDeviceName] = useState("");
   const [newDeviceToken, setNewDeviceToken] = useState<string | null>(null);
   const [creatingDevice, setCreatingDevice] = useState(false);
-  const [revokingDevice, setRevokingDevice] = useState<number | "all" | null>(
+  const [revokingDevice, setRevokingDevice] = useState<string | "all" | null>(
     null,
   );
 
@@ -65,7 +65,7 @@ export function SettingsPage() {
     }
   };
 
-  const revokeDevice = async (id: number) => {
+  const revokeDevice = async (id: string) => {
     if (
       !window.confirm(
         "Revoke this device token? That device will stop syncing immediately.",

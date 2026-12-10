@@ -20,6 +20,7 @@ from .core import (
     register_exception_handlers,
     settings,
 )
+from .core.ids import new_public_id
 from .database import Base, SessionLocal, engine, get_db
 from .focus_split import recompute_daily_stats
 from .routers import (
@@ -72,6 +73,51 @@ DATA_TABLES = (
     "browser_usage",
     "browser_sessions",
 )
+
+# Tables whose rows are addressed by clients. Their integer primary key stays
+# internal; the API speaks UUIDv7 instead.
+PUBLIC_ID_TABLES = ("users", "goals", "devices", "focus_sessions")
+
+
+def _ensure_public_ids() -> None:
+    """Add and backfill the non-enumerable public id column.
+
+    This is intentionally not a one-shot ``_run_once``: legacy migrations and
+    raw-SQL inserts can add rows after the first startup, and every row that
+    can reach the API must have a public id. Running every startup is cheap
+    because only rows with a NULL/empty value are touched.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as connection:
+        for table in PUBLIC_ID_TABLES:
+            if table not in tables:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table)}
+            if "public_id" not in columns:
+                connection.execute(
+                    text(f"ALTER TABLE {table} ADD COLUMN public_id VARCHAR(36)")
+                )
+            missing = connection.execute(
+                text(
+                    f"SELECT id FROM {table} "
+                    "WHERE public_id IS NULL OR public_id = ''"
+                )
+            ).scalars().all()
+            for row_id in missing:
+                connection.execute(
+                    text(
+                        f"UPDATE {table} SET public_id = :public_id "
+                        "WHERE id = :row_id"
+                    ),
+                    {"public_id": new_public_id(), "row_id": row_id},
+                )
+            connection.execute(
+                text(
+                    f"CREATE UNIQUE INDEX IF NOT EXISTS ix_{table}_public_id "
+                    f"ON {table} (public_id)"
+                )
+            )
 
 
 def _ensure_profile_columns() -> None:
@@ -668,13 +714,15 @@ def _migrate_legacy_device_tokens() -> None:
             if exists is None:
                 connection.execute(
                     text(
-                        "INSERT INTO devices (user_id, name, token_hash, "
-                        "token_hint, created_at, revoked, revoked_reason) "
-                        "VALUES (:user_id, :name, :hash, :hint, :created, "
-                        ":revoked, :reason)"
+                        "INSERT INTO devices (user_id, public_id, name, "
+                        "token_hash, token_hint, created_at, revoked, "
+                        "revoked_reason) "
+                        "VALUES (:user_id, :public_id, :name, :hash, :hint, "
+                        ":created, :revoked, :reason)"
                     ),
                     {
                         "user_id": user_id,
+                        "public_id": new_public_id(),
                         "name": "Existing device",
                         "hash": token_hash,
                         "hint": hint or "",
@@ -794,6 +842,7 @@ async def lifespan(_: FastAPI):
         settings.ENV,
     )
     Base.metadata.create_all(bind=engine)
+    _ensure_public_ids()
     _run_once("profile_columns_v1", _ensure_profile_columns)
     # Device columns must exist before user isolation creates the per-device
     # unique index, or that index cannot be built on a legacy database.

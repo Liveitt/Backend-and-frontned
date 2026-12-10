@@ -78,7 +78,7 @@ def _allowed_emails() -> set[str]:
 
 def _user_payload(user: User) -> dict:
     return {
-        "id": user.id,
+        "id": user.public_id,
         "email": user.email,
         "name": user.name or user.email.split("@")[0],
         "picture": user.picture,

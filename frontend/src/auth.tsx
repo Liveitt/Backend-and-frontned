@@ -15,7 +15,7 @@ import {
 } from "./hooks";
 
 export interface AuthUser {
-  id: number;
+  id: string;
   email: string;
   name: string;
   picture: string | null;
@@ -51,17 +51,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const response = await fetch(`${API_BASE}/api/auth/me`, {
+          cache: "no-store",
           credentials: "include",
-          headers: { Accept: "application/json" },
+          headers: {
+            Accept: "application/json",
+            "Cache-Control": "no-cache",
+          },
         });
         if (response.ok) {
           const payload = (await response.json()) as { user: AuthUser | null };
           const nextId = payload.user?.id ?? null;
           const previous = apiCacheUser();
-          if (nextId === null || (previous && previous !== String(nextId))) {
-            // Never let one account see the previous account's cached pages on
-            // a shared browser. On a first load with no marker, keep the cache
-            // so the dashboard can still paint instantly.
+          if (nextId === null || (previous && previous !== nextId)) {
+            // Never let one account see the previous account's in-memory
+            // pages on a shared browser. The cache is memory-only, so a
+            // reload already starts empty; this covers an in-session switch.
             clearApiCache();
           }
           setApiCacheUser(nextId);

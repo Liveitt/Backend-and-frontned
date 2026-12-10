@@ -32,8 +32,14 @@ function withGoals(bundle: GoalsResponse, goals: Goal[]): GoalsResponse {
 
 function sortGoals(goals: Goal[]): Goal[] {
   return [...goals].sort(
-    (a, b) => a.position - b.position || a.id - b.id,
+    (a, b) => a.position - b.position || a.id.localeCompare(b.id),
   );
+}
+
+/** Optimistic goals get a temporary client-side id until the server replies. */
+const TEMP_PREFIX = "tmp_";
+function isTempId(id: string): boolean {
+  return id.startsWith(TEMP_PREFIX);
 }
 
 export function DailyPlan() {
@@ -43,7 +49,7 @@ export function DailyPlan() {
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
   const [carrying, setCarrying] = useState(false);
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [intentionSaving, setIntentionSaving] = useState(false);
@@ -52,7 +58,7 @@ export function DailyPlan() {
   const goalInput = useRef<HTMLInputElement | null>(null);
   // A ref mirrors the rendered pending set so two clicks in the same tick
   // cannot start two mutations for one goal.
-  const inFlight = useRef<Set<number>>(new Set());
+  const inFlight = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!data) return;
@@ -96,7 +102,7 @@ export function DailyPlan() {
     mutate((previous) => (previous ? edit(previous) : previous));
   };
 
-  const replaceGoal = (id: number, next: Goal) => {
+  const replaceGoal = (id: string, next: Goal) => {
     editPlan((bundle) =>
       withGoals(
         bundle,
@@ -105,14 +111,14 @@ export function DailyPlan() {
     );
   };
 
-  const beginGoal = (id: number) => {
+  const beginGoal = (id: string) => {
     if (inFlight.current.has(id)) return false;
     inFlight.current.add(id);
     setPendingIds(new Set(inFlight.current));
     return true;
   };
 
-  const endGoal = (id: number) => {
+  const endGoal = (id: string) => {
     inFlight.current.delete(id);
     setPendingIds(new Set(inFlight.current));
   };
@@ -127,7 +133,9 @@ export function DailyPlan() {
     }
 
     // Paint the new goal immediately; the temporary id never reaches the API.
-    const tempId = -Date.now();
+    const tempId = `${TEMP_PREFIX}${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
     const nextPosition =
       Math.max(-1, ...(data?.goals ?? []).map((goal) => goal.position)) + 1;
     const optimistic: Goal = {
@@ -163,7 +171,7 @@ export function DailyPlan() {
   };
 
   const toggleGoal = async (goal: Goal) => {
-    if (goal.id < 0 || !beginGoal(goal.id)) return;
+    if (isTempId(goal.id) || !beginGoal(goal.id)) return;
     const nextDone = !goal.done;
     const previousDone = goal.done;
 
@@ -183,7 +191,7 @@ export function DailyPlan() {
   };
 
   const removeGoal = async (goal: Goal) => {
-    if (goal.id < 0 || !beginGoal(goal.id)) return;
+    if (isTempId(goal.id) || !beginGoal(goal.id)) return;
     const snapshot = data?.goals ?? [];
     const index = snapshot.findIndex((item) => item.id === goal.id);
 
@@ -367,7 +375,7 @@ export function DailyPlan() {
                         : `Complete ${goal.title}`
                     }
                     onClick={() => toggleGoal(goal)}
-                    disabled={pending || goal.id < 0}
+                    disabled={pending || isTempId(goal.id)}
                   >
                     {goal.done && <Check size={12} strokeWidth={3} />}
                   </button>
@@ -380,7 +388,7 @@ export function DailyPlan() {
                     className="plan-remove"
                     aria-label={`Remove ${goal.title}`}
                     onClick={() => removeGoal(goal)}
-                    disabled={pending || goal.id < 0}
+                    disabled={pending || isTempId(goal.id)}
                   >
                     <X size={13} />
                   </button>

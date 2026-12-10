@@ -68,7 +68,7 @@ def _plan_for(db: Session, day: date) -> DayPlan:
 
 def _goal_payload(goal: Goal) -> dict:
     return {
-        "id": goal.id,
+        "id": goal.public_id,
         "title": goal.title,
         "category": goal.category,
         "done": goal.done,
@@ -122,8 +122,15 @@ def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
 
 
 @router.patch("/goals/{goal_id}")
-def update_goal(goal_id: int, payload: GoalUpdate, db: Session = Depends(get_db)) -> dict:
-    goal = db.get(Goal, goal_id)
+def update_goal(goal_id: str, payload: GoalUpdate, db: Session = Depends(get_db)) -> dict:
+    # Scope by owner in the query itself. The global loader criteria already
+    # filters UserOwned selects, but an explicit predicate keeps this endpoint
+    # safe even if that hook is ever changed or bypassed.
+    goal = db.scalar(
+        select(Goal).where(
+            Goal.public_id == goal_id, Goal.user_id == current_user_id()
+        )
+    )
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
     changes = payload.model_dump(exclude_unset=True)
@@ -144,8 +151,12 @@ def update_goal(goal_id: int, payload: GoalUpdate, db: Session = Depends(get_db)
 
 
 @router.delete("/goals/{goal_id}", status_code=204)
-def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
-    goal = db.get(Goal, goal_id)
+def delete_goal(goal_id: str, db: Session = Depends(get_db)) -> None:
+    goal = db.scalar(
+        select(Goal).where(
+            Goal.public_id == goal_id, Goal.user_id == current_user_id()
+        )
+    )
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
     db.delete(goal)
@@ -263,7 +274,7 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
     db.refresh(stat)
     db.refresh(session)
     return {
-        "id": session.id,
+        "id": session.public_id,
         "label": session.label,
         "minutes": session.minutes,
         "focus_minutes": stat.focus_minutes,

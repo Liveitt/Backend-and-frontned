@@ -6567,28 +6567,47 @@ ol {
 }
 
 .cookie-notice {
-  /* In flow at the end of the document. As a fixed card it sat on top
-     of page text (overlapping the budget card and others); in flow it
-     pushes content instead of covering anything, and it stays until
-     dismissed. Margins below clear the fixed sidebar on app pages. */
-  position: static;
+  /* Pinned to the bottom of the viewport so the notice is visible while
+     browsing, not only after scrolling to the end of the document. The body
+     reserves its measured height (--cookie-notice-h) so nothing is covered. */
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
-  padding: 16px 28px;
+  padding: 14px 28px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   border: 0;
   border-top: 1px solid #3d3730;
   border-radius: 0;
   background: #1e1c18;
-  margin-left: 0;
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.45);
+}
+
+body.cookie-open {
+  padding-bottom: var(--cookie-notice-h, 0px);
+}
+
+/* Keep the update pill above the pinned notice instead of under it. */
+body.cookie-open .update-banner {
+  bottom: calc(var(--cookie-notice-h, 0px) + 24px);
+}
+
+@media (max-width: 900px) {
+  body.cookie-open .update-banner {
+    bottom: calc(var(--cookie-notice-h, 0px) + 86px);
+  }
 }
 
 .shell ~ .cookie-notice {
-  margin-left: 248px;
+  left: 248px;
 }
 
 .shell:has(.sidebar.collapsed) ~ .cookie-notice {
-  margin-left: 76px;
+  left: 76px;
 }
 
 .cookie-notice-copy strong {
@@ -6617,11 +6636,12 @@ ol {
 }
 
 @media (max-width: 900px) {
-  /* Below900px the sidebar becomes a bottom bar and .content loses its
-     left margin; the notice follows suit. */
+  /* Below 900px the sidebar becomes a 70px bottom bar; the notice sits
+     directly above it instead of covering the navigation. */
   .shell ~ .cookie-notice,
   .shell:has(.sidebar.collapsed) ~ .cookie-notice {
-    margin-left: 0;
+    left: 0;
+    bottom: 70px;
   }
 }
 

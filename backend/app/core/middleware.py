@@ -248,6 +248,10 @@ class SecurityHeadersMiddleware:
                 _send_header(message, "X-Content-Type-Options", "nosniff")
                 _send_header(message, "X-Frame-Options", "DENY")
                 _send_header(message, "Referrer-Policy", "no-referrer")
+                # API bodies carry per-user data and, on device creation, a
+                # raw token. Keep them out of browser and proxy caches.
+                if str(scope.get("path") or "").startswith("/api/"):
+                    _send_header(message, "Cache-Control", "no-store")
                 _send_header(
                     message,
                     "Permissions-Policy",

@@ -33,7 +33,7 @@ def _iso_utc(value: datetime | None) -> str | None:
 
 def _payload(device: Device) -> dict:
     return {
-        "id": device.id,
+        "id": device.public_id,
         "name": device.name,
         "token_hint": device.token_hint,
         "bound": bool(device.device_id),
@@ -70,11 +70,15 @@ def create_device(
 
 @router.post("/devices/{device_id}/revoke")
 def revoke_device(
-    device_id: int,
+    device_id: str,
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    device = db.get(Device, device_id)
+    device = db.scalar(
+        select(Device).where(
+            Device.public_id == device_id, Device.user_id == current_user_id()
+        )
+    )
     if device is None:
         raise HTTPException(status_code=404, detail="Device not found")
     device.revoked = True

@@ -81,7 +81,7 @@ export interface ActivityResponse {
 }
 
 export interface Goal {
-  id: number;
+  id: string;
   title: string;
   category: string;
   done: boolean;
@@ -205,7 +205,7 @@ export interface ProfileResponse {
 }
 
 export interface DeviceInfo {
-  id: number;
+  id: string;
   name: string;
   token_hint: string;
   bound: boolean;
