@@ -12,7 +12,7 @@ import {
   LockKeyhole,
   Timer,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { DonateLink } from "../components/DonateLink";
 import { markDonated } from "../donate";
@@ -266,6 +266,7 @@ function RevealGroup({
 
 export function LandingPage() {
   const { user, loading, logout } = useAuth();
+  const navigate = useNavigate();
   const lock = useApi<FocusLockResponse>(user ? "/focus/lock" : null);
   const focusActive = Boolean(lock.data?.active);
   const [config, setConfig] = useState<{ google: boolean } | null>(null);
@@ -276,6 +277,15 @@ export function LandingPage() {
   const failedRedirect = new URLSearchParams(window.location.search).get(
     "redirect_uri",
   );
+
+  // A completed sign-in must land in the workspace, not on the marketing
+  // page with an "Open dashboard" button. The OAuth callback already targets
+  // /app, but a slow cookie, a prefetched shell or a redirect through "/"
+  // could leave the authenticated landing page mounted. Send it on.
+  useEffect(() => {
+    if (loading || authError || !user) return;
+    navigate("/app", { replace: true });
+  }, [authError, loading, navigate, user]);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/auth/config`, { credentials: "include" })
