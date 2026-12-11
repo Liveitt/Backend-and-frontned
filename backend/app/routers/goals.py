@@ -12,6 +12,7 @@ from ..models import DailyStat, DayPlan, FocusSession, Goal
 from ..scope import current_user_id
 from ..scoring import focus_score
 from ..seed import DEFAULT_INTENTION
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["today"])
 
@@ -95,12 +96,12 @@ def _bundle(db: Session, day: date) -> dict:
 
 @router.get("/goals")
 def get_goals(day: Optional[date] = None, db: Session = Depends(get_db)) -> dict:
-    return _bundle(db, day or date.today())
+    return _bundle(db, day or client_today())
 
 
 @router.post("/goals", status_code=201)
 def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
-    day = payload.day or date.today()
+    day = payload.day or client_today()
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=422, detail="Goal title cannot be empty")
@@ -171,7 +172,7 @@ def carry_over_goals(db: Session = Depends(get_db)) -> dict:
     without deleting or re-typing anything. Titles already on today's list
     are skipped so repeated taps stay safe.
     """
-    today = date.today()
+    today = client_today()
     earliest = today - timedelta(days=7)
     previous_day = db.scalar(
         select(Goal.day)
@@ -215,7 +216,7 @@ def carry_over_goals(db: Session = Depends(get_db)) -> dict:
 
 @router.put("/intention")
 def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) -> dict:
-    day = payload.day or date.today()
+    day = payload.day or client_today()
     plan = _plan_for(db, day)
     plan.intention = payload.text.strip()
     db.commit()
@@ -224,7 +225,7 @@ def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) ->
 
 @router.post("/focus-sessions", status_code=201)
 def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
-    today = date.today()
+    today = client_today()
     user_id = current_user_id()
     stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
     if stat is None:

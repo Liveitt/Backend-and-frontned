@@ -51,6 +51,7 @@ from .scope import (
     reset_user_scope,
     set_user_scope,
 )
+from .timeutil import reset_client_today, set_client_today
 
 configure_logging()
 logger = get_logger("main")
@@ -939,7 +940,13 @@ async def require_session(request: Request, call_next):
         and not path.startswith("/api/ingest")
         and path not in {"/api/health", "/api/ready"}
     )
-    cache_key = f"{user_id}:{path}?{request.url.query}"
+    # The browser's calendar day changes the response ("today", default day
+    # ranges), so a cached copy from before local midnight must not be served
+    # after it.
+    cache_key = (
+        f"{user_id}:{request.headers.get('x-liveit-date', '')}:"
+        f"{path}?{request.url.query}"
+    )
     if cacheable:
         hit = _read_cache.get(cache_key)
         if hit and hit[0] > time.monotonic():
@@ -1008,6 +1015,23 @@ async def csrf_guard(request: Request, call_next):
                         content={"detail": "Referrer not allowed"},
                     )
     return await call_next(request)
+
+
+@app.middleware("http")
+async def client_clock(request: Request, call_next):
+    """Use the browser's calendar day for every date-bucketed response.
+
+    The server runs in UTC. A dashboard in India at 00:30 still looked like
+    "yesterday" to the server, so a fresh extension sync stored under the
+    user's local day fell outside every report range. The web client sends
+    ``X-Liveit-Date`` (YYYY-MM-DD); device clients and older cached pages omit
+    it and keep the server date.
+    """
+    token = set_client_today(request.headers.get("x-liveit-date"))
+    try:
+        return await call_next(request)
+    finally:
+        reset_client_today(token)
 
 
 @app.middleware("http")

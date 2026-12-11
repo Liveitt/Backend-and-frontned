@@ -17,6 +17,7 @@ from ..models import (
 )
 from ..scope import ensure_profile
 from ..patterns import build_patterns
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["report"])
 
@@ -58,7 +59,7 @@ def daily_report(
     db: Session = Depends(get_db),
 ) -> dict:
     """A plain-language report of what an average day looks like."""
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     stats_stmt = select(DailyStat).where(
         DailyStat.day >= start, DailyStat.day <= today

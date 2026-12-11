@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import AppUsage, BrowserUsage
 from ..scope import current_user_id
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["setup"])
 
@@ -31,7 +30,7 @@ def setup_status(db: Session = Depends(get_db)) -> dict:
         ).all()
     )
     return {
-        "today": date.today().isoformat(),
+        "today": client_today().isoformat(),
         "phone": {
             "connected": len(phone_days) > 0,
             "days": len(phone_days),

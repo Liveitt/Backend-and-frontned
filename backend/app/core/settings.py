@@ -131,6 +131,7 @@ def _load() -> Settings:
             "X-CSRF-Token",
             "X-Liveit-Token",
             "X-Liveit-Device",
+            "X-Liveit-Date",
         ),
         CORS_ALLOW_METHODS=("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
         CORS_ALLOW_CREDENTIALS=True,

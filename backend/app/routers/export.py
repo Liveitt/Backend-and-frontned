@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..scope import ensure_profile
+from ..timeutil import client_today
 from ..models import (
     AppSession,
     AppUsage,
@@ -32,7 +33,7 @@ def export_data(
     db: Session = Depends(get_db),
 ) -> dict:
     """A private JSON export of the workspace's tracked history."""
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     start_dt = datetime.combine(start, datetime.min.time())
     end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())

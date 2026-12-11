@@ -7,13 +7,14 @@ from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
 from ..models import AppUsage, DailyStat, HourlyStat
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
 
 @router.get("/analytics")
 def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)

@@ -14549,6 +14549,16 @@ textarea:focus-visible {
   color: var(--dim);
 }
 
+.btn.is-spinning svg {
+  animation: liveit-spin 0.9s linear infinite;
+}
+
+@keyframes liveit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ---------- mobile "More" menu ---------- */
 .nav-more-toggle,
 .mobile-more-backdrop,

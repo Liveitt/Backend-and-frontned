@@ -39,10 +39,30 @@ function BrowserSetup() {
   const extension = useExtensionStatus();
   const [link, setLink] = useState<LinkState>("checking");
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const repairing = useRef(false);
   const retryTimer = useRef<number | null>(null);
+  const noteTimer = useRef<number | null>(null);
   const requestSync = () =>
     window.postMessage({ type: "liveit-sync-now" }, "*");
+
+  // A successful sync is not proof that today's rows exist: the extension may
+  // only have yesterday's aggregate, or the request can land just before the
+  // website is counted. Never leave "loading your records…" on screen forever.
+  const startNoteTimer = () => {
+    if (noteTimer.current !== null) window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => {
+      noteTimer.current = null;
+      setSyncNote(
+        "Sync finished, but no sites are recorded for today yet. Open a website in another tab for a few seconds, then press Sync now.",
+      );
+    }, 6_000);
+  };
+  const clearNoteTimer = () => {
+    if (noteTimer.current === null) return;
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = null;
+  };
   const retryLater = (delayMs: number) => {
     if (retryTimer.current !== null) return;
     retryTimer.current = window.setTimeout(() => {
@@ -74,9 +94,14 @@ function BrowserSetup() {
       // bridge.js posts { type, ok, reason } at the top level for sync-done.
       const value = event.data;
       const reason = String(value.reason || "");
+      setSyncing(false);
       if (value.ok) {
         setSyncNote("Sync complete — loading your records…");
-      } else if (reason === "empty") {
+        startNoteTimer();
+        return;
+      }
+      clearNoteTimer();
+      if (reason === "empty") {
         setSyncNote(
           "No sites yet. Open any website in another tab for a few seconds, then press Sync now.",
         );
@@ -132,6 +157,10 @@ function BrowserSetup() {
         window.clearTimeout(retryTimer.current);
         retryTimer.current = null;
       }
+      if (noteTimer.current !== null) {
+        window.clearTimeout(noteTimer.current);
+        noteTimer.current = null;
+      }
     };
   }, [user?.email]);
 
@@ -142,8 +171,13 @@ function BrowserSetup() {
     setLink(result === "paired" ? "paired" : "error");
     if (result === "paired") {
       setSyncNote("Connected. Loading your records…");
+      setSyncing(true);
+      startNoteTimer();
       requestSync();
+      window.setTimeout(() => setSyncing(false), 8_000);
     } else {
+      setSyncing(false);
+      clearNoteTimer();
       setSyncNote(
         result === "missing"
           ? "The extension isn't responding. Reload this page and try again."
@@ -228,13 +262,19 @@ function BrowserSetup() {
         <div className="setup-actions">
           <button
             type="button"
-            className="btn btn-primary"
+            className={`btn btn-primary${syncing ? " is-spinning" : ""}`}
             onClick={() => {
+              setSyncing(true);
               setSyncNote("Syncing…");
+              startNoteTimer();
               requestSync();
+              // The bridge always answers, but a reload in the middle can
+              // eat the reply. Do not leave the button stuck on "Syncing…".
+              window.setTimeout(() => setSyncing(false), 8_000);
             }}
+            disabled={syncing}
           >
-            <RefreshCw size={14} /> Sync now
+            <RefreshCw size={14} /> {syncing ? "Syncing…" : "Sync now"}
           </button>
           <button
             type="button"

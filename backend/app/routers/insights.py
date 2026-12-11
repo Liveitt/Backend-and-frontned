@@ -11,6 +11,7 @@ from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns, late_hours
 from ..scoring import current_streak, longest_streak
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
@@ -139,7 +140,7 @@ def insights(
     days: int = Query(7, ge=7, le=90),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     previous_end = start - timedelta(days=1)
     previous_start = previous_end - timedelta(days=days - 1)

@@ -10,6 +10,7 @@ from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["apps"])
 
@@ -71,7 +72,7 @@ def apps_overview(
     days: int = Query(30, ge=1, le=365),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)
@@ -175,7 +176,7 @@ def _build_analysis(
     days: int,
     package: str | None = None,
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     profile = ensure_profile(db)
 

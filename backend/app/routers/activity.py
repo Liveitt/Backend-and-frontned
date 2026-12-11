@@ -18,6 +18,7 @@ from ..models import (
 )
 from ..scope import ensure_profile
 from ..scoring import current_streak, level_for, longest_streak
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["activity"])
 
@@ -399,7 +400,7 @@ def activity(
     ),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     profile = _profile(db)
     allowed = focus_package_set(profile)
     if range_ == "week":

@@ -12,6 +12,7 @@ from ..database import get_db
 from ..models import DailyStat, FocusSession, Profile
 from ..scope import ensure_profile, resolve_request_user, set_user_scope
 from ..scoring import current_streak, longest_streak
+from ..timeutil import client_today
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -109,7 +110,7 @@ def focus_stats(
     days: int = Query(30, ge=7, le=365),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     day_start = datetime.combine(start, time.min)
     day_end = datetime.combine(today + timedelta(days=1), time.min)

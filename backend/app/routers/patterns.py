@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from ..database import gather, get_db
 from ..models import AppSession, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns
+from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["patterns"])
 
@@ -21,7 +22,7 @@ def patterns(
     days: int = Query(30, ge=7, le=365),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
 
     stats_stmt = select(DailyStat).where(

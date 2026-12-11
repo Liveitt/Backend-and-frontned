@@ -11,7 +11,7 @@ from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
 from ..scope import ensure_profile, request_device_id, require_device_user
 from ..scoring import current_streak, longest_streak
-from ..timeutil import local_naive
+from ..timeutil import client_today, local_naive
 
 router = APIRouter(prefix="/api", tags=["browser"])
 
@@ -83,8 +83,8 @@ def ingest_browser(
     """
     user = require_device_user(request, db)
     user_id = user.id
-    day = payload.day or date.today()
-    if abs((day - date.today()).days) > 2:
+    day = payload.day or client_today()
+    if abs((day - client_today()).days) > 2:
         raise HTTPException(
             status_code=400,
             detail="Day is outside the allowed sync window",
@@ -275,7 +275,7 @@ def browser_report(
     ),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = date.today()
+    today = client_today()
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)

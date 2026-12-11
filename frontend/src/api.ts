@@ -1,3 +1,5 @@
+import { localTodayIso } from "./utils";
+
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 const BASE = API_BASE;
 
@@ -19,6 +21,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
+        // The backend runs in UTC; day buckets and "today" follow the
+        // calendar where the person using the dashboard actually is.
+        "X-Liveit-Date": localTodayIso(),
         ...(init?.headers ?? {}),
       },
     });

@@ -17,7 +17,7 @@ from ..focus_split import (
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile, require_device_user
 from ..scoring import focus_score
-from ..timeutil import local_naive
+from ..timeutil import client_today, local_naive
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -126,8 +126,8 @@ def ingest_usage(
 ) -> dict:
     user = require_device_user(request, db)
     user_id = user.id
-    day = payload.day or date.today()
-    if abs((day - date.today()).days) > 2:
+    day = payload.day or client_today()
+    if abs((day - client_today()).days) > 2:
         raise HTTPException(
             status_code=400,
             detail="Day is outside the allowed sync window",
