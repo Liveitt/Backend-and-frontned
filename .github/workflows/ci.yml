@@ -36,6 +36,11 @@ jobs:
         working-directory: frontend
         run: npm ci --no-audit --no-fund
 
+      # Build the store zips before Vite copies frontend/public into frontend/dist,
+      # so the deployed artifact serves the packages tested in this run.
+      - name: Build the store packages
+        run: bash extension/build.sh
+
       - name: Build the UI
         working-directory: frontend
         run: npm run build
@@ -59,9 +64,6 @@ jobs:
 
       - name: Run extension tests
         run: node extension/tests/tracking.test.js
-
-      - name: Build the store packages
-        run: bash extension/build.sh
 
       - name: Keep the tested UI build for deployment
         uses: actions/upload-artifact@v4
