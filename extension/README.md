@@ -15,19 +15,22 @@ aggregate to your own Liveit backend.
 4. Choose **Load unpacked** and select the unzipped folder.
 5. Pin the extension if you want the badge and popup visible.
 
-### Firefox (free, temporary until store-signed)
+### Firefox (free, permanent)
 
-1. Use `frontend/public/liveit-firefox.zip` (built by `build.sh` — it rewrites
-   the manifest to `background.scripts`, which Firefox requires), and unzip it.
-2. Open `about:debugging#/runtime/this-firefox`.
-3. Choose **Load Temporary Add-on** and pick `manifest.json` inside the
-   unzipped folder. Loading `extension/manifest.json` from the source tree does
-   **not** work — it declares a service worker, which Firefox ignores, so the
-   add-on would start with no background script.
-4. Note: stock Firefox removes temporary add-ons on every restart. The
-   permanent fix is publishing on
-   [addons.mozilla.org](https://addons.mozilla.org) (free, unlike the Chrome
-   store) — see `STORE_LISTING.md` for the prepared listing.
+1. Open the Liveit listing on
+   [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/liveit/) and
+   choose **Add to Firefox**.
+2. Approve the permissions. It stays installed and updates itself.
+
+For a manual or self-hosted build, `frontend/public/liveit-firefox.zip` (built
+by `build.sh` — it rewrites the manifest to `background.scripts`, which Firefox
+requires) can still be loaded temporarily. Open
+`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and
+pick `manifest.json` inside the unzipped folder. Loading
+`extension/manifest.json` from the source tree does **not** work — it declares a
+service worker, which Firefox ignores, so the add-on would start with no
+background script. Stock Firefox removes temporary add-ons on every restart,
+which is why the signed store listing is the recommended install.
 
 It is pre-pointed at hosted Liveit. While you are signed in to the dashboard,
 the extension connects to your account automatically — no token to copy. If
@@ -60,7 +63,7 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 | `alarms` | Wake the service worker once a minute and sync every five. |
 | `idle` | Stop counting after 15 minutes without input, or when locked. Reading and watching (no keystrokes) keep counting. |
 | `webNavigation` | Enforce focus mode before a blocked site starts loading. |
-| Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:8180` and `127.0.0.1:8180`). |
+| Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:7180` / `8180` and the matching `127.0.0.1` ports). |
 
 ## What is stored
 
@@ -69,7 +72,9 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 - Session start and end times for the timeline.
 
 It does not store or send full URLs, paths, query strings, page content, form
-data, cookies or credentials. It does not run a content script.
+data, cookies or credentials. It runs a small bridge script only on Liveit's
+own pages so the dashboard can connect and request a sync; it does not run
+content scripts on the sites you visit.
 
 ## What it cannot see
 

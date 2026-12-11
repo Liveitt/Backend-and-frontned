@@ -1,17 +1,20 @@
 # Store listings — Liveit
 
-Status: both packages ready and validated —
+Status: **Firefox 1.0.1 is live on addons.mozilla.org**
+(`https://addons.mozilla.org/firefox/addon/liveit/`, approved 2026-12-11).
+Chrome/Edge remains ready to submit:
 
 - Chrome/Edge: `frontend/public/liveit-browser-extension.zip` (served live at
   `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`)
-- Firefox: `frontend/public/liveit-firefox.zip` (AMO upload; `addons-linter`
-  reports 0 errors / 0 warnings / 0 notices on this exact file)
+- Firefox: live at `https://addons.mozilla.org/firefox/addon/liveit/`. The
+  uploaded file was built from this source tree (verified file-for-file, except
+  the AMO signature files).
 
 Rebuild both with `bash extension/build.sh` (the script is not executable by
 default). Bump `version` in `extension/manifest.json` first for an update.
 
-Publishing itself needs a human: store developer accounts belong to a person.
-Chrome costs a one-time $5; AMO is free.
+Chrome publishing needs a human: the store developer account belongs to a
+person and costs a one-time $5; AMO is free.
 
 ---
 
@@ -80,9 +83,10 @@ Later updates: bump `version` in `extension/manifest.json`, run
 
 ---
 
-## Firefox Add-ons (addons.mozilla.org) — free
+## Firefox Add-ons (addons.mozilla.org) — **live**
 
-Everything below matches what is being submitted for **version 1.0.1**.
+Published as **Liveit 1.0.1** at
+`https://addons.mozilla.org/firefox/addon/liveit/` (approved 2026-12-11).
 
 ### Build and validation (done)
 
@@ -192,14 +196,16 @@ Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
 ```
 
-### Submit and after
+### After publish
 
-1. Automated checks run first (they should show 0/0/0 — the zip above was
-   linted). The `tabs` permission usually triggers a human review too, so allow
-   days to ~2 weeks. Approval arrives by email.
-2. Screenshots: 1–3 from the Chrome section (dashboard Browser page, popup,
-   options).
-3. Share the `addons.mozilla.org/firefox/addon/liveit/` link — one click,
-   stays installed forever.
-4. Later versions: bump `version`, rebuild with `bash extension/build.sh`,
-   upload the new zip to the same listing; users auto-update.
+1. The listing is public and self-updating. Share
+   `https://addons.mozilla.org/firefox/addon/liveit/` — one click, stays
+   installed forever.
+2. Add screenshots to the listing (currently none). Use 1–3 from the Chrome
+   section: the dashboard Browser page, the popup, and the options page.
+   Signed-in-only pages are fine as long as no personal data is visible.
+3. Later versions: bump `version` in `extension/manifest.json`, run
+   `bash extension/build.sh`, upload the new zip to the same listing; users
+   auto-update.
+4. Watch the listing's reviews and the support inbox
+   (`crzyfprojects@gmail.com`).

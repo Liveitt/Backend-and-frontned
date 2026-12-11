@@ -15,6 +15,10 @@ export interface ExtensionLink {
 /** Remember that this browser chose to continue without the extension. */
 export const EXTENSION_SKIP_KEY = "liveit.extension.skip";
 
+/** Public Firefox listing. Installing here is permanent and self-updating. */
+export const FIREFOX_ADDON_URL =
+  "https://addons.mozilla.org/firefox/addon/liveit/";
+
 /** Set by extension/bridge.js at document_start on every Liveit page. */
 const MARKER = "liveitExtension";
 const PING_TIMEOUT_MS = 900;

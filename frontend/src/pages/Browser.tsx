@@ -11,6 +11,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  ExternalLink,
   Globe2,
   Puzzle,
   RefreshCw,
@@ -22,6 +23,7 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import { useAuth } from "../auth";
 import {
+  FIREFOX_ADDON_URL,
   ensureExtensionPaired,
   useExtensionStatus,
   useExtensionSync,
@@ -259,7 +261,7 @@ function BrowserSetup() {
           <strong>No browser records yet</strong>
           <p>
             {platform.isFirefox
-              ? "Install the Firefox build to fill this page. It records minutes and visits per site — hostnames only."
+              ? "Install the Liveit add-on from Mozilla Add-ons to fill this page. It records minutes and visits per site — hostnames only."
               : "Install the browser extension to fill this page. It records minutes and visits per site — hostnames only."}
           </p>
         </div>
@@ -268,10 +270,11 @@ function BrowserSetup() {
             <>
               <a
                 className="btn btn-primary"
-                href="/liveit-firefox.zip"
-                download
+                href={FIREFOX_ADDON_URL}
+                target="_blank"
+                rel="noreferrer"
               >
-                <Download size={14} /> Download for Firefox
+                <ExternalLink size={14} /> Add to Firefox
               </a>
               <a
                 className="btn"
@@ -304,15 +307,20 @@ function BrowserSetup() {
           <li>
             <span>01</span>
             <div>
-              <strong>Download and load the extension</strong>
-              <p>
-                Download the zip and unzip it. In Chrome/Edge open{" "}
-                <code>chrome://extensions</code>, turn on Developer mode, choose{" "}
-                <em>Load unpacked</em> and select the unzipped folder. In Firefox open{" "}
-                <code>about:debugging#/runtime/this-firefox</code>, choose{" "}
-                <em>Load Temporary Add-on</em> and pick{" "}
-                <code>manifest.json</code> inside the folder (Firefox removes it on restart until it is store-signed).
-              </p>
+              <strong>Install the extension</strong>
+              {platform.isFirefox ? (
+                <p>
+                  Open the Liveit page on Mozilla Add-ons, choose{" "}
+                  <em>Add to Firefox</em> and approve the permissions. It stays
+                  installed and updates itself.
+                </p>
+              ) : (
+                <p>
+                  Download the zip and unzip it. In Chrome or Edge open{" "}
+                  <code>chrome://extensions</code>, turn on Developer mode,
+                  choose <em>Load unpacked</em> and select the unzipped folder.
+                </p>
+              )}
             </div>
           </li>
           <li>

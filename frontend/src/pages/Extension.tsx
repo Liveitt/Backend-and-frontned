@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  ExternalLink,
   Globe2,
   RefreshCw,
   Settings as SettingsIcon,
@@ -14,6 +15,7 @@ import { useToast } from "../components/Toast";
 import { useAuth } from "../auth";
 import {
   EXTENSION_SKIP_KEY,
+  FIREFOX_ADDON_URL,
   ensureExtensionPaired,
   useExtensionStatus,
 } from "../extension";
@@ -86,11 +88,19 @@ export function ExtensionPage() {
   };
 
   const primary = platform.isFirefox
-    ? { href: "/liveit-firefox.zip", label: "Download for Firefox" }
-    : { href: "/liveit-browser-extension.zip", label: "Download extension" };
+    ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
+    : {
+        href: "/liveit-browser-extension.zip",
+        label: "Download extension",
+        store: false,
+      };
   const secondary = platform.isFirefox
-    ? { href: "/liveit-browser-extension.zip", label: "Chrome / Edge build" }
-    : { href: "/liveit-firefox.zip", label: "Firefox build" };
+    ? {
+        href: "/liveit-browser-extension.zip",
+        label: "Chrome / Edge build",
+        store: false,
+      }
+    : { href: "/liveit-firefox.zip", label: "Firefox build", store: false };
 
   return (
     <motion.main className="page">
@@ -120,7 +130,9 @@ export function ExtensionPage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Step 1 · Download</h2>
+              <h2 className="card-title">
+                Step 1 · {platform.isFirefox ? "Install" : "Download"}
+              </h2>
               <p className="card-sub">
                 Hostnames only. The extension never reads page content, URLs or
                 passwords.
@@ -153,7 +165,9 @@ export function ExtensionPage() {
                   ? "Site tracking and focus blocking are active. Nothing else to set up."
                   : detected
                     ? "Liveit is connecting this browser to your account automatically."
-                    : "Unzip it, load it once, and leave it running."}
+                    : platform.isFirefox
+                      ? "One click from Mozilla Add-ons — it stays installed and updates itself."
+                      : "Unzip it, load it once, and leave it running."}
               </p>
             </div>
             <div className="setup-download-actions">
@@ -183,13 +197,24 @@ export function ExtensionPage() {
                 </button>
               ) : (
                 <>
-                  <a
-                    className="btn btn-primary"
-                    href={primary.href}
-                    download
-                  >
-                    <Download size={14} /> {primary.label}
-                  </a>
+                  {primary.store ? (
+                    <a
+                      className="btn btn-primary"
+                      href={primary.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={14} /> {primary.label}
+                    </a>
+                  ) : (
+                    <a
+                      className="btn btn-primary"
+                      href={primary.href}
+                      download
+                    >
+                      <Download size={14} /> {primary.label}
+                    </a>
+                  )}
                   <a className="btn" href={secondary.href} download>
                     <Download size={14} /> {secondary.label}
                   </a>
@@ -207,53 +232,79 @@ export function ExtensionPage() {
         >
           <div className="card-head">
             <div>
-              <h2 className="card-title">Step 2 · Load it in your browser</h2>
+              <h2 className="card-title">
+                Step 2 ·{" "}
+                {platform.isFirefox
+                  ? "Add it to Firefox"
+                  : "Load it in your browser"}
+              </h2>
               <p className="card-sub">
-                A one-time install that takes about a minute.
+                {platform.isFirefox
+                  ? "Install from the official Mozilla Add-ons listing — no developer mode."
+                  : "A one-time install that takes about a minute."}
               </p>
             </div>
           </div>
-          <ol className="browser-steps">
-            <li>
-              <span>01</span>
-              <p>Unzip the download. Keep the folder somewhere permanent.</p>
-            </li>
-            <li>
-              <span>02</span>
-              <p>
-                Open{" "}
-                <code>
-                  {platform.isFirefox
-                    ? "about:debugging#/runtime/this-firefox"
-                    : "chrome://extensions"}
-                </code>{" "}
-                and turn on{" "}
-                <strong>
-                  {platform.isFirefox ? "Temporary Add-ons" : "Developer mode"}
-                </strong>
-                .
-              </p>
-            </li>
-            <li>
-              <span>03</span>
-              <p>
-                Choose{" "}
-                <strong>
-                  {platform.isFirefox
-                    ? "Load Temporary Add-on"
-                    : "Load unpacked"}
-                </strong>{" "}
-                and select the unzipped folder.
-              </p>
-            </li>
-            <li>
-              <span>04</span>
-              <p>
-                Pin Liveit to the toolbar. It starts counting as soon as you
-                browse.
-              </p>
-            </li>
-          </ol>
+          {platform.isFirefox ? (
+            <ol className="browser-steps">
+              <li>
+                <span>01</span>
+                <p>
+                  Open the{" "}
+                  <a
+                    href={FIREFOX_ADDON_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Liveit page on Mozilla Add-ons
+                  </a>
+                  .
+                </p>
+              </li>
+              <li>
+                <span>02</span>
+                <p>
+                  Choose <strong>Add to Firefox</strong> and approve the
+                  permissions.
+                </p>
+              </li>
+              <li>
+                <span>03</span>
+                <p>
+                  Pin Liveit to the toolbar. It starts counting as soon as you
+                  browse.
+                </p>
+              </li>
+            </ol>
+          ) : (
+            <ol className="browser-steps">
+              <li>
+                <span>01</span>
+                <p>Unzip the download. Keep the folder somewhere permanent.</p>
+              </li>
+              <li>
+                <span>02</span>
+                <p>
+                  Open <code>chrome://extensions</code> and turn on{" "}
+                  <strong>Developer mode</strong>.
+                </p>
+              </li>
+              <li>
+                <span>03</span>
+                <p>
+                  Choose <strong>Load unpacked</strong> and select the unzipped
+                  folder.
+                </p>
+              </li>
+              <li>
+                <span>04</span>
+                <p>
+                  Pin Liveit to the toolbar. It starts counting as soon as you
+                  browse.
+                </p>
+              </li>
+            </ol>
+          )}
         </motion.section>
 
         <motion.section

@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BarChart3,
   Download,
+  ExternalLink,
   Globe2,
   Info,
   RefreshCw,
@@ -15,7 +16,11 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { SoonTag } from "../components/SoonTag";
-import { useExtensionStatus, useExtensionSync } from "../extension";
+import {
+  FIREFOX_ADDON_URL,
+  useExtensionStatus,
+  useExtensionSync,
+} from "../extension";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
 
@@ -399,11 +404,14 @@ export function SetupPage() {
                       : "your browser"}
                 </span>
                 <strong>
-                  {platform.isFirefox ? "Firefox build" : "Chrome / Edge build"}
+                  {platform.isFirefox
+                    ? "Firefox add-on"
+                    : "Chrome / Edge build"}
                 </strong>
                 <p>
-                  Unzip it, load it once, and leave it running. Hostnames only —
-                  never page content or full URLs.
+                  {platform.isFirefox
+                    ? "Install it from Mozilla Add-ons — one click, stays installed, updates itself. Hostnames only — never page content or full URLs."
+                    : "Unzip it, load it once, and leave it running. Hostnames only — never page content or full URLs."}
                 </p>
               </div>
               <div className="setup-download-actions">
@@ -411,11 +419,12 @@ export function SetupPage() {
                   <>
                     <a
                       className="btn btn-primary"
-                      href="/liveit-firefox.zip"
-                      download
+                      href={FIREFOX_ADDON_URL}
+                      target="_blank"
+                      rel="noreferrer"
                     >
-                      <Download size={14} />
-                      Download Firefox
+                      <ExternalLink size={14} />
+                      Add to Firefox
                     </a>
                     <a
                       className="btn"
@@ -450,13 +459,16 @@ export function SetupPage() {
             <li className="setup-step">
               <span className="setup-index">01</span>
               <div className="setup-step-copy">
-                <strong>Download and load it</strong>
+                <strong>
+                  {platform.isFirefox
+                    ? "Add it to Firefox"
+                    : "Download and load it"}
+                </strong>
                 {platform.isFirefox ? (
                   <p>
-                    Unzip the Firefox build, open{" "}
-                    <code>about:debugging#/runtime/this-firefox</code>, choose{" "}
-                    <em>Load Temporary Add-on</em> and pick{" "}
-                    <code>manifest.json</code> inside the unzipped folder.
+                    Choose <em>Add to Firefox</em> above, approve the
+                    permissions, then pin the add-on. Firefox keeps it installed
+                    and updates it automatically.
                   </p>
                 ) : (
                   <p>
@@ -494,8 +506,8 @@ export function SetupPage() {
             <div className="setup-callout">
               <Info size={14} />
               <p>
-                Firefox removes temporary add-ons on restart. The free Firefox
-                store listing keeps it installed permanently.
+                Firefox installs Liveit from Mozilla Add-ons, so it stays
+                installed and updates itself — no need to reload it on restart.
               </p>
             </div>
           )}

@@ -297,15 +297,14 @@ Notes:
 
 ## Browser extension
 
-The `extension/` folder is a Manifest V3 extension for Chrome and Edge. It tracks the active browser tab by hostname and posts a cumulative daily aggregate to `POST /api/ingest/browser`. The dashboard reads it at `GET /api/browser` and shows it on `/app/browser`.
+The `extension/` folder is a Manifest V3 extension for Chrome, Edge and Firefox. It tracks the active browser tab by hostname and posts a cumulative daily aggregate to `POST /api/ingest/browser`. The dashboard reads it at `GET /api/browser` and shows it on `/app/browser`.
 
 Install:
 
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select the `extension/` folder.
-4. Reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
-5. Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
+- **Firefox:** open the [Liveit listing on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/liveit/) and choose **Add to Firefox**. It stays installed and updates itself.
+- **Chrome / Edge:** open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, choose **Load unpacked** and select the `extension/` folder. This build is updated manually until it is published on the Chrome Web Store.
+- **Either browser:** reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
+- Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
 Automatic pairing only runs from the hosted dashboard (`liveit.fastapicloud.dev`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, paste a device token from **Settings → Device connection**. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active phone or extension renews its own token automatically.
 
@@ -555,7 +554,7 @@ a public instance:
   intended escape hatch; there is no unbypassable lock.
 - PostgreSQL (Neon) or SQLite and a single process are deliberate. Everything is sized for one
   person, not a team.
-- The browser extension is loaded unpacked from `extension/`; publishing it to the Chrome Web Store would need a developer account and review. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
+- The Firefox build is published on addons.mozilla.org (version 1.0.1); Chrome and Edge still load the unpacked zip and would need a Chrome Web Store developer account and review. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.
