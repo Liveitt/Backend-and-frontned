@@ -4,7 +4,7 @@ name: CI
 # this workflow succeeds on main, so a red test run can never reach production.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
