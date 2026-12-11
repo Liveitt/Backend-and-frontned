@@ -6846,6 +6846,27 @@ samp {
   color: var(--muted);
 }
 
+.landing-menu a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.landing-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--green);
+  text-decoration: underline;
+  text-decoration-color: rgba(48, 209, 88, 0.35);
+  text-underline-offset: 2px;
+  transition: color 0.18s ease;
+}
+
+.landing-inline-link:hover {
+  color: var(--green-hover);
+}
+
 .landing-hero {
   position: relative;
   max-width: 860px;
