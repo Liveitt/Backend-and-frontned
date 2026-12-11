@@ -8,7 +8,6 @@ import {
   Check,
   Clock3,
   Database,
-  ExternalLink,
   Globe2,
   LockKeyhole,
   Timer,
@@ -17,7 +16,6 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
 import { DonateLink } from "../components/DonateLink";
 import { markDonated } from "../donate";
-import { FIREFOX_ADDON_URL } from "../extension";
 import { useApi } from "../hooks";
 import type { FocusLockResponse } from "../types";
 
@@ -333,14 +331,6 @@ export function LandingPage() {
           <a href="#interface">Interface</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
-          <a
-            href={FIREFOX_ADDON_URL}
-            target="_blank"
-            rel="noreferrer"
-            title="Liveit on Mozilla Add-ons"
-          >
-            Extension <ExternalLink size={11} />
-          </a>
         </nav>
         <div className="landing-nav-right">
           <DonateLink
@@ -415,14 +405,6 @@ export function LandingPage() {
                   Sign-in temporarily unavailable
                 </span>
               )}
-              <a
-                className="btn"
-                href={FIREFOX_ADDON_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={14} /> Add to Firefox
-              </a>
               <p className="landing-note-inline">
                 Free forever · No credit card · 2-minute setup
               </p>
@@ -563,18 +545,7 @@ export function LandingPage() {
                 <span className="feature-icon"><Globe2 size={14} /></span>
                 <div className="feature-copy">
                   <div className="feature-title"><strong>Browser extension</strong><em>Desktop</em></div>
-                  <p>
-                    Active-tab time by site on Chrome, Edge and Firefox — never
-                    page contents.{" "}
-                    <a
-                      className="landing-inline-link"
-                      href={FIREFOX_ADDON_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Add to Firefox <ExternalLink size={10} />
-                    </a>
-                  </p>
+                  <p>Active-tab time by site on Chrome, Edge and Firefox — never page contents.</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -797,13 +768,6 @@ export function LandingPage() {
           <Link to="/accessibility">Accessibility</Link>
           <Link to="/contact">Contact</Link>
           <Link to="/complaints">Complaints</Link>
-          <a
-            href={FIREFOX_ADDON_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Firefox add-on
-          </a>
           <DonateLink />
         </nav>
         <span>Private by design · No ads</span>
