@@ -92,14 +92,17 @@ served. It only runs `npm ci` when `frontend/node_modules` is missing; use
 keeps the Android app, extension, docs and local frontend sources out of the
 upload.
 
-**Automatic deploys.** Pushing to `main` now deploys automatically through
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). The workflow
-installs the UI dependencies, builds the UI, mirrors it into `backend/dist`,
-and runs `fastapi deploy .` with the `FASTAPI_CLOUD_TOKEN` and
-`FASTAPI_CLOUD_APP_ID` repository secrets. It stamps the commit SHA into
-`backend/app/build_info.py`, then waits until `/api/health` reports that commit
-and the new UI asset is live. You can also start it manually from the
-**Actions** tab. To recreate the secrets or workflow on another machine:
+**CI/CD.** Every push and pull request runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml): it builds the UI, checks
+the backend syntax, runs the backend and extension tests, builds both store
+packages, and uploads the tested `frontend/dist` as an artifact. When CI
+succeeds on `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+starts automatically: it deploys that exact tested build with the
+`FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` repository secrets, stamps the
+commit SHA into `backend/app/build_info.py`, and waits until `/api/health`
+reports that commit and the new UI asset is live. A failed test run blocks the
+deploy. You can also start the deploy manually from the **Actions** tab on
+`main`. To recreate the secrets or workflow on another machine:
 
 ```bash
 backend/.venv/bin/fastapi cloud setup-ci --branch main

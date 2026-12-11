@@ -1,51 +1,77 @@
 name: Deploy to FastAPI Cloud
 
+# Production deploy. A push to main triggers CI first; this workflow starts
+# only after that CI run succeeds, then ships the exact UI build CI tested.
+# It can also be started by hand from the Actions tab (main only).
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
-# Only one production deploy at a time. A newer push cancels an in-flight
-# deploy so the live app always ends on the latest commit.
+# One production deploy at a time. A newer run cancels an in-flight one so the
+# live app always ends on the latest commit.
 concurrency:
   group: liveit-production
   cancel-in-progress: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy:
     name: Build UI and deploy
+    if: |
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - name: Check out the repository
+      - name: Check out the deployed commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Stamp the commit into the build
-        run: printf 'BUILD_SHA = "%s"\n' "$GITHUB_SHA" > backend/app/build_info.py
-
-      - name: Set up Node
+      - name: Set up Node (manual deploy)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install UI dependencies
+      - name: Build the UI (manual deploy)
+        if: github.event_name == 'workflow_dispatch'
         working-directory: frontend
-        run: npm ci --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
 
-      - name: Build the UI
-        working-directory: frontend
-        run: npm run build
+      - name: Download the tested UI build
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Mirror the built UI into backend/dist
         run: |
           mkdir -p backend/dist
           rsync -a --delete frontend/dist/ backend/dist/
+
+      - name: Stamp the commit into the build
+        env:
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: printf 'BUILD_SHA = "%s"\n' "$BUILD_SHA" > backend/app/build_info.py
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,21 +80,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
-      - name: Check backend syntax
-        run: python -m compileall -q backend/app
-
-      - name: Install backend test dependencies
+      - name: Install backend dependencies
         run: pip install --disable-pip-version-check -r backend/requirements.txt "fastapi[standard]"
-
-      - name: Run backend tests
-        working-directory: backend
-        run: python -m unittest discover tests -v
-
-      - name: Run extension tests
-        run: node extension/tests/tracking.test.js
-
-      - name: Install the FastAPI Cloud CLI
-        run: pip install --disable-pip-version-check "fastapi[standard]"
 
       - name: Deploy to FastAPI Cloud
         id: deploy
@@ -83,7 +96,7 @@ jobs:
       - name: Wait for the new build to go live
         env:
           APP_URL: ${{ steps.deploy.outputs.url }}
-          EXPECTED_BUILD: ${{ github.sha }}
+          EXPECTED_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
           asset=$(grep -o '/assets/index-[^"]*\.js' frontend/dist/index.html | head -1)

@@ -480,6 +480,10 @@ What it does:
 2. Copies `frontend/dist` to `backend/dist`.
 3. Runs `fastapi deploy .`.
 
+Pushing to `main` runs CI (`.github/workflows/ci.yml`) first. When it passes,
+`.github/workflows/deploy.yml` deploys the exact UI build CI tested, so a red
+test run never reaches production. `make deploy` remains the manual/local path.
+
 `.fastapicloudignore` keeps Android, extension source, docs, node_modules and local data out of the upload.
 
 **Live site:** <https://liveit.fastapicloud.dev>
