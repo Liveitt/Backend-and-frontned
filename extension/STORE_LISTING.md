@@ -2,7 +2,10 @@
 
 Status: **Firefox 1.0.1 is live on addons.mozilla.org**
 (`https://addons.mozilla.org/firefox/addon/liveit/`, approved 2026-12-11).
-Chrome/Edge remains ready to submit:
+Version **1.0.2** is built and ready to upload: it stops shipping the
+localhost/127.0.0.1 development origins, so store permission lists only show
+`liveit.fastapicloud.dev`. Upload it to both stores to clear the extra hosts
+from the live listings. Chrome/Edge remains ready to submit:
 
 - Chrome/Edge: `frontend/public/liveit-browser-extension.zip` (served live at
   `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`)
@@ -65,8 +68,9 @@ person and costs a one-time $5; AMO is free.
 - `idle` — stop counting when the computer is idle or locked.
 - `webNavigation` — close the current site's session when navigation starts a
   new one, so the next site's time is attributed correctly.
-- Host access (`*.fastapicloud.dev`, localhost) — POST the daily aggregate to
-  the user's own Liveit backend.
+- Host access (`liveit.fastapicloud.dev`) — POST the daily aggregate to the
+  user's own Liveit backend. Published packages contain no localhost origins;
+  those are stripped by `build.sh` and exist only in the unpacked dev build.
 - Optional host access (`http://*/*`, `https://*/*`) — reserved for a
   user-configured custom backend URL; never requested by default.
 
@@ -87,6 +91,8 @@ Later updates: bump `version` in `extension/manifest.json`, run
 
 Published as **Liveit 1.0.1** at
 `https://addons.mozilla.org/firefox/addon/liveit/` (approved 2026-12-11).
+**1.0.2** is the permission-cleanup update (no localhost origins in the
+package); upload it to replace 1.0.1.
 
 ### Build and validation (done)
 
@@ -96,7 +102,7 @@ Published as **Liveit 1.0.1** at
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.1`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.2`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -160,10 +166,13 @@ Browser page on your dashboard.
 ```
 BUILD / SOURCE CODE
 The uploaded file contains plain, unminified, unobfuscated source — no minification
-or bundling. The build only zips the extension/ files and rewrites one manifest key:
-background.service_worker -> background.scripts (the MV3 form Firefox requires). The
-uploaded zip IS the source code; the repository is private, so a source archive can
-be provided on request during review.
+or bundling. The build only zips the extension/ files and rewrites manifest values:
+background.service_worker -> background.scripts (the MV3 form Firefox requires), and
+it removes the localhost/127.0.0.1 development origins from host_permissions and
+content_scripts. Those origins exist in the source tree for local testing only; the
+published package talks to liveit.fastapicloud.dev. The uploaded zip IS the source
+code; the repository is private, so a source archive can be provided on request
+during review.
 
 DATA COLLECTION DECLARATION (browser_specific_settings.gecko.data_collection_permissions)
 - required: browsingActivity — the active tab's hostname and minutes are POSTed to
@@ -179,8 +188,8 @@ PERMISSION JUSTIFICATION
 - alarms — minute tick for counting and periodic sync
 - idle — stop counting when the computer is idle or locked
 - webNavigation — close the current site's session when navigation starts a new one
-- host access (*.fastapicloud.dev, localhost) — send the aggregate to the user's own
-  Liveit backend
+- host access (liveit.fastapicloud.dev) — send the aggregate to the user's own
+  Liveit backend (published packages contain no localhost origins)
 - optional host permissions (http://*/*, https://*/*) — reserved for a user-configured
   custom backend URL; not requested by default
 
@@ -194,6 +203,54 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.2 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.2 — smaller permission footprint
+
+- The published add-on no longer requests access to localhost/127.0.0.1. It
+  requests only liveit.fastapicloud.dev, where the Liveit dashboard and API live.
+- Tracking, focus mode and syncing are unchanged.
+
+Self-hosting Liveit? Set your backend URL in the add-on Settings and approve the
+permission prompt once.
+```
+
+Notes to Reviewer (private):
+
+```text
+PERMISSION CLEANUP IN 1.0.2
+The uploaded package declares only https://liveit.fastapicloud.dev/*. The
+localhost:7180, localhost:8180, 127.0.0.1:7180 and 127.0.0.1:8180 origins were
+removed from host_permissions and content_scripts, and the previous
+https://*.fastapicloud.dev/* wildcard was narrowed to the one hosted domain.
+Those localhost origins remain in the source tree only so developers can load
+the unpacked extension against a local backend; build.sh strips them from both
+store zips and fails if any remain. No tracking, storage, sync or focus-mode
+behavior changed.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged from 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.fastapicloud.dev/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation closes a session on navigation and enforces focus mode;
+storage, alarms and idle work as before.
 ```
 
 ### After publish

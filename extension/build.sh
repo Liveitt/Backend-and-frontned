@@ -2,19 +2,70 @@
 # Builds both distributable zips into frontend/public/:
 #   liveit-browser-extension.zip  Chrome/Edge (MV3 service worker)
 #   liveit-firefox.zip            Firefox (MV3 background scripts)
+#
+# The manifests inside those zips are generated from extension/manifest.json
+# with the local-development origins removed. Installed users never need
+# localhost/127.0.0.1, and shipping them makes the store permission list show
+# four extra hosts — which looks invasive to reviewers and users. Load the
+# source tree unpacked (Load unpacked / Load Temporary Add-on) when developing
+# against a local backend; those dev origins stay in the source manifest.
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/../frontend/public"
 EXCLUDES=(-x '*.DS_Store' -x 'build.sh' -x 'STORE_LISTING.md')
 
+# The AMO source archive contains only extension/; create the output directory
+# so `bash extension/build.sh` works there too.
+mkdir -p "$OUT"
 rm -f "$OUT/liveit-browser-extension.zip" "$OUT/liveit-firefox.zip"
-zip -qr "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 cp -r . "$TMP/ext"
+
+# Store build: only the hosted Liveit frontend/backend origin. Keep the
+# optional wildcards — a self-hosted backend is requested at runtime from the
+# options page, after an explicit user action.
 python3 - "$TMP/ext/manifest.json" <<'EOF'
 import json, sys
+
+path = sys.argv[1]
+with open(path) as f:
+    manifest = json.load(f)
+
+DEV_PREFIXES = ("http://localhost:", "http://127.0.0.1:")
+
+
+def release_origins(origins):
+    kept = []
+    for origin in origins:
+        if origin.startswith(DEV_PREFIXES):
+            continue
+        if origin == "https://*.fastapicloud.dev/*":
+            origin = "https://liveit.fastapicloud.dev/*"
+        if origin not in kept:
+            kept.append(origin)
+    return kept
+
+
+manifest["host_permissions"] = release_origins(
+    manifest.get("host_permissions", [])
+)
+for script in manifest.get("content_scripts", []):
+    if "matches" in script:
+        script["matches"] = release_origins(script["matches"])
+
+with open(path, "w") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
+EOF
+
+(cd "$TMP/ext" && zip -qr "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}")
+
+# Firefox needs background.scripts instead of a service worker.
+python3 - "$TMP/ext/manifest.json" <<'EOF'
+import json, sys
+
 path = sys.argv[1]
 with open(path) as f:
     manifest = json.load(f)
@@ -26,5 +77,17 @@ with open(path, "w") as f:
     json.dump(manifest, f, indent=2)
     f.write("\n")
 EOF
+
 (cd "$TMP/ext" && zip -qr "$OUT/liveit-firefox.zip" . "${EXCLUDES[@]}")
+
+# Never let a development origin slip into a published package.
+for zip in \
+  "$OUT/liveit-browser-extension.zip" \
+  "$OUT/liveit-firefox.zip"; do
+  if unzip -p "$zip" manifest.json | grep -qE 'localhost|127\.0\.0\.1'; then
+    echo "error: $zip still declares a development origin" >&2
+    exit 1
+  fi
+done
+
 echo "built: $OUT/liveit-browser-extension.zip $OUT/liveit-firefox.zip"

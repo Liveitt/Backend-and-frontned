@@ -63,7 +63,13 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 | `alarms` | Wake the service worker once a minute and sync every five. |
 | `idle` | Stop counting after 15 minutes without input, or when locked. Reading and watching (no keystrokes) keep counting. |
 | `webNavigation` | Enforce focus mode before a blocked site starts loading. |
-| Host access | Post to the preconfigured Liveit backend (`*.fastapicloud.dev`, `localhost:7180` / `8180` and the matching `127.0.0.1` ports). |
+| Host access | Post to the preconfigured Liveit backend (`liveit.fastapicloud.dev`). Store packages ship only that origin. |
+
+Local-development origins (`localhost` / `127.0.0.1` on ports 7180 and 8180)
+exist in `manifest.json` so an unpacked dev copy can pair with a local backend.
+`build.sh` strips them from both published zips, so the store never shows them.
+When running a self-hosted build from a zip, enter the backend URL in Settings
+and grant the optional permission it asks for.
 
 ## What is stored
 
