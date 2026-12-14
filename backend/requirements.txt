@@ -8,4 +8,4 @@ psycopg2-binary>=2.9.9,<3.0
 # request500'd on a fresh install. Keep the pair FastAPI0.165 is built
 # against until FastAPI ships a compatible release.
 opentelemetry-api==1.45.2
-opentelemetry-sdk==1.45.2
+opentelemetry-sdk==1.46.1
