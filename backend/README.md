@@ -62,31 +62,245 @@ otherwise each process has its own counters.
 
 ---
 
-## 2. Request lifecycle
+## 2. Detailed request → response map
+
+### 2.1 One picture: payload in, query out
 
 ```text
-Cloudflare / TLS
-  │
+                           CLIENT REQUEST
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ React dashboard                            Browser extension                 │
+│                                            │                                 │
+│ Headers:                                   │ Headers:                        │
+│   Cookie: liveit_session=…                 │   X-Liveit-Token: lv1_…         │
+│   X-Liveit-Date: 2026-12-15                │   X-Liveit-Device: install-id   │
+│                                            │                                 │
+│ Request:                                   │ Request:                        │
+│   GET /api/browser?days=30                 │   POST /api/ingest/browser      │
+│   Query: days=30, domain?                  │   Query: none                   │
+│   Body: none                               │   Body:                         │
+│                                            │   {                             │
+│                                            │     "day": "2026-12-15",        │
+│                                            │     "browser": "Firefox",       │
+│                                            │     "sites": [ … ],             │
+│                                            │     "sessions": [ … ]           │
+│                                            │   }                             │
+└───────────────────────────┬────────────────┴───────────────────┬─────────────┘
+                            │ HTTPS                              │
+                            └────────────────┬───────────────────┘
+                                             ▼
+                                ┌─────────────────────────┐
+                                │ Cloudflare edge         │
+                                │ TLS · WAF · DDoS · CDN  │
+                                └────────────┬────────────┘
+                                             ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Uvicorn → FastAPI                                                            │
+│                                                                              │
+│  1. CORS             Origin must match FRONTEND_URL / CORS_ORIGINS           │
+│  2. Security headers CSP, HSTS, nosniff, frame deny, referrer, X-Robots-Tag  │
+│  3. RequestContext   X-Request-ID, timing, access log, safe 500 envelope     │
+│  4. Rate limiter     600/min per IP · 120/min sensitive · device-token key   │
+│  5. TrustedHost/GZip Host allow-list (optional) + response compression       │
+│  6. Session auth     public path? skip : cookie → auth_sessions → user_id    │
+│                      otherwise 401                                           │
+│  7. CSRF guard       unsafe method + session cookie: Origin/Referer check    │
+│  8. Client date      X-Liveit-Date → request-local calendar day              │
+│  9. Read cache       GET /api safe? key = user:date:path?query → hit?        │
+│ 10. Body cap         Content-Length > 2,000,000 → 413 before parsing         │
+└───────────────────────────────────┬──────────────────────────────────────────┘
+                                    ▼
+                    ┌────────────────────────────────────┐
+                    │ Route + identity resolution        │
+                    │                                    │
+                    │ session cookie → user              │
+                    │ OR X-Liveit-Token + Device → user  │
+                    │ OR public route (no user)          │
+                    └────────────────┬───────────────────┘
+                                     ▼
+              ┌──────────────────────┴───────────────────────┐
+              ▼                                              ▼
+   WRITE PATH                                    READ PATH
+   /api/ingest/*, /api/feedback,                 /api/browser, /api/day/*,
+   /api/profile, /api/goals, /api/focus/lock     /api/report, /api/insights,
+   ─────────────────────────────                 /api/activity, /api/apps
+   Pydantic validates body                       ─────────────────────────────
+   day window ±2 days                            Pydantic validates query
+   normalize · dedupe · clamp                    SQLAlchemy SELECT
+   set_user_scope(user_id)                       user_id filter injected
+   transaction: delete bucket + insert / update  aggregate in Python
+   audit event where needed                      serialize JSON
+   background email (feedback only)              30-second read cache
+              └──────────────────────┬───────────────────────┘
+                                     ▼
+             ┌─────────────────────────────────────────────────┐
+             │ RESPONSE                                        │
+             │ JSON body                                       │
+             │ X-Request-ID · X-Process-Time-Ms                │
+             │ X-RateLimit-Limit/Remaining/Reset               │
+             │ Cache-Control: no-store                         │
+             │ X-Robots-Tag: noindex, nofollow, noarchive      │
+             └──────────────────────┬──────────────────────────┘
+                                    ▼
+                            client / extension
+```
+
+The same pipeline as a Mermaid flowchart:
+
+```mermaid
+flowchart TD
+    A[Client request<br/>headers + query + body] --> B[Cloudflare HTTPS]
+    B --> C[CORS allow-list]
+    C --> D[Security headers]
+    D --> E[RequestContext<br/>id + timer + 500 envelope]
+    E --> F[Rate limiter<br/>IP + device token]
+    F --> G[TrustedHost / GZip]
+    G --> H{Public API path?}
+    H -- yes --> K[Body cap and route validation]
+    H -- no --> I{Session cookie valid?}
+    I -- no --> X[401 Not authenticated]
+    I -- yes --> J{Unsafe method?}
+    J -- yes --> L{Origin allowed?}
+    L -- no --> Y[403 Cross-site request blocked]
+    L -- yes --> K
+    J -- no --> K
+    K --> M[Route + identity resolution<br/>session or device token]
+    M --> N{Write or read?}
+    N -- write --> O[Pydantic payload<br/>normalize + transaction]
+    N -- read --> P[Pydantic query<br/>scoped SQL + aggregate]
+    O --> Q[(PostgreSQL / SQLite)]
+    P --> Q
+    Q --> R[Audit event<br/>background email if feedback]
+    R --> S[Response JSON + security headers]
+    S --> T[30-second read cache for safe GET]
+    T --> A
+```
+
+### 2.2 Payload anatomy
+
+| Layer | React dashboard | Browser extension |
+|---|---|---|
+| Transport | HTTPS | HTTPS |
+| Identity | `Cookie: liveit_session=…` | `X-Liveit-Token: lv1_…` + `X-Liveit-Device: <uuid>` |
+| Date context | `X-Liveit-Date: YYYY-MM-DD` | day inside the JSON body |
+| Read request | `GET /api/browser?days=30&domain=github.com` — no body | `GET /api/focus/lock` — no body |
+| Write request | `PATCH /api/profile`, `POST /api/feedback`, `PUT /api/focus/lock` | `POST /api/ingest/browser`, `PUT /api/focus/lock` (`active:false` only) |
+| Body validation | Pydantic model, then user scope | Pydantic model, then device-token check |
+| Success | JSON + session cookie unchanged | JSON |
+| Failure | `401` no session, `403` CSRF, `422` invalid field, `429` limit | `401` token invalid/revoked/expired, `403` active-start, `422` bad payload |
+
+### 2.3 Write trace: `POST /api/ingest/browser`
+
+```text
+Extension
+  │  POST /api/ingest/browser
+  │  X-Liveit-Token: lv1_…
+  │  X-Liveit-Device: 8f1c…
+  │  {"day":"2026-12-15","browser":"Firefox",
+  │   "sites":[{"domain":"github.com","minutes":42,"opens":7}],
+  │   "sessions":null}
   ▼
-Uvicorn
-  │
-  ├─ CORS allow-list
-  ├─ security headers (CSP, HSTS, nosniff, frame deny, X-Robots-Tag)
-  ├─ request id + timing + access log + 500 envelope
-  ├─ rate limiter (IP, and device token on sensitive routes)
-  ├─ TrustedHost (when TRUSTED_HOSTS is set)
-  ├─ GZip
-  ├─ session middleware (cookie → user id; 401 for protected /api)
-  ├─ CSRF origin guard (unsafe /api writes with a session cookie)
-  ├─ client-date context (X-Liveit-Date)
-  ├─ response cache (safe /api GETs)
+RequestContext  ── body ≤ 2 MB, request-id, timer
   ▼
-router
-  ├─ resolve session user or bound device token
-  ├─ validate Pydantic payload
-  ├─ SQLAlchemy query (UserOwned rows are automatically user-filtered)
-  ├─ audit event when security-relevant
-  └─ JSON response
+Rate limiter    ── /api/ingest is sensitive: IP bucket + token bucket
+  ▼
+Session auth    ── path starts with /api/ingest → public branch (no cookie)
+  ▼
+Router          ── require_device_user()
+                    ├─ hash X-Liveit-Token
+                    ├─ SELECT devices WHERE token_hash=… AND revoked=false
+                    ├─ check expiry
+                    ├─ bind device id on first use
+                    └─ set_user_scope(user_id)
+  ▼
+Payload         ── BrowserIngestPayload: day ±2, browser ≤40,
+                    sites ≤2000, sessions ≤2000
+  ▼
+Normalize       ── drop loopback, strip www., collapse duplicates,
+                    clamp minutes, bound sessions to 2 days
+  ▼
+Transaction     ── DELETE browser_usage/browser_sessions
+                    WHERE user_id AND day AND browser AND device
+                    INSERT normalized rows
+                    COMMIT
+  ▼
+Response        ── {"ok":true,"day":"2026-12-15","browser":"Firefox",
+                    "sites":1,"sessions":0}
+```
+
+### 2.4 Read trace: `GET /api/browser?days=30`
+
+```text
+Dashboard
+  │  GET /api/browser?days=30
+  │  Cookie: liveit_session=…
+  │  X-Liveit-Date: 2026-12-15
+  ▼
+Session auth   ── cookie → auth_sessions → user_id
+  ▼
+Read cache     ── key = user_id:2026-12-15:/api/browser?days=30
+                  hit? return cached JSON (≤30 s)
+  ▼
+Router         ── current_user_id(); Pydantic clamps days
+  ▼
+SQLAlchemy     ── event listener injects:
+                    WHERE user_id = :current_user
+                  SELECT browser_usage
+                    WHERE day BETWEEN :start AND :today
+                  SELECT browser_sessions
+                    WHERE day BETWEEN :start AND :today
+  ▼
+Aggregation    ── period totals, previous period, per-day series,
+                  domains, sessions, weekday/hour rhythm
+  ▼
+Response       ── JSON + no-store + rate-limit headers
+  ▼
+Read cache     ── store body for the next 30 s
+```
+
+### 2.5 Query system: why one user cannot read another
+
+```text
+Request cookie / device token
+        │
+        ▼
+resolve_request_user()  ── sets context variable current_user_id
+        │
+        ▼
+SQLAlchemy Session
+        │  before execute:
+        │    with_loader_criteria(UserOwned, user_id == current_user_id)
+        ▼
+SELECT … FROM browser_usage
+WHERE day BETWEEN :start AND :today
+   AND user_id = :current_user_id      ← injected automatically
+        │
+        ▼
+Python aggregation → JSON
+
+Writes always set user_id explicitly.
+Legacy pre-isolation rows live under user_id = -1 and are unreachable.
+```
+
+### 2.6 Status-code decision tree
+
+```text
+Is the path public?
+├─ yes → continue
+└─ no  → valid liveit_session cookie?
+          ├─ no  → 401 Not authenticated
+          └─ yes → unsafe method with cookie?
+                    ├─ yes → Origin/Referer allowed?
+                    │         ├─ no  → 403 Cross-site request blocked
+                    │         └─ yes → continue
+                    └─ no  → continue
+Body > 2 MB?                         → 413 payload_too_large
+Device route + invalid/expired token? → 401
+Device route + active:true focus?     → 403
+Pydantic validation fails?            → 422
+Feedback > 5/hour?                    → 429
+Logout while focus lock active?       → 409
+Unhandled exception?                  → 500 {error.code=internal_error}
 ```
 
 ### Auth rules
