@@ -2,7 +2,7 @@ import json
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import DailyStat, FocusSession, Profile
-from ..scope import ensure_profile, resolve_request_user, set_user_scope
+from ..scope import (
+    ensure_profile,
+    resolve_request_user,
+    session_user_from_request,
+    set_user_scope,
+)
 from ..scoring import current_streak, longest_streak
 from ..timeutil import client_today
 
@@ -80,8 +85,16 @@ def set_focus_lock(
     db: Session = Depends(get_db),
 ) -> dict:
     # Accept both the dashboard's session cookie and the paired device token
-    # used by the extension popup's emergency stop button.
-    user = resolve_request_user(request, db)
+    # used by the extension popup's emergency stop button. A device token may
+    # only *stop* a lock; starting one needs a signed-in browser session, so a
+    # stolen extension token cannot trap the user in a focus block.
+    session_user = session_user_from_request(request, db)
+    if payload.active and session_user is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Device tokens can only stop focus mode.",
+        )
+    user = session_user or resolve_request_user(request, db)
     set_user_scope(user.id)
     profile = ensure_profile(db)
     if payload.active:

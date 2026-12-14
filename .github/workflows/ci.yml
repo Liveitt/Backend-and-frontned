@@ -65,6 +65,15 @@ jobs:
       - name: Run extension tests
         run: node extension/tests/tracking.test.js
 
+      - name: Audit Python dependencies
+        run: |
+          pip install --disable-pip-version-check pip-audit
+          pip-audit -r backend/requirements.txt
+
+      - name: Audit UI production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Keep the tested UI build for deployment
         uses: actions/upload-artifact@v4
         with:

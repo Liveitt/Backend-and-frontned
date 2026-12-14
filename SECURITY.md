@@ -57,5 +57,7 @@ Out of scope:
 - Rate limiting on sensitive endpoints; request bodies capped at 2 MB.
 - No third-party analytics, advertising scripts or remote code.
 - Feedback is rate-limited per account to protect the operator inbox.
+- Device tokens are least-privilege: they read only the focus lock, can only stop a lock, and
+  cannot read the profile.
 - The Android client is not part of this release; the phone ingest endpoint is
   reserved for the future app.

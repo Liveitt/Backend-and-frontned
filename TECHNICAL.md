@@ -291,7 +291,7 @@ make check-storage
   - `/api/health`
   - `/api/ready`
   - `/api/ingest/*`
-  - device-readable `/api/profile` and `/api/focus/lock`
+  - device-readable `/api/focus/lock` only (device tokens may stop, not start, a lock)
 - Passwords are never stored.
 - Session tokens are random and stored in the database.
 - Production cookies are configured with `SESSION_COOKIE_SECURE=true`.
@@ -302,6 +302,8 @@ make check-storage
   also capped at five notes per account per hour.
 - Request bodies above 2 MB are rejected before FastAPI parses them.
 - `/api/metrics/summary` requires a signed-in session; it is no longer public.
+- Device tokens can read only the focus lock and can only stop it; profile reads and starting a
+  lock require a browser session.
 - `/.well-known/security.txt` and `SECURITY.md` publish the disclosure contact.
 - The production container runs as an unprivileged user.
 - Browser tracking stores hostnames only, never full URLs or page content.

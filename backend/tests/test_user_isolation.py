@@ -436,16 +436,24 @@ class UserIsolationTest(unittest.TestCase):
         # The other account is untouched.
         self.assertEqual(self.two.get("/api/apps?days=1").status_code, 200)
 
-    def test_device_can_stop_focus_lock(self) -> None:
+    def test_device_can_only_stop_focus_lock(self) -> None:
         device = TestClient(app)
         headers = self.device_headers(self.one_token, self.one_device)
+        # A stolen device token must not be able to trap someone in focus mode.
         started = device.put(
             "/api/focus/lock",
             json={"active": True, "minutes": 5, "label": "Test"},
             headers=headers,
         )
-        self.assertEqual(started.status_code, 200)
-        self.assertTrue(started.json()["active"])
+        self.assertEqual(started.status_code, 403)
+
+        # Start with the signed-in dashboard, then let the extension stop it.
+        web_started = self.one.put(
+            "/api/focus/lock",
+            json={"active": True, "minutes": 5, "label": "Web"},
+        )
+        self.assertEqual(web_started.status_code, 200)
+        self.assertTrue(web_started.json()["active"])
 
         stopped = device.put(
             "/api/focus/lock",
@@ -454,20 +462,6 @@ class UserIsolationTest(unittest.TestCase):
         )
         self.assertEqual(stopped.status_code, 200)
         self.assertFalse(stopped.json()["active"])
-
-        # The dashboard's cookie session still works on the same endpoint.
-        web_started = self.one.put(
-            "/api/focus/lock",
-            json={"active": True, "minutes": 5, "label": "Web"},
-        )
-        self.assertEqual(web_started.status_code, 200)
-        self.assertTrue(web_started.json()["active"])
-        web_stopped = self.one.put(
-            "/api/focus/lock",
-            json={"active": False, "minutes": 1, "label": "Stopped"},
-        )
-        self.assertEqual(web_stopped.status_code, 200)
-        self.assertFalse(web_stopped.json()["active"])
 
     def test_device_reads_work_without_a_browser_session(self) -> None:
         device = TestClient(app)

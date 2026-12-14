@@ -390,7 +390,9 @@ The run-time screenshots are in [`docs/screenshots`](docs/screenshots).
 - **Hashed credentials.** Session tokens and device tokens are stored as SHA-256 hashes, never as
   reusable plaintext. A new device token is shown once. Each token is bound to the first device
   that uses it; a token used from another device revokes every device token and browser session
-  for that account immediately.
+  for that account immediately. A device token can read only the focus lock and can only *stop* a
+  lock — starting one needs a signed-in browser session, and profile reads are session-only now
+  that the Android client is gone.
 - **Request ids** accepted from `X-Request-ID` or generated, echoed in responses and audit logs.
 - **In-memory rate limiting** (600 requests/minute generally, 120/minute for auth, ingest, feedback
   and token rotation) with `X-RateLimit-*` headers and a `429` JSON response. Feedback is also

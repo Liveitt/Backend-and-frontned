@@ -96,7 +96,7 @@ class SessionCacheAndDeviceExpiryTest(unittest.TestCase):
         # the device token alone, which is the path under test.
         device_client = TestClient(app)
         self.assertEqual(
-            device_client.get("/api/profile", headers=headers).status_code, 200
+            device_client.get("/api/focus/lock", headers=headers).status_code, 200
         )
 
         # Force the expiry into the past: the token is now dead.
@@ -106,7 +106,7 @@ class SessionCacheAndDeviceExpiryTest(unittest.TestCase):
             ).one()
             device.expires_at = datetime.utcnow() - timedelta(minutes=1)
             db.commit()
-        expired = device_client.get("/api/profile", headers=headers)
+        expired = device_client.get("/api/focus/lock", headers=headers)
         self.assertEqual(expired.status_code, 401)
         self.assertIn("expired", expired.json()["detail"].lower())
 
@@ -119,7 +119,7 @@ class SessionCacheAndDeviceExpiryTest(unittest.TestCase):
             device.last_seen = datetime.utcnow() - timedelta(minutes=5)
             db.commit()
         self.assertEqual(
-            device_client.get("/api/profile", headers=headers).status_code, 200
+            device_client.get("/api/focus/lock", headers=headers).status_code, 200
         )
         with SessionLocal() as db:
             device = db.query(Device).filter(

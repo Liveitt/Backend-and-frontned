@@ -256,7 +256,10 @@ def google_callback(
 ) -> RedirectResponse:
     if error or not code or not state:
         return _fail("error", request)
-    if request.cookies.get(STATE_COOKIE) != state:
+    cookie_state = request.cookies.get(STATE_COOKIE)
+    if not cookie_state or not state or not secrets.compare_digest(
+        cookie_state, state
+    ):
         return _fail("state", request)
 
     try:

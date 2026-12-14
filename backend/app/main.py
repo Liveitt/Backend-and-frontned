@@ -63,10 +63,11 @@ PUBLIC_API_PREFIXES = (
     "/api/ready",
     "/api/ingest",
 )
-# The phone reads these without a browser session: it is the local tracker.
-PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
-# The paired browser extension and phone may also stop a focus lock with their
-# device token (the extension popup's emergency exit).
+# The browser extension needs the current lock state without a page session.
+# Profile reads require a browser session now that the Android client is gone.
+PUBLIC_DEVICE_READS = {"/api/focus/lock"}
+# Device tokens may stop a focus lock (the extension popup's emergency exit)
+# but may not start one; starting requires a signed-in browser session.
 PUBLIC_DEVICE_WRITES = {"/api/focus/lock"}
 
 # Every table that gained a user_id column in the isolation migration.
