@@ -21,7 +21,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=ui /ui/dist ./frontend_dist
 
-RUN mkdir -p /data
+# Run as an unprivileged user. The app only reads its code and writes the
+# database/audit files under /data; a compromise cannot modify the image or
+# reach host resources as root.
+RUN groupadd --system --gid 10001 liveit \
+    && useradd --system --uid 10001 --gid liveit --home-dir /app liveit \
+    && mkdir -p /data \
+    && chown -R liveit:liveit /data
+USER liveit
+
 VOLUME ["/data"]
 
 EXPOSE 8000

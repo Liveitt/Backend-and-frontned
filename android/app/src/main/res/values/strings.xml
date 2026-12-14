@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">Liveit</string>
-    <string name="bubble_label">liveit</string>
-    <string name="accessibility_label">Liveit focus &amp; activity tracker</string>
-    <string name="accessibility_description">Liveit counts touch interactions, app switches and short-video scrolls for your own dashboard. During focus mode it sends apps you have not allowed back to the home screen. It never reads screen content or URLs, and nothing is shared with anyone else.</string>
-</resources>

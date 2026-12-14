@@ -45,6 +45,10 @@ const FAQ = [
     a: "A modern browser and the Liveit extension for Chrome, Edge or Firefox. The dashboard and focus mode both run on the web.",
   },
   {
+    q: "Is there an Android app?",
+    a: "Not yet. Liveit currently ships the browser extension. The Android app is planned and will join the same dashboard later.",
+  },
+  {
     q: "How does focus mode work?",
     a: "Start a focus block and Liveit blocks sites outside your allowlist, replacing them with a focus screen. You can stop the block at any time.",
   },
@@ -65,8 +69,8 @@ const FAQ = [
 const ERRORS: Record<string, string> = {
   not_allowed: "This Google account doesn’t have access. Try another account.",
   not_configured: "Sign-in is temporarily unavailable. Please try again later.",
-  error: "We couldn’t complete sign-in. Please try again.",
-  state: "Your sign-in session expired. Please try again.",
+  error: "We couldn’t complete sign-in. Sign in to try again.",
+  state: "Your sign-in session expired. Sign in to continue.",
   redirect_mismatch: "Sign-in is temporarily unavailable. Please try again.",
 };
 
@@ -321,7 +325,7 @@ export function LandingPage() {
     ? failedRedirect
       ? "Sign-in is temporarily unavailable. Please try again in a moment."
       : ERRORS[authError] ??
-        "We couldn't complete sign-in. Please try again."
+        "We couldn't complete sign-in. Sign in to try again."
     : null;
   const activeTour = TOUR.find((item) => item.id === tour) ?? TOUR[0];
 
@@ -341,6 +345,7 @@ export function LandingPage() {
           <a href="#interface">Interface</a>
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
+          <Link to="/about">About</Link>
         </nav>
         <div className="landing-nav-right">
           <DonateLink
@@ -578,7 +583,8 @@ export function LandingPage() {
 
         <p className="landing-feature-note">
           Liveit starts empty. Install the browser extension and your own numbers
-          appear — no sample rows, no ads, no data sharing.
+          appear — no sample rows, no ads, no data sharing. The Android app is
+          coming later; the browser extension is the tracker available today.
         </p>
       </section>
 
@@ -771,6 +777,7 @@ export function LandingPage() {
       <footer className="landing-footer">
         <span>© {new Date().getFullYear()} Liveit</span>
         <nav className="landing-legal" aria-label="Legal">
+          <Link to="/about">About</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/cookies">Cookies</Link>

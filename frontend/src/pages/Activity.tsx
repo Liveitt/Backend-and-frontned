@@ -423,7 +423,7 @@ export function ActivityPage() {
                 browserStatus?.last_day
                   ? ` (last used ${shortDate(browserStatus.last_day)})`
                   : ""
-              }. App time, focus and reels will land here as soon as the Android tracker ships.`}
+              }. App time, focus and reels will land here as soon as the Android app ships.`}
               comingSoon
             />
           ) : (

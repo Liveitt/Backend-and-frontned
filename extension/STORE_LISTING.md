@@ -87,6 +87,106 @@ Later updates: bump `version` in `extension/manifest.json`, run
 
 ---
 
+## Microsoft Edge Add-ons (Partner Center) — free
+
+The package is the **same Chromium build** as Chrome:
+`frontend/public/liveit-browser-extension.zip` (version 1.0.2). No separate
+Edge manifest is needed.
+
+### Publish steps (about 20 minutes + review)
+
+1. Sign in at
+   [Partner Center → Microsoft Edge](https://partner.microsoft.com/dashboard/microsoftedge/overview)
+   with a Microsoft account and complete the free developer enrollment if
+   prompted. No fee, unlike Chrome. If the Edge workspace or "Get started"
+   card isn't visible, open
+   [Account settings → Programs](https://partner.microsoft.com/dashboard/account/v3/settings/programs)
+   and enroll there. The Edge program requires a **personal** Microsoft account
+   (Outlook/Live/Hotmail); work or school accounts can't enroll, even when they
+   can sign in to Partner Center.
+2. **Create new extension** (or **New product → Extension**) and upload
+   `frontend/public/liveit-browser-extension.zip`.
+3. **Store listing** — paste the values below. Edge requires one language
+   (English) and validates every field marked with `*`.
+4. **Availability** — public, all markets.
+5. **Properties** — category **Productivity**, website, support email,
+   privacy policy. Declare browsing-activity collection: hostnames and minutes
+   only, sent to the user's own Liveit backend.
+6. **Certification notes** — paste the block below. This is where reviewers
+   learn how to test without an account.
+7. Submit. Certification usually takes 1–7 business days; approval arrives by
+   email. Updates to the same product keep the same store URL.
+
+### Store listing values
+
+- **Display name:** Liveit
+- **Short description (≤132 chars):**
+  Counts browser time and visits per site — hostnames only — and syncs them to your own Liveit dashboard.
+- **Description (250–10,000 chars):**
+
+```text
+Liveit counts the active browser tab — minutes and visits per site — and syncs a daily aggregate to your Liveit dashboard, next to your phone screen time, focus sessions and app breakdowns.
+
+What it records: the active tab's hostname only (for example github.com), minutes per site, visit counts, and session start/end times for the timeline.
+
+What it never touches: page content, full URLs, paths, queries, form data, cookies or credentials. A small bridge script runs only on Liveit's own pages so the dashboard can connect and request a sync; it does not run content scripts on the sites you visit. Counting pauses the moment you step away, lock the screen, or switch windows.
+
+Focus mode: during an active focus session, sites outside your allow-list are blocked until it ends.
+
+Install it and it is already connected to hosted Liveit — just browse, then open the Browser page on your dashboard.
+```
+
+- **Category:** Productivity
+- **Language:** English
+- **Website:** https://liveit.fastapicloud.dev
+- **Privacy policy:** https://liveit.fastapicloud.dev/privacy
+- **Support email:** crzyfprojects@gmail.com
+- **Search terms (≤7, 30 chars each):** browser time tracker, screen time, focus mode, website blocker, productivity tracker, time tracking, digital wellbeing
+- **Store logo:** `docs/edge-store/logo-300.png` (300×300)
+- **Screenshots (1280×800, up to 6):**
+  - `docs/edge-store/01-browser-overview.png`
+  - `docs/edge-store/02-browser-insights.png`
+  - `docs/edge-store/03-focus-mode.png`
+
+### Certification notes (paste)
+
+```text
+TESTING WITHOUT AN ACCOUNT
+Liveit counts active-tab time locally. Install it, browse a few ordinary sites
+for a minute, then open the toolbar popup: today's total and top sites appear
+without any sign-in. Syncing and focus mode need a free Liveit account at
+https://liveit.fastapicloud.dev (Google sign-in, open registration, no invite).
+When that dashboard is open the extension pairs automatically; if pairing is
+unavailable, the extension Settings page accepts a device token minted from
+Settings -> Device connection. All features are free.
+
+PERMISSIONS
+- tabs: read the active tab's hostname to count time and visits per site.
+  Only the hostname is stored; full URLs are never read.
+- storage: keep today's per-site totals in the browser until synced.
+- alarms: wake once a minute to count; periodic sync.
+- idle: stop counting when the computer is idle or locked.
+- webNavigation: close the current site's session when navigation starts a
+  new one, and enforce focus mode before a blocked site loads.
+- Host access https://liveit.fastapicloud.dev only: POST the daily aggregate
+  to the user's own backend. No localhost origins are in this package.
+- Optional host permissions: requested only when a user saves a self-hosted
+  backend URL in Settings; never requested by default.
+
+No page content, full URLs, paths, query strings, form data, cookies or
+credentials are read or transmitted. Privacy policy:
+https://liveit.fastapicloud.dev/privacy
+```
+
+### After approval
+
+1. Add the Edge store URL to the site's install options
+   (`frontend/src/pages/Extension.tsx`, `Browser.tsx`, `Setup.tsx`).
+2. Updates: bump `version`, run `bash extension/build.sh`, upload the same
+   Chromium zip to the existing Partner Center product.
+
+---
+
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Published as **Liveit 1.0.1** at

@@ -18,6 +18,6 @@ export const LEGAL = {
    */
   donateUrl: "https://buymeacoffee.com/haider_rizvi",
   jurisdiction: "the jurisdiction in which the operator is established",
-  lastUpdated: "3 December 2026",
+  lastUpdated: "12 December 2026",
   minimumAge: 16,
 };

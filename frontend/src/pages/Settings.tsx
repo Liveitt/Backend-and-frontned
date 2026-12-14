@@ -4,6 +4,7 @@ import { Copy, Download, Globe2, Heart, RefreshCw, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
+import { FeedbackForm } from "../components/Feedback";
 import { DonateLink } from "../components/DonateLink";
 import { hasDonated, markDonated } from "../donate";
 import { PageSkeleton, ErrorState } from "../components/States";
@@ -230,7 +231,7 @@ export function SettingsPage() {
     }
     if (
       !window.confirm(
-        "Sign out everywhere and revoke every device token? Every browser stops syncing until you sign in again and create new tokens.",
+        "Sign out everywhere and revoke every device token? Every browser stops syncing until you sign in and create new tokens.",
       )
     ) {
       return;
@@ -790,9 +791,30 @@ export function SettingsPage() {
 
         <motion.section
           className="card settings-card"
+          id="feedback"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="card-head">
+            <div>
+              <h2 className="card-title">Feedback</h2>
+              <p className="card-sub">
+                Tell us what to fix or build next — or rate Liveit where you
+                installed it.
+              </p>
+            </div>
+          </div>
+          <div className="feedback-settings">
+            <FeedbackForm />
+          </div>
+        </motion.section>
+
+        <motion.section
+          className="card settings-card"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="card-head">
             <div>
@@ -818,7 +840,7 @@ export function SettingsPage() {
           className="card settings-card support-card"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.45, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="card-head">
             <div>

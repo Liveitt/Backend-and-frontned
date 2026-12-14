@@ -43,6 +43,7 @@ _SENSITIVE_PREFIXES = (
     "/api/ingest",
     "/api/auth",
     "/api/devices",
+    "/api/feedback",
     "/api/profile/token",
 )
 
@@ -153,6 +154,14 @@ def _json_response(
     } | {"body": body}
 
 
+# The largest legitimate write is an Android/browser ingest day: roughly
+# 2,000 sessions plus 600 apps, well under 1 MB. Rejecting oversized bodies
+# before FastAPI reads and parses them keeps one request from buffering an
+# arbitrary payload in the single worker. Chunked bodies without a length are
+# still bounded by the upstream proxy; this covers the common case.
+MAX_REQUEST_BYTES = 2_000_000
+
+
 class RequestContextMiddleware:
     """Request id, timing, one access line, and a safe 500 envelope."""
 
@@ -165,6 +174,33 @@ class RequestContextMiddleware:
             return
 
         request_id = _request_id(scope)
+        declared = _raw_header(scope, "content-length").strip()
+        if declared:
+            try:
+                too_large = int(declared) > MAX_REQUEST_BYTES
+            except ValueError:
+                too_large = True
+            if too_large:
+                logger.warning(
+                    "request body too large path=%s declared=%s",
+                    scope.get("path"),
+                    declared[:20],
+                )
+                response = _json_response(
+                    413,
+                    code="payload_too_large",
+                    message="The request body is too large.",
+                    request_id=request_id,
+                )
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 413,
+                        "headers": response["headers"],
+                    }
+                )
+                await send({"type": "http.response.body", "body": response["body"]})
+                return
         token = bind_request_id(request_id)
         started = time.perf_counter()
         status = {"code": 0, "started": started, "sent": False}

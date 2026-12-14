@@ -2,7 +2,6 @@
 __pycache__/
 .pytest_cache/
 frontend/
-android/
 extension/
 docs/
 .design-rules/
@@ -11,3 +10,18 @@ node_modules/
 backend/data/
 *.db
 *.log
+
+# Never upload local secrets, linked-app metadata or signing material to the
+# platform build, even though they are already gitignored.
+.env
+.env.*
+!.env.example
+.fastapicloud/
+local.properties
+*.pem
+*.key
+*.jks
+*.keystore
+keystore.properties
+*.zip
+.DS_Store

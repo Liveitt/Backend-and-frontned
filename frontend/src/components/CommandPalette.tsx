@@ -89,7 +89,7 @@ const PAGES: { label: string; path: string; icon: ReactNode; keywords: string }[
     label: "Setup",
     path: "/app/setup",
     icon: <ShieldCheck size={15} />,
-    keywords: "install permission extension android",
+    keywords: "install permission extension",
   },
   {
     label: "Settings",

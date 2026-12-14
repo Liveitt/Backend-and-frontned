@@ -153,7 +153,7 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
         ),
         f"Your sharpest hour is {peak_hour['hour']:02d}:00. Protect it from meetings and notifications."
         if peak_hour["focus"] > 0
-        else "No hourly signal yet. Run the Android tracker for a few days to see your rhythm.",
+        else "No hourly signal yet. Keep the browser extension running for a few days to see your rhythm.",
         delta_line,
     ]
 

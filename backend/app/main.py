@@ -33,6 +33,7 @@ from .routers import (
     day,
     devices,
     export,
+    feedback,
     focus,
     goals,
     ingest,
@@ -61,8 +62,6 @@ PUBLIC_API_PREFIXES = (
     "/api/health",
     "/api/ready",
     "/api/ingest",
-    # Aggregate-only counts; public by design so it can back a status page.
-    "/api/metrics",
 )
 # The phone reads these without a browser session: it is the local tracker.
 PUBLIC_DEVICE_READS = {"/api/profile", "/api/focus/lock"}
@@ -1043,6 +1042,10 @@ async def cache_html(request: Request, call_next):
     cached HTML.
     """
     response = await call_next(request)
+    if request.url.path.startswith(("/app", "/api")):
+        # Account-gated SPA routes and API payloads must never appear in a
+        # search index, even when a crawler ignores robots.txt.
+        response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if response.headers.get("content-type", "").startswith("text/html"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
@@ -1080,6 +1083,7 @@ app.include_router(apps.router)
 app.include_router(browser.router)
 app.include_router(focus.router)
 app.include_router(devices.router)
+app.include_router(feedback.router)
 app.include_router(goals.router)
 app.include_router(ingest.router)
 app.include_router(insights.router)
@@ -1162,6 +1166,14 @@ def sitemap_xml(request: Request) -> Response:
     return Response(
         content=seo.sitemap_xml(request),
         media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/.well-known/security.txt", include_in_schema=False)
+def security_txt(request: Request) -> PlainTextResponse:
+    return PlainTextResponse(
+        seo.security_txt(request),
         headers={"Cache-Control": "public, max-age=3600"},
     )
 

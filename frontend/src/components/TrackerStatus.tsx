@@ -35,14 +35,12 @@ export function TrackerStatus({
     <div className="tracker-strip" role="status" aria-live="polite">
       <div className={`tracker-chip${phone?.connected ? " on" : ""}`}>
         <Smartphone size={14} aria-hidden="true" />
-        <span>Phone</span>
+        <span>Android</span>
         <SoonTag />
         <strong>
-          {!status
-            ? idleLabel
-            : phone?.connected
-              ? `synced ${syncLabel(phone.last_day, serverToday)}`
-              : "not connected"}
+          {phone?.connected
+            ? `synced ${syncLabel(phone.last_day, serverToday)}`
+            : "coming soon"}
         </strong>
       </div>
       <div className={`tracker-chip${browser?.connected ? " on" : ""}`}>

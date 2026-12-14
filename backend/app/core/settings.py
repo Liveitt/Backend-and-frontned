@@ -89,6 +89,16 @@ class Settings:
     # Sliding inactivity expiry for paired device tokens (phone/extension).
     DEVICE_TOKEN_DAYS: int
 
+    # Feedback notifications. Every note is stored in the database; when SMTP
+    # is configured it is also emailed to FEEDBACK_EMAIL_TO.
+    FEEDBACK_EMAIL_TO: str
+    SMTP_HOST: str
+    SMTP_PORT: int
+    SMTP_USER: str
+    SMTP_PASSWORD: str
+    SMTP_FROM: str
+    SMTP_STARTTLS: bool
+
     @property
     def is_prod(self) -> bool:
         return self.ENV in {"prod", "staging"}
@@ -150,6 +160,16 @@ def _load() -> Settings:
         AUDIT_LOG_PATH=os.getenv("AUDIT_LOG_PATH", "").strip()
         or _default_audit_path(),
         DEVICE_TOKEN_DAYS=_env_int("DEVICE_TOKEN_DAYS", 180, 1),
+        FEEDBACK_EMAIL_TO=os.getenv(
+            "FEEDBACK_EMAIL_TO", "crzyfprojects@gmail.com"
+        ).strip()
+        or "crzyfprojects@gmail.com",
+        SMTP_HOST=os.getenv("SMTP_HOST", "").strip(),
+        SMTP_PORT=_env_int("SMTP_PORT", 587, 1),
+        SMTP_USER=os.getenv("SMTP_USER", "").strip(),
+        SMTP_PASSWORD=os.getenv("SMTP_PASSWORD", ""),
+        SMTP_FROM=os.getenv("SMTP_FROM", "").strip(),
+        SMTP_STARTTLS=_env_bool("SMTP_STARTTLS", True),
     )
 
 

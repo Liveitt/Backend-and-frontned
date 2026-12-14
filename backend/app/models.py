@@ -227,6 +227,26 @@ class BrowserSession(UserOwned, Base):
 
 
 
+class Feedback(Base):
+    """One piece of feedback from a signed-in dashboard user.
+
+    Not ``UserOwned``: feedback is admin-facing, not part of a user's
+    workspace, so it must never be filtered by the request's user scope.
+    """
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(200), default="")
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str] = mapped_column(Text, default="")
+    page: Mapped[str] = mapped_column(String(160), default="")
+    platform: Mapped[str] = mapped_column(String(120), default="")
+    emailed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class User(Base):
     __tablename__ = "users"
 

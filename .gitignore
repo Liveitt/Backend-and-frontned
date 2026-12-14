@@ -6,8 +6,6 @@ node_modules/
 dist/
 build/
 .gradle/
-android/.gradle/
-android/app/build/
 
 # python
 .venv/
@@ -20,7 +18,14 @@ __pycache__/
 backend/data/
 *.db
 .env
+.env.*
+!.env.example
 local.properties
+*.pem
+*.key
+*.jks
+*.keystore
+keystore.properties
 
 # IDE / OS
 .idea/

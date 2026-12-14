@@ -256,7 +256,7 @@ export function InsightsPage() {
       subtitle={
         data.has_data
           ? "Week-over-week movement, late-night habits and the patterns behind your app time."
-          : "Laptop browsing insights first — phone app insights are coming soon with the Android tracker."
+          : "Laptop browsing insights first — phone app insights are coming soon with the Android app."
       }
       actions={
         <>
@@ -418,7 +418,7 @@ export function InsightsPage() {
                 title="Phone insights are coming soon"
                 body={`Laptop browsing is connected${
                   lastBrowser ? ` (last used ${shortDate(lastBrowser)})` : ""
-                }. Focus, reels, late-night use and app movers arrive here as soon as the Android tracker ships.`}
+                }. Focus, reels, late-night use and app movers arrive here as soon as the Android app ships.`}
                 comingSoon
               />
             </>

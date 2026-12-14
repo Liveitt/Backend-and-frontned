@@ -19,6 +19,7 @@ import { AuthProvider, useAuth } from "./auth";
 import { Sidebar } from "./components/Sidebar";
 import { FocusStatusBar } from "./components/FocusStatusBar";
 import { ExtensionNudge } from "./components/ExtensionNudge";
+import { FeedbackPrompt } from "./components/Feedback";
 import { CookieNotice } from "./components/CookieNotice";
 import { CommandPalette } from "./components/CommandPalette";
 import { ToastProvider } from "./components/Toast";
@@ -103,6 +104,9 @@ function RouteSplash() {
 
 const LandingPage = lazyPage(() =>
   import("./pages/Landing").then((m) => ({ default: m.LandingPage })),
+);
+const AboutPage = lazyPage(() =>
+  import("./pages/About").then((m) => ({ default: m.AboutPage })),
 );
 const HomePage = lazyPage(() =>
   import("./pages/Home").then((m) => ({ default: m.HomePage })),
@@ -278,6 +282,7 @@ function Shell() {
         </div>
       </div>
       <CommandPalette />
+      <FeedbackPrompt />
     </div>
   );
 }
@@ -305,6 +310,7 @@ export default function App() {
                   path="/browser/all_site"
                   element={<Navigate to="/app/browser/all-sites" replace />}
                 />
+                <Route path="/about" element={<AboutPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/terms" element={<TermsPage />} />
                 <Route path="/cookies" element={<CookiePolicyPage />} />

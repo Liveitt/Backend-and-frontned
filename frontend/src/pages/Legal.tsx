@@ -63,6 +63,14 @@ export function PrivacyPage() {
             allowlist, and the focus lock state.
           </li>
           <li>
+            <strong>Feedback you send.</strong> If you use the feedback form or
+            prompt, we store the note or star rating, the page you were on, your
+            browser and device type, and your account email so we can reply.
+            Feedback is kept in the Liveit database and, when email delivery is
+            configured, sent to the operator&apos;s inbox. It is not used for
+            advertising or profiling.
+          </li>
+          <li>
             <strong>Browser preferences.</strong> A few local-storage values:
             whether the sidebar is collapsed, your recent dashboard pages and
             whether you dismissed the cookie notice. See section 4 for the full
@@ -140,6 +148,13 @@ export function PrivacyPage() {
             <code>liveit.donated</code> remembers that you clicked the support
             link, so the site can show a thank-you note. It is a single flag —
             no name, amount or payment detail.
+          </li>
+          <li>
+            <code>liveit.feedback.*</code> remembers whether the feedback prompt
+            was sent, rated or snoozed, and roughly how often you opened the
+            dashboard, so it does not nag. A session flag counts one visit per
+            tab session. The note itself is sent to the backend only when you
+            submit it.
           </li>
           <li>
             <code>liveit.recent-pages</code> keeps the last few dashboard pages
@@ -573,6 +588,12 @@ export function CookiePolicyPage() {
             <code>liveit.donated</code> remembers that you clicked the support
             link, so the site can show a thank-you note. It is a single flag —
             no name, amount or payment detail.
+          </li>
+          <li>
+            <code>liveit.feedback.*</code> remembers whether the feedback prompt
+            was sent, rated or snoozed, and roughly how often you opened the
+            dashboard, so it does not nag. The note itself is only sent when you
+            submit it.
           </li>
           <li>
             <code>liveit.recent-pages</code> stores the last few dashboard pages

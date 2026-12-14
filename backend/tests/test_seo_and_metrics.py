@@ -23,7 +23,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import BrowserUsage, DailyStat, Device, FocusSession, User  # noqa: E402
+from app.models import (  # noqa: E402
+    AuthSession,
+    BrowserUsage,
+    DailyStat,
+    Device,
+    FocusSession,
+    User,
+)
 from app.scope import hash_token  # noqa: E402
 
 
@@ -33,6 +40,7 @@ class SeoAndMetricsTest(unittest.TestCase):
         self.root = self.cm.__enter__()
         self.client = TestClient(app)
         self.suffix = uuid.uuid4().hex
+        self.session = f"seo-session-{self.suffix}"
         with SessionLocal() as db:
             self.user = User(
                 google_sub=f"seo-{self.suffix}",
@@ -72,9 +80,16 @@ class SeoAndMetricsTest(unittest.TestCase):
                         minutes=25,
                         started_at=datetime.utcnow() - timedelta(hours=1),
                     ),
+                    AuthSession(
+                        token=None,
+                        token_hash=hash_token(self.session),
+                        user_id=self.user_id,
+                        expires_at=datetime.utcnow() + timedelta(days=1),
+                    ),
                 ]
             )
             db.commit()
+        self.client.cookies.set("liveit_session", self.session)
 
     def tearDown(self) -> None:
         self.cm.__exit__(None, None, None)
@@ -113,7 +128,25 @@ class SeoAndMetricsTest(unittest.TestCase):
         self.assertIn("What Liveit records", response.text)
         self.assertNotIn("SoftwareApplication", response.text)
 
-    def test_metrics_are_public_and_aggregate_only(self) -> None:
+    def test_app_and_api_are_not_indexable(self) -> None:
+        for path in ("/app", "/api/health"):
+            response = self.client.get(path)
+            self.assertEqual(
+                response.headers.get("x-robots-tag"),
+                "noindex, nofollow, noarchive",
+                path,
+            )
+
+    def test_security_txt_is_public(self) -> None:
+        response = self.client.get("/.well-known/security.txt")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Contact: mailto:crzyfprojects@gmail.com", response.text)
+        self.assertIn("/about", response.text)
+
+    def test_metrics_require_a_session_and_are_aggregate_only(self) -> None:
+        anonymous = TestClient(app).get("/api/metrics/summary?days=30")
+        self.assertEqual(anonymous.status_code, 401, anonymous.text)
+
         response = self.client.get("/api/metrics/summary?days=30")
         self.assertEqual(response.status_code, 200)
         payload = response.json()

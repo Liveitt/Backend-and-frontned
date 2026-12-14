@@ -16,6 +16,7 @@ export function LegalFooter() {
         <span>Built for one person at a time.</span>
       </div>
       <nav className="legal-footer-links" aria-label="Legal">
+        <Link to="/about">About</Link>
         <Link to="/privacy">Privacy</Link>
         <Link to="/terms">Terms</Link>
         <Link to="/cookies">Cookies</Link>
@@ -60,7 +61,9 @@ export function LegalLayout({
 
   useEffect(() => {
     const previous = document.title;
-    document.title = `${title} · ${LEGAL.appName}`;
+    document.title = title.includes(LEGAL.appName)
+      ? title
+      : `${title} · ${LEGAL.appName}`;
     return () => {
       document.title = previous || "Liveit";
     };

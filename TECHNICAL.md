@@ -8,20 +8,20 @@ This document explains **how Liveit is built**, **what each part does**, and **h
 
 Liveit is a personal digital-wellbeing dashboard. It answers questions like:
 
-- How much time did I spend on my phone today?
-- Which apps are taking the most time?
 - How much time did I spend in the browser, by website?
-- When during the day do I use my phone or laptop most?
+- When during the day do I use my laptop most?
 - Am I improving week over week?
 - How long are my focus sessions?
 - Can I block distractions while focusing?
 
-It has four main parts:
+It has three main parts:
 
 1. **Web dashboard** — React app for charts, reports and settings.
-2. **Android tracker** — records phone app usage and enforces phone focus mode.
-3. **Browser extension** — records laptop browser time and enforces website focus mode.
-4. **Backend API** — stores data, runs calculations, handles login and serves the built website.
+2. **Browser extension** — records laptop browser time and enforces website focus mode.
+3. **Backend API** — stores data, runs calculations, handles login and serves the built website.
+
+The Android app is **not part of this release**. The backend keeps the phone tables
+and ingest endpoint reserved for it, but no Android client ships today.
 
 ---
 
@@ -54,23 +54,6 @@ No CSS framework is used. The design is custom.
 | **psycopg2** | PostgreSQL driver for Neon/Postgres |
 | **SQLite** | Local fallback database |
 
-### Android app
-
-| Tool | What it is used for |
-|---|---|
-| **Kotlin** | Android language |
-| **Jetpack Compose** | Android UI |
-| **WorkManager** | Background sync fallback |
-| **OkHttp** | HTTP client |
-| **UsageStatsManager** | Reading app foreground time |
-| **AccessibilityService** | Counting touches/reels and enforcing focus mode |
-| **Foreground service** | Continuous tracking while the phone is in use |
-
-- `minSdk 26`
-- `targetSdk 35`
-- Kotlin `2.0.21`
-- Compose BOM `2024.12.01`
-
 ### Browser extension
 
 | Tool | What it is used for |
@@ -101,16 +84,16 @@ Extension version: **1.0.0**.
 ## 3. High-level architecture
 
 ```text
-┌─────────────────────┐        ┌─────────────────────┐
-│  Android phone      │        │  Laptop browser     │
-│                     │        │                     │
-│  UsageStatsManager  │        │  Liveit extension   │
-│  Accessibility      │        │  active-tab timer   │
-│  FocusGuard         │        │  focus blocker      │
-└─────────┬───────────┘        └─────────┬───────────┘
-          │ POST /api/ingest/usage        │ POST /api/ingest/browser
-          │ GET  /api/focus/lock          │ GET  /api/focus/lock
-          ▼                               ▼
+┌─────────────────────┐
+│  Laptop browser     │
+│                     │
+│  Liveit extension   │
+│  active-tab timer   │
+│  focus blocker      │
+└─────────┬───────────┘
+          │ POST /api/ingest/browser
+          │ GET  /api/focus/lock
+          ▼
 ┌──────────────────────────────────────────────────────┐
 │                 FastAPI backend                      │
 │                                                      │
@@ -155,13 +138,6 @@ Liveit/
 │   ├── dist/                 # built frontend served by FastAPI
 │   └── pyproject.toml
 │
-├── android/
-│   └── app/src/main/java/com/liveit/app/
-│       ├── ui/               # Compose screens
-│       ├── data/             # usage reading, API, local prefs
-│       ├── service/          # tracker, accessibility, focus guard
-│       └── worker/           # WorkManager sync
-│
 ├── extension/
 │   ├── manifest.json
 │   ├── background.js         # tracking, sync, focus blocking
@@ -182,19 +158,11 @@ Liveit/
 
 ## 5. How data flows
 
-### Phone usage
+### Phone / Android (coming soon)
 
-1. Android reads foreground app time with `UsageStatsManager` (finest available buckets) and cross-checks it against the RESUMED/PAUSED event stream, keeping the larger of the two per app so a lagging source never under-reports.
-2. It also reads opens from usage events.
-3. Accessibility events count touches and short-video scrolls.
-4. Every sync, the app posts a daily snapshot to:
-
-```text
-POST /api/ingest/usage
-```
-
-5. The backend replaces the phone rows for that day.
-6. Daily totals, focus split, score and streaks are recomputed.
+There is no Android app in this release. The phone ingest endpoint and tables
+remain in the backend for the future app, but the dashboard only advertises the
+browser extension today.
 
 ### Browser usage
 
@@ -229,9 +197,8 @@ POST /api/focus-sessions
 
 ### Focus blocking
 
-- **Phone:** AccessibilityService detects a blocked app and calls `GLOBAL_ACTION_HOME`.
-- **Browser:** extension replaces the blocked tab with its own focus page.
-- Apps and sites can be exempted in Settings.
+- **Browser:** the extension replaces the blocked tab with its own focus page.
+- Sites can be exempted in Settings. Phone focus blocking is reserved for the future Android app.
 
 ---
 
@@ -241,10 +208,10 @@ Liveit uses **one workspace database**. Each data source has its own tables.
 
 | Table | Holds | Written by |
 |---|---|---|
-| `daily_stats` | Daily phone totals, focus, screen time, score | Phone ingest, focus sessions, focus recompute |
-| `app_usage` | Per-app daily totals | Phone ingest |
-| `app_sessions` | Phone app open/close sessions | Phone ingest |
-| `hourly_stats` | Phone usage by hour | Phone ingest |
+| `daily_stats` | Daily totals, focus, screen time, score | Future Android ingest, focus sessions, focus recompute |
+| `app_usage` | Per-app daily totals | Reserved for the future Android app |
+| `app_sessions` | App open/close sessions | Reserved for the future Android app |
+| `hourly_stats` | Usage by hour | Reserved for the future Android app |
 | `browser_usage` | Per-site daily totals | Browser ingest |
 | `browser_sessions` | Browser session start/end | Browser ingest |
 | `focus_sessions` | Completed focus timer blocks | Focus API |
@@ -256,11 +223,10 @@ Liveit uses **one workspace database**. Each data source has its own tables.
 
 Important rules:
 
-- Phone sync never deletes browser rows.
-- Browser sync never deletes phone rows.
+- Browser sync never deletes reserved phone rows.
 - Browser time never gets mixed into phone screen time.
 - Focus sessions are their own records.
-- `daily_stats` is a derived phone aggregate.
+- `daily_stats` is a derived activity aggregate.
 - Focus app/site exemptions are stored in `profile`.
 
 Run this to verify the isolation:
@@ -291,7 +257,7 @@ make check-storage
 | `GET` | `/api/auth/google/login` | Start Google login |
 | `GET` | `/api/auth/me` | Current user |
 | `POST` | `/api/auth/logout` | Sign out |
-| `POST` | `/api/ingest/usage` | Android daily phone snapshot |
+| `POST` | `/api/ingest/usage` | Reserved for the future Android app |
 | `POST` | `/api/ingest/browser` | Browser daily snapshot |
 | `GET` | `/api/activity` | Home heatmap and stats |
 | `GET` | `/api/analytics` | Series, apps, weekdays, hours |
@@ -309,7 +275,7 @@ make check-storage
 | `GET` | `/api/export` | Full JSON export |
 | `GET` | `/api/health` | Health check |
 | `GET` | `/api/ready` | Database readiness |
-| `GET` | `/api/metrics/summary` | Public aggregate-only usage counts |
+| `GET` | `/api/metrics/summary` | Signed-in aggregate-only usage counts |
 | `GET` | `/robots.txt` | Crawler rules (public pages allowed, `/app/` blocked) |
 | `GET` | `/sitemap.xml` | Canonical URLs for the public pages |
 
@@ -329,8 +295,15 @@ make check-storage
 - Passwords are never stored.
 - Session tokens are random and stored in the database.
 - Production cookies are configured with `SESSION_COOKIE_SECURE=true`.
-- Rate limiting, security headers, trusted hosts and audit logging are configurable.
-- Private Android packages are excluded from tracking.
+- CSRF origin checks and a CORS allow-list protect session-authenticated writes.
+- Security headers include CSP, HSTS, `X-Robots-Tag` (`/app`, `/api`),
+  `X-Content-Type-Options`, frame denial and `Referrer-Policy`.
+- Rate limiting covers auth, ingest, feedback and token rotation. Feedback is
+  also capped at five notes per account per hour.
+- Request bodies above 2 MB are rejected before FastAPI parses them.
+- `/api/metrics/summary` requires a signed-in session; it is no longer public.
+- `/.well-known/security.txt` and `SECURITY.md` publish the disclosure contact.
+- The production container runs as an unprivileged user.
 - Browser tracking stores hostnames only, never full URLs or page content.
 
 ---
@@ -358,7 +331,8 @@ Minutes are converted into levels 1–6 based on thresholds. The heatmap uses gr
 - A focus day is a day that reached **your daily focus goal** (Settings, default 150 minutes) — the same number "Goal days" counts, so the two never disagree.
 - Current streak counts backwards from today.
 - Longest streak scans the full history.
-- Budget streak uses days where phone time is within the screen budget.
+- Budget streak uses days where phone time is within the screen budget (legacy
+  phone rows; the Android app is coming later).
 
 ### Weekday/hour rhythm
 
@@ -378,15 +352,16 @@ The shared pattern engine builds:
 
 Insights compare the selected period with the period immediately before it:
 
-- Phone time
 - Focus time
-- Reels
 - Opens
 - Other screen time
 - Late-night use
 - App movers
 - Category shifts
 - Focus/budget streaks
+
+Phone metrics remain visible for accounts that still have legacy rows from the
+earlier Android build; the app itself is coming later.
 
 ---
 
@@ -419,26 +394,11 @@ Insights compare the selected period with the period immediately before it:
 
 ---
 
-## 12. Android tracking details
+## 12. Android app — coming soon
 
-- Reads app foreground time with `UsageStatsManager` (`INTERVAL_BEST`), merged with time derived from the activity event stream — the larger figure per app wins, so neither source's lag shows up as missing usage.
-- Reads opens from usage events.
-- Accessibility service counts touches and short-video scrolls.
-- Sends a full-day snapshot on each sync.
-- Focus guard:
-  - Fetches `/api/focus/lock`
-  - Polls every 15 seconds
-  - Refreshes on window changes, throttled to 5 seconds
-  - Sends blocked apps to the home screen
-- System essentials stay reachable:
-  - Launcher
-  - Phone/dialer
-  - Keyboard
-  - Notifications
-  - Settings
-  - Permission screens
-
----
+There is no Android client in this release and the `android/` module has been
+removed. The backend keeps the phone ingest endpoint and tables reserved for
+the future app. Today the browser extension is the only tracker.
 
 ## 13. Running locally
 
@@ -484,7 +444,8 @@ Pushing to `main` runs CI (`.github/workflows/ci.yml`) first. When it passes,
 `.github/workflows/deploy.yml` deploys the exact UI build CI tested, so a red
 test run never reaches production. `make deploy` remains the manual/local path.
 
-`.fastapicloudignore` keeps Android, extension source, docs, node_modules and local data out of the upload.
+`.fastapicloudignore` keeps extension source, docs, node_modules, local data and
+local secrets (`.env`, keystores) out of the upload.
 
 **Live site:** <https://liveit.fastapicloud.dev>
 
@@ -540,7 +501,6 @@ node tests/tracking.test.js
 
 ## 16. Known limits
 
-- Android tracking is **phone-only**.
 - The browser extension can see browser tabs only; it cannot see native desktop apps.
 - The website alone cannot block other tabs; the extension must be installed and reloaded.
 - Browser domain blocking is tab-level, not network-level. It does not use DNS, VPN, a hosts file or a firewall.
@@ -556,9 +516,8 @@ Liveit is:
 
 - **React + TypeScript + Vite** for the website
 - **FastAPI + SQLAlchemy + SQLite/PostgreSQL** for the backend
-- **Kotlin + Compose + Android services** for phone tracking
 - **Manifest V3 extension** for laptop browser tracking and site blocking
 - **FastAPI Cloud** for hosting
-- **Separate tables per data source** so phone, browser, focus and settings never overwrite each other
+- **Separate tables per data source** so browser, focus and settings never overwrite each other
 - **Google OAuth** for access
 - **Hostnames only** for browser data, never page content or full URLs

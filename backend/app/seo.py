@@ -30,10 +30,76 @@ from pathlib import Path
 from fastapi import Request
 
 APP_NAME = "Liveit"
+ADDON_URL = "https://addons.mozilla.org/firefox/addon/liveit/"
 LANDING_DESCRIPTION = (
-    "Liveit turns your phone and browser activity into a clear picture of your "
-    "attention, then helps you protect the hours that matter with private focus "
-    "sessions and distraction blocking."
+    "Liveit is a private screen-time and focus tracker for the browser. See "
+    "where your attention goes, then protect the hours that matter."
+)
+
+# Kept in sync with the FAQ rendered on the landing page. Search engines require
+# the FAQ structured data to match visible content.
+LANDING_FAQ: tuple[tuple[str, str], ...] = (
+    (
+        "What exactly does Liveit track?",
+        "The Liveit browser extension records the active tab's hostname and "
+        "time. It never records page content, full URLs, keystrokes, messages, "
+        "the camera or the microphone.",
+    ),
+    (
+        "Does Liveit see my screen?",
+        "No. The browser extension only sees the active tab's hostname — never "
+        "page content.",
+    ),
+    (
+        "Does it track which websites I visit?",
+        "Yes. It records the active site's hostname, minutes and visit count so "
+        "your Browser page can show per-site history.",
+    ),
+    (
+        "Is my data private?",
+        "Yes. Every account has its own isolated workspace, so your data is "
+        "visible only to you. Device tokens are stored as hashes, Google is used "
+        "only to sign in, and there are no ads, third-party analytics or "
+        "tracking pixels.",
+    ),
+    (
+        "Where is my data stored?",
+        "In Liveit's hosted database, protected in transit with HTTPS. It is "
+        "linked to your account and never shared with other users. See the "
+        "privacy policy for the full details.",
+    ),
+    (
+        "What do I need to use Liveit?",
+        "A modern browser and the Liveit extension for Chrome, Edge or Firefox. "
+        "The dashboard and focus mode both run on the web.",
+    ),
+    (
+        "Is there an Android app?",
+        "Not yet. Liveit currently ships the browser extension. The Android app "
+        "is planned and will join the same dashboard later.",
+    ),
+    (
+        "How does focus mode work?",
+        "Start a focus block and Liveit blocks sites outside your allowlist, "
+        "replacing them with a focus screen. You can stop the block at any time.",
+    ),
+    (
+        "How is focus time counted?",
+        "Minutes spent on sites in your focus allowlist count as focus time, "
+        "not as other browsing, so the same minute is never counted twice.",
+    ),
+    (
+        "Is Liveit really free?",
+        "Yes — free forever, with no paid tier, trial or credit card. If it "
+        "helps you, you can leave a voluntary donation through Buy me a coffee; "
+        "donations buy nothing extra and are optional.",
+    ),
+    (
+        "How do I delete my data?",
+        "Open the data deletion page or email the address listed there. You can "
+        "also revoke browser tokens in Settings. Deleting your account removes "
+        "your browsing history, profile and sign-in sessions.",
+    ),
 )
 
 
@@ -56,18 +122,42 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         description=LANDING_DESCRIPTION,
         heading="Know where your attention goes.",
         body=(
-            "A private dashboard for the time you spend on your phone and in "
-            "your browser, with a focus timer and distraction blocking that sit "
-            "next to the numbers instead of judging them.",
-            "Liveit counts screen time, app opens and browser minutes by "
-            "hostname, then syncs the daily totals to your own account. It never "
-            "reads page content, full URLs, form data or credentials.",
-            "Track phone and browser time together, see where the hours went, "
-            "and protect deep-work blocks with app and website allow-lists.",
+            "A private dashboard for the time you spend in your browser, with a "
+            "focus timer and distraction blocking that sit next to the numbers "
+            "instead of judging them.",
+            "Liveit counts browser minutes by hostname, then syncs the daily "
+            "totals to your own account. It never reads page content, full URLs, "
+            "form data or credentials.",
+            "See where the hours went and protect deep-work blocks with a "
+            "website allow-list. The Android app is planned for later.",
         ),
         page_type="SoftwareApplication",
         priority="1.0",
         changefreq="weekly",
+    ),
+    PublicPage(
+        path="/about",
+        title="About Liveit — Private screen time and focus tracker",
+        description=(
+            "What the Liveit browser tracker does, how the extension records "
+            "hostnames only, and why the dashboard stays private and free."
+        ),
+        heading="About Liveit",
+        body=(
+            "Liveit is a private screen-time and focus tracker for the browser. "
+            "It brings browser minutes by hostname, focus sessions and "
+            "distraction blocking into one calm dashboard.",
+            "The browser extension records only the active tab's hostname and "
+            "minutes. It never reads full URLs, page content, form data, "
+            "messages or credentials. Every account has an isolated workspace.",
+            "Liveit is free, independent and built for one person at a time: no "
+            "ads, no third-party analytics and no paid tier. Start a focus block "
+            "and the extension keeps distracting sites out of the way until the "
+            "timer ends. The Android app is coming later.",
+        ),
+        page_type="AboutPage",
+        priority="0.7",
+        changefreq="monthly",
     ),
     PublicPage(
         path="/privacy",
@@ -236,23 +326,87 @@ def _set(pattern: str, replacement: str, document: str) -> str:
     return re.sub(pattern, replacement, document, count=1, flags=re.S)
 
 
-def _json_ld(page: PublicPage, url: str) -> dict:
+def _json_ld(page: PublicPage, url: str) -> dict | list[dict]:
+    site = base_url_from(url)
+    organization = {
+        "@type": "Organization",
+        "name": APP_NAME,
+        "url": site,
+        "logo": f"{site}/favicon.svg",
+        "sameAs": [ADDON_URL],
+        "contactPoint": {
+            "@type": "ContactPoint",
+            "contactType": "customer support",
+            "email": "crzyfprojects@gmail.com",
+            "url": f"{site}/contact",
+        },
+    }
     if page.page_type == "SoftwareApplication":
+        faq = {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": question,
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": answer,
+                    },
+                }
+                for question, answer in LANDING_FAQ
+            ],
+        }
+        return [
+            {
+                "@context": "https://schema.org",
+                "@type": "SoftwareApplication",
+                "name": APP_NAME,
+                "alternateName": "Liveit screen time tracker",
+                "url": url,
+                "description": page.description,
+                "applicationCategory": "ProductivityApplication",
+                "operatingSystem": "ChromeOS, Windows, macOS, Linux",
+                "browserRequirements": (
+                    "Chrome, Edge or Firefox with extension support"
+                ),
+                "isAccessibleForFree": True,
+                "downloadUrl": ADDON_URL,
+                "image": f"{site}/tour-browser.png",
+                "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "USD",
+                },
+                "publisher": organization,
+            },
+            {
+                "@context": "https://schema.org",
+                "@type": "WebSite",
+                "name": APP_NAME,
+                "alternateName": [
+                    "Liveit app",
+                    "Liveit screen time tracker",
+                    "Liveit focus app",
+                ],
+                "url": site,
+                "description": page.description,
+                "inLanguage": "en",
+                "publisher": organization,
+            },
+            {"@context": "https://schema.org", **organization},
+            faq,
+        ]
+    if page.page_type == "AboutPage":
         return {
             "@context": "https://schema.org",
-            "@type": "SoftwareApplication",
-            "name": APP_NAME,
-            "url": url,
+            "@type": "AboutPage",
+            "name": page.title,
+            "headline": page.heading,
             "description": page.description,
-            "applicationCategory": "ProductivityApplication",
-            "operatingSystem": "Android, ChromeOS, Windows, macOS, Linux",
-            "browserRequirements": "Chrome, Edge or Firefox with extension support",
-            "isAccessibleForFree": True,
-            "offers": {
-                "@type": "Offer",
-                "price": "0",
-                "priceCurrency": "USD",
-            },
+            "url": url,
+            "isPartOf": {"@type": "WebSite", "name": APP_NAME, "url": site},
+            "about": organization,
         }
     return {
         "@context": "https://schema.org",
@@ -264,7 +418,7 @@ def _json_ld(page: PublicPage, url: str) -> dict:
         "isPartOf": {
             "@type": "WebSite",
             "name": APP_NAME,
-            "url": base_url_from(url),
+            "url": site,
         },
     }
 
@@ -351,17 +505,44 @@ def render(page: PublicPage, request: Request) -> str:
             r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
             page.description,
         ),
+        (
+            r'<meta\s+property="og:image"\s+content="[^"]*"\s*/?>',
+            f"{base}/tour-browser.png",
+        ),
+        (
+            r'<meta\s+name="twitter:image"\s+content="[^"]*"\s*/?>',
+            f"{base}/tour-browser.png",
+        ),
     ):
         document = set_content(pattern, value, document)
 
-    structured = json.dumps(_json_ld(page, url), ensure_ascii=False)
-    # A literal </script> inside JSON would close the tag early.
-    structured = structured.replace("</", "<\\/")
-    document = document.replace(
-        "</head>",
-        f'<script type="application/ld+json">{structured}</script></head>',
-        1,
-    )
+    # Search Console / Bing Webmaster verification tokens. Both services also
+    # support DNS verification, but a meta tag is the fastest path when the
+    # deployment environment already manages secrets.
+    for env_name, meta_name in (
+        ("GOOGLE_SITE_VERIFICATION", "google-site-verification"),
+        ("BING_SITE_VERIFICATION", "msvalidate.01"),
+    ):
+        token = os.getenv(env_name, "").strip()
+        if token:
+            escaped = html.escape(token, quote=True)
+            document = document.replace(
+                "</head>",
+                f'<meta name="{meta_name}" content="{escaped}" /></head>',
+                1,
+            )
+
+    structured = _json_ld(page, url)
+    items = structured if isinstance(structured, list) else [structured]
+    scripts = ""
+    for item in items:
+        payload = json.dumps(item, ensure_ascii=False)
+        # A literal </script> inside JSON would close the tag early.
+        payload = payload.replace("</", "<\\/")
+        scripts += (
+            f'<script type="application/ld+json">{payload}</script>'
+        )
+    document = document.replace("</head>", f"{scripts}</head>", 1)
 
     if '<div id="root"></div>' in document:
         document = document.replace(
@@ -377,6 +558,17 @@ def render(page: PublicPage, request: Request) -> str:
     return document
 
 
+def security_txt(request: Request) -> str:
+    base = base_url(request)
+    return (
+        "Contact: mailto:crzyfprojects@gmail.com\n"
+        "Expires: 2027-12-31T23:59:59.000Z\n"
+        "Preferred-Languages: en\n"
+        f"Canonical: {base}/.well-known/security.txt\n"
+        f"Policy: {base}/about\n"
+    )
+
+
 def robots_txt(request: Request) -> str:
     base = base_url(request)
     return (
@@ -390,9 +582,24 @@ def robots_txt(request: Request) -> str:
     )
 
 
+def _last_modified() -> str:
+    """The build date of the served HTML, not the date of the sitemap request.
+
+    Stamping every request with today's date told crawlers the whole site
+    changed daily, which makes ``lastmod`` noise and weakens its signal.
+    """
+    if _dist_dir is not None:
+        try:
+            stamp = (_dist_dir / "index.html").stat().st_mtime
+            return date.fromtimestamp(stamp).isoformat()
+        except OSError:
+            pass
+    return date.today().isoformat()
+
+
 def sitemap_xml(request: Request) -> str:
     base = base_url(request)
-    lastmod = date.today().isoformat()
+    lastmod = _last_modified()
     entries = "".join(
         "  <url>\n"
         f"    <loc>{html.escape(_page_url(page, base))}</loc>\n"

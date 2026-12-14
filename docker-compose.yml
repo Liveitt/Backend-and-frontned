@@ -6,7 +6,9 @@ name: liveit
 
 services:
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: liveit
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --no-server-header
     environment:

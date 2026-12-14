@@ -6,9 +6,10 @@ far as syncing data. This endpoint answers that from the rows Liveit already
 stores.
 
 It returns **counts only** — never emails, names, public ids, domains or any
-per-user row — so it can stay public and be linked from the landing page later.
-Results are cached in-process for a minute so a crawler or a shared link cannot
-turn into database load.
+per-user row. The route sits behind the normal signed-in middleware, so the
+operator can read the scoreboard without publishing account or adoption numbers
+to the open internet. Results are cached in-process for a minute so a shared
+link cannot turn into database load.
 """
 
 from __future__ import annotations

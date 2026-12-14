@@ -117,7 +117,7 @@ rounded:
 - **Landing** — a public product page: editorial hero with Google sign-in, a real
   dashboard showcase with floating heatmap and timeline details, an interactive
   six-screen interface tour, a closer-look bento for the focus map, average day,
-  visit timeline, focus timer and Android tracker, an architecture flow, the
+  visit timeline, focus timer and browser tracker, an architecture flow, the
   privacy and permissions model, an FAQ and a final call to action. The layout is
   editorial and rule-led; the only soft cards are the interface details.
 - **Focus** — timer plus a history panel: total focus time, completed blocks,
@@ -145,7 +145,7 @@ rounded:
   totals, first check-in, last close, sessions and a comparison to the average
   day; a visually-hidden table carries the data.
 - **Insights** (Home) — a dedicated period-over-period page. A focus-score ring
-  sits beside six comparison cards (phone, focus, reels, opens, other screen and
+  sits beside comparison cards (focus, opens, other screen and
   late-night time), followed by automatic “what stands out” notes, a daily
   current-vs-previous chart, app and category movers, late-night hour and app
   detail, and habit signals for streaks, budget days and first/last open. The
@@ -184,16 +184,16 @@ rounded:
   block serves the per-app screen and the overall Activity section.
 - **Browser** — laptop browser time from the Chrome/Edge extension: a site hero,
   a selected-day site-lane timeline, hourly/weekday/visit-length charts and recent
-  visits. It records hostnames only and stays separate from phone app usage.
+  visits. It records hostnames only and stays separate from reserved phone data.
 - **Setup / permissions** — an empty workspace shows a permission prompt instead
-  of placeholder data. The setup page lists the phone-side permission steps, a
+  of placeholder data. The setup page lists the browser extension steps, a
   "check for data" action, and what is deliberately left out.
 - **Charts** — monochrome bar, line, donut and composed charts. Green appears only
   in the heatmap.
 - **Donut** — "Where the time went" renders app share as a circular dial with a
   gray slice ramp and a bar/donut toggle.
 - **Focus timer** — flat white ring, Pomodoro / 52-17 / deep work / sprint modes,
-  a working timer that logs completed blocks. While it runs, the phone-side focus
+  a working timer that logs completed blocks. While it runs, the browser focus
   lock blocks every app not allowed in Settings; a quiet status row shows the lock
   and links to the allowlist.
 - **Settings** — the Google account card with sign-out, tracking switches for

@@ -15,7 +15,6 @@ import {
   Smartphone,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { SoonTag } from "../components/SoonTag";
 import {
   FIREFOX_ADDON_URL,
   useExtensionStatus,
@@ -23,54 +22,6 @@ import {
 } from "../extension";
 import { clientPlatform } from "../utils";
 import type { SetupStatus } from "../types";
-
-function phoneSteps() {
-  return [
-    {
-      title: "Install Liveit for Android",
-      body: "The web dashboard can't read your phone on its own. The Android tracker does the recording and sends it here.",
-    },
-    {
-      title: "Grant Usage access",
-      body: "This lets Liveit read foreground app time and app opens. It is the permission that fills this dashboard.",
-    },
-    {
-      title: "Grant Accessibility",
-      body: "Counts touches and reel scrolls, and enforces focus mode by sending blocked apps home. Liveit never reads screen content or URLs.",
-    },
-    {
-      title: "Connect this device and start",
-      body: "In Settings → Device connection create a token named “Android phone”. Open the Android app, paste the token, then tap Start tracking. The app already points at Liveit; if you self-host, enter your server address first. The token binds to that phone and only writes to your own account.",
-    },
-  ];
-}
-
-export function SetupPrompt() {
-  return (
-    <section className="card setup-prompt">
-      <span className="setup-icon">
-        <Smartphone size={22} />
-      </span>
-      <div className="setup-copy">
-        <span className="eyebrow">PERMISSION NEEDED</span>
-        <h2>Liveit needs your phone&apos;s usage.</h2>
-        <p>
-          The dashboard can&apos;t see your phone by itself. The Android tracker
-          records app time, opens, touches and reels — and blocks apps during
-          focus mode — once you grant <strong>Usage access</strong> and{" "}
-          <strong>Accessibility</strong>.
-        </p>
-        <div className="setup-actions">
-          <Link to="/app/setup" className="btn btn-primary">
-            Set up tracking
-            <ArrowRight size={14} />
-          </Link>
-          <span className="field-hint">Takes a minute on the phone.</span>
-        </div>
-      </div>
-    </section>
-  );
-}
 
 export function SetupBanner({
   title,
@@ -154,10 +105,6 @@ export function WaitingHero({
 export function SetupPage() {
   const navigate = useNavigate();
   const platform = useMemo(clientPlatform, []);
-  const steps = useMemo(
-    () => phoneSteps(),
-    [],
-  );
   const [browserChecking, setBrowserChecking] = useState(false);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SetupStatus | null>(null);
@@ -195,7 +142,7 @@ export function SetupPage() {
       if (!response.ok) {
         setBrowserMessage(
           response.status === 401
-            ? "Your session expired. Sign in again."
+            ? "Your session expired. Sign in."
             : "Could not read the browser data.",
         );
         return;
@@ -216,16 +163,6 @@ export function SetupPage() {
     }
   };
 
-  const phoneBadge = sourceStatus ? (
-    <span
-      className={`badge ${sourceStatus.phone.connected ? "badge-live" : ""}`}
-    >
-      {sourceStatus.phone.connected
-        ? `Connected · ${sourceStatus.phone.days}d`
-        : "Not connected"}
-    </span>
-  ) : null;
-
   const browserBadge = sourceStatus ? (
     <span
       className={`badge ${sourceStatus.browser.connected ? "badge-live" : ""}`}
@@ -238,37 +175,31 @@ export function SetupPage() {
     </span>
   ) : null;
 
-  const phoneFirst = !platform.isDesktop;
-
   const contextBanner = (
     <section className="setup-banner">
       <span className="setup-banner-icon">
-        {platform.isAndroid ? <Smartphone size={18} /> : <Globe2 size={18} />}
+        <Globe2 size={18} />
       </span>
       <div className="setup-banner-copy">
         <strong>
-          {platform.isAndroid
-            ? "You're on Android — phone tracking is coming soon"
-            : platform.isMobile
-              ? "You're on a phone — tracker coming soon"
-              : "You're on desktop — start with the browser"}
+          {platform.isMobile
+            ? "Open Liveit on a laptop to install the extension"
+            : "You're on desktop — start with the browser"}
         </strong>
         <p>
-          {platform.isDesktop
-            ? "The extension is the fastest first data. The Android tracker is coming soon, then it joins the picture."
-            : "The Android tracker is coming soon. Add the browser extension on your laptop for site detail in the meantime."}
+          {platform.isMobile
+            ? "The Android app is not available yet. Use the browser extension on a laptop for site-level time; the Android app is coming later."
+            : "The browser extension is the fastest first data. The Android app is coming later and will join the same dashboard."}
         </p>
       </div>
       <span className="setup-banner-chip">
-        {platform.isAndroid
-          ? "Android"
-          : platform.isFirefox
-            ? "Firefox"
-            : platform.isChromium
-              ? "Chrome / Edge"
-              : platform.isMobile
-                ? "Mobile"
-                : "Desktop"}
+        {platform.isFirefox
+          ? "Firefox"
+          : platform.isChromium
+            ? "Chrome / Edge"
+            : platform.isMobile
+              ? "Mobile"
+              : "Desktop"}
       </span>
     </section>
   );
@@ -278,7 +209,7 @@ export function SetupPage() {
       <PageHeader
         eyebrow="Permissions"
         title="Set up tracking"
-        subtitle="Liveit starts empty. The browser extension connects today — the Android tracker is coming soon."
+        subtitle="Liveit starts empty. The browser extension connects today — the Android app is coming soon."
         actions={
           <Link to="/app" className="btn">
             Back to dashboard
@@ -288,68 +219,13 @@ export function SetupPage() {
 
       <div className="home-stack">
         {contextBanner}
-        <section
-          className="card setup-steps-card setup-source-card"
-          style={{ order: phoneFirst ? 0 : 1 }}
-        >
-          <div className="card-head setup-source-head">
-            <div className="setup-source-title">
-              <span className="setup-source-icon">
-                <Smartphone size={18} />
-              </span>
-              <div>
-                <h2 className="card-title">
-                  On your Android phone <SoonTag />
-                </h2>
-                <p className="card-sub">
-                  Coming soon — the Android tracker isn't public yet.
-                </p>
-              </div>
-            </div>
-            {phoneBadge}
-          </div>
-          <ol className="setup-steps setup-steps-rich">
-            {steps.map((step, index) => (
-              <li className="setup-step" key={step.title}>
-                <span className="setup-index">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div className="setup-step-copy">
-                  <strong>{step.title}</strong>
-                  <p>{step.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <div className="setup-check-row setup-check-bar">
-            <div className="setup-check-copy">
-              <span
-                className={`setup-status-dot${
-                  sourceStatus?.phone.connected ? " on" : ""
-                }`}
-              />
-              <div>
-                <strong>
-                  {sourceStatus?.phone.connected
-                    ? "Phone data is arriving"
-                    : "Phone tracking opens soon"}
-                </strong>
-                <span>
-                  Grant Usage access and Accessibility once the tracker ships,
-                  then start tracking on the phone.
-                </span>
-              </div>
-            </div>
-            <span className="btn btn-coming-soon" aria-disabled="true">
-              Coming soon
-            </span>
-          </div>
-        </section>
+        <SetupBanner
+          title="Android app is coming soon"
+          body="There is no Android app in this release. Liveit currently tracks browser time; the Android app will join the same dashboard later."
+          comingSoon
+        />
 
-        <section
-          className="card setup-steps-card setup-source-card"
-          style={{ order: phoneFirst ? 1 : 0 }}
-        >
+        <section className="card setup-steps-card setup-source-card">
           <div className="card-head setup-source-head">
             <div className="setup-source-title">
               <span className="setup-source-icon">
