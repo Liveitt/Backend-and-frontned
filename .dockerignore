@@ -8,12 +8,14 @@ node_modules
 **/node_modules
 frontend/node_modules
 frontend/dist
-backend/dist
+# backend/dist must stay in the uploaded source: FastAPI Cloud serves the
+# prebuilt UI from it, and its builder honors .dockerignore too. The Docker
+# image builds frontend/ on its own, so this only adds ~2 MB to its context.
 data
 backend/data
 *.db
 *.log
-*.zip
+liveit-firefox-source.zip
 android
 docs
 extension
