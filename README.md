@@ -3,7 +3,7 @@
 A private, per-account dashboard for time, focus and attention. Warm ink and bone, an editorial
 serif, and a single green signal: the focus heatmap.
 
-For a plain-language walkthrough of the stack, data flow and architecture, see [`TECHNICAL.md`](TECHNICAL.md).
+For a plain-language walkthrough of the stack, data flow and architecture, see [`TECHNICAL.md`](TECHNICAL.md). For the backend map — modules, request payloads, tables, middleware and diagrams — see [`backend/README.md`](backend/README.md).
 
 Liveit is made of clients that talk to one local backend:
 
