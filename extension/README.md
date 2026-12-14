@@ -119,7 +119,9 @@ After changing any extension file, rebuild the zips the dashboard serves:
 ./extension/build.sh
 ```
 
-This produces `frontend/public/liveit-browser-extension.zip` (Chrome/Edge)
+This produces `frontend/public/liveit-browser-extension.zip` (Chrome/Edge),
+`frontend/public/liveit-chrome-extension.zip` (the same Chrome build with
+Firefox-only manifest keys removed — use this one for the Chrome Web Store),
 and `frontend/public/liveit-firefox.zip` (Firefox background-scripts build).
 Rebuild the frontend afterwards so `dist/` picks up the new zips.
 

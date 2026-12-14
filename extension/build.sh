@@ -17,7 +17,7 @@ EXCLUDES=(-x '*.DS_Store' -x 'build.sh' -x 'STORE_LISTING.md')
 # The AMO source archive contains only extension/; create the output directory
 # so `bash extension/build.sh` works there too.
 mkdir -p "$OUT"
-rm -f "$OUT/liveit-browser-extension.zip" "$OUT/liveit-firefox.zip"
+rm -f "$OUT/liveit-browser-extension.zip" "$OUT/liveit-firefox.zip" "$OUT/liveit-chrome-extension.zip"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -60,9 +60,12 @@ with open(path, "w") as f:
     f.write("\n")
 EOF
 
-(cd "$TMP/ext" && zip -qr "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}")
+# Keep the pre-Firefox manifest so the Chrome package can be generated from the
+# same clean base without the Gecko-only keys.
+cp "$TMP/ext/manifest.json" "$TMP/manifest.release.json"
 
-# Firefox needs background.scripts instead of a service worker.
+# Firefox needs background.scripts instead of a service worker. Keep the
+# browser_specific_settings block (id + data-collection declaration).
 python3 - "$TMP/ext/manifest.json" <<'EOF'
 import json, sys
 
@@ -80,14 +83,32 @@ EOF
 
 (cd "$TMP/ext" && zip -qr "$OUT/liveit-firefox.zip" . "${EXCLUDES[@]}")
 
+# Chrome/Edge package: service worker, and no Firefox-only manifest keys.
+cp "$TMP/manifest.release.json" "$TMP/ext/manifest.json"
+python3 - "$TMP/ext/manifest.json" <<'EOF'
+import json, sys
+
+path = sys.argv[1]
+with open(path) as f:
+    manifest = json.load(f)
+manifest.pop("browser_specific_settings", None)
+with open(path, "w") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
+EOF
+
+(cd "$TMP/ext" && zip -qr "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}")
+cp "$OUT/liveit-browser-extension.zip" "$OUT/liveit-chrome-extension.zip"
+
 # Never let a development origin slip into a published package.
 for zip in \
   "$OUT/liveit-browser-extension.zip" \
-  "$OUT/liveit-firefox.zip"; do
+  "$OUT/liveit-firefox.zip" \
+  "$OUT/liveit-chrome-extension.zip"; do
   if unzip -p "$zip" manifest.json | grep -qE 'localhost|127\.0\.0\.1'; then
     echo "error: $zip still declares a development origin" >&2
     exit 1
   fi
 done
 
-echo "built: $OUT/liveit-browser-extension.zip $OUT/liveit-firefox.zip"
+echo "built: $OUT/liveit-browser-extension.zip $OUT/liveit-firefox.zip $OUT/liveit-chrome-extension.zip"

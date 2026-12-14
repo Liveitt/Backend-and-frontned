@@ -28,10 +28,15 @@ person and costs a one-time $5; AMO is free.
 1. Go to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
    and sign in with `crzyfprojects@gmail.com`.
 2. Pay the one-time $5 developer registration if not done yet.
-3. **Add new item** → upload `liveit-browser-extension.zip`.
-4. Fill the listing with the text below, upload screenshots + the 128px icon
+3. **Add new item** → upload `frontend/public/liveit-chrome-extension.zip`.
+   (It is the same code as `liveit-browser-extension.zip`, with the Firefox-only
+   manifest keys removed.)
+4. Complete the **Trader declaration** as **non-trader** (free personal
+   project; no company, paid tier or paid features).
+5. Enable **2-Step Verification** and verify the contact email if prompted.
+6. Fill the listing with the text below, upload screenshots + the 128px icon
    from `extension/icons/`, set **Privacy** tab → privacy policy URL.
-5. **Submit for review** (usually hours to a couple of days).
+7. **Submit for review** (usually hours to a couple of days).
 
 ### Listing text
 
@@ -42,22 +47,38 @@ person and costs a one-time $5; AMO is free.
   Counts browser time and visits per site — hostnames only — and syncs them to your own Liveit dashboard.
 - **Detailed description:**
   Liveit counts the active browser tab — minutes and visits per site — and
-  syncs a daily aggregate to your Liveit dashboard, next to your phone screen
-  time, focus sessions and app breakdowns.
+  syncs a daily aggregate to your Liveit dashboard, next to focus sessions
+  and your browsing history.
 
   What it records: the active tab's hostname only (for example github.com),
   minutes per site, visit counts, and session start/end times for the timeline.
 
   What it never touches: page content, full URLs, paths, queries, form data,
-  cookies or credentials. No content scripts run on your pages. It pauses the
-  second you step away, lock the screen, or switch windows.
+  cookies or credentials. A small bridge runs only on Liveit's own pages so
+  the dashboard can connect and request a sync; it does not run on the sites
+  you visit. It pauses the second you step away, lock the screen, or switch
+  windows.
 
-  Install it and it is already connected to hosted Liveit — just browse, then
+  The Android app is not part of this release and is coming later. Install the
+  extension and it is already connected to hosted Liveit — just browse, then
   open the Browser page on your dashboard.
 
 - **Website:** https://liveit.fastapicloud.dev
 - **Privacy policy:** https://liveit.fastapicloud.dev/privacy
 - **Support email:** crzyfprojects@gmail.com
+
+### Privacy practices (Chrome/Edge form)
+
+- **Single purpose:** count active browser-tab time by hostname and sync it to
+  the user's own Liveit dashboard.
+- **Data collected:** web history (active-tab hostnames and visit times) and
+  user activity (minutes per site). No page content, full URLs, paths, queries,
+  form data or credentials.
+- **Data use:** app functionality and syncing only. No advertising, profiling,
+  sale or sharing.
+- **Remote code:** No.
+- **Encryption:** data is sent over HTTPS.
+- **Privacy policy:** https://liveit.fastapicloud.dev/privacy
 
 ### Permission justification (for the review form)
 
@@ -76,22 +97,28 @@ person and costs a one-time $5; AMO is free.
 
 ### Screenshots (1280×800 or 640×400, at least 1)
 
-1. The Liveit Browser page with per-site minutes and visits.
-2. The extension popup showing today's total, visits and top sites.
-3. The extension options page showing the connected backend.
+Use the ready 1280×800 images in `docs/edge-store/`:
+
+1. `01-browser-overview.png` — Browser page with per-site minutes and visits.
+2. `02-browser-insights.png` — site timelines and usage over time.
+3. `03-focus-mode.png` — the Focus timer and focus lock.
+
+Store icon: `extension/icons/icon128.png` (128×128).
 
 ### After the first publish
 
 Later updates: bump `version` in `extension/manifest.json`, run
-`bash extension/build.sh`, upload the new zip to the same store item.
+`bash extension/build.sh`, upload `frontend/public/liveit-chrome-extension.zip`
+to the same store item.
 
 ---
 
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-browser-extension.zip` (version 1.0.2). No separate
-Edge manifest is needed.
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.2).
+`liveit-browser-extension.zip` is the identical copy used by the website
+download link. No separate Edge manifest is needed.
 
 ### Publish steps (about 20 minutes + review)
 
@@ -125,7 +152,7 @@ Edge manifest is needed.
 - **Description (250–10,000 chars):**
 
 ```text
-Liveit counts the active browser tab — minutes and visits per site — and syncs a daily aggregate to your Liveit dashboard, next to your phone screen time, focus sessions and app breakdowns.
+Liveit counts the active browser tab — minutes and visits per site — and syncs a daily aggregate to your Liveit dashboard, next to focus sessions and your browsing history.
 
 What it records: the active tab's hostname only (for example github.com), minutes per site, visit counts, and session start/end times for the timeline.
 
@@ -240,14 +267,14 @@ minutes and visits land on the dashboard's Browser page.
 
 ```markdown
 Liveit counts the active browser tab — minutes and visits per site — and syncs a daily
-aggregate to your Liveit dashboard, next to your phone screen time, focus sessions and
-app breakdowns.
+aggregate to your Liveit dashboard, next to focus sessions and your browsing history.
 
 **What it records:** the active tab's hostname only (for example `github.com`), minutes
 per site, visit counts, and session start/end times for the timeline.
 
 **What it never touches:** page content, full URLs, paths, queries, form data, cookies or
-credentials. No content scripts run on the pages you visit. Counting pauses the moment
+credentials. A small bridge runs only on Liveit's own pages; it does not run on the sites
+you visit. Counting pauses the moment
 you step away, lock the screen, or switch windows.
 
 **Focus mode:** during an active focus session, sites outside your allow-list are blocked
