@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Liveit single-workspace time, focus and screen-time backend (serves the built UI too)."
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi[standard]==0.165.0",
+    "fastapi[standard]==0.167.0",
     # See requirements.txt: otel-api1.46.0 broke FastAPI0.165's positional
     # get_logger() call and500'd every request on a fresh resolve.
     "opentelemetry-api==1.45.2",
