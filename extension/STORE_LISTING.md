@@ -90,7 +90,10 @@ Privacy policy: https://liveit.fastapicloud.dev/privacy
 
 - **Single purpose:** count active browser-tab time by hostname and sync it to
   the user's own Liveit dashboard.
-- **Data collected:** web history (active-tab hostnames and visit times) and
+- **Data collected:** personally identifiable information (the account email
+  passed from the signed-in dashboard for pairing, stored locally),
+  authentication information (the device token, stored locally and sent to the
+  user's own backend), web history (active-tab hostnames and visit times) and
   user activity (minutes per site). No page content, full URLs, paths, queries,
   form data or credentials.
 - **Data use:** app functionality and syncing only. No advertising, profiling,
