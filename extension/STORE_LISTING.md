@@ -45,23 +45,42 @@ person and costs a one-time $5; AMO is free.
 - **Language:** English
 - **Short description (132 chars max):**
   Counts browser time and visits per site — hostnames only — and syncs them to your own Liveit dashboard.
-- **Detailed description:**
-  Liveit counts the active browser tab — minutes and visits per site — and
-  syncs a daily aggregate to your Liveit dashboard, next to focus sessions
-  and your browsing history.
+- **Detailed description** (Chrome Web Store renders plain text with line
+  breaks, not Markdown):
 
-  What it records: the active tab's hostname only (for example github.com),
-  minutes per site, visit counts, and session start/end times for the timeline.
+```text
+Liveit counts the active browser tab — minutes and visits per site — and syncs a daily aggregate to your own Liveit dashboard, next to focus sessions and browsing history.
 
-  What it never touches: page content, full URLs, paths, queries, form data,
-  cookies or credentials. A small bridge runs only on Liveit's own pages so
-  the dashboard can connect and request a sync; it does not run on the sites
-  you visit. It pauses the second you step away, lock the screen, or switch
-  windows.
+What it records:
+- The active tab's hostname only (for example github.com)
+- Minutes per site and visit counts
+- Session start and end times for the timeline
 
-  The Android app is not part of this release and is coming later. Install the
-  extension and it is already connected to hosted Liveit — just browse, then
-  open the Browser page on your dashboard.
+What it never touches:
+- Page content, full URLs, paths or query strings
+- Form data, cookies or credentials
+- Keystrokes, messages, camera or microphone
+
+The extension pauses when you step away, lock the screen, lose window focus or leave the browser idle. It runs a small bridge only on Liveit's own pages so the dashboard can connect and request a sync; it does not run content scripts on the sites you visit.
+
+FOCUS MODE
+Start a focus block in the Liveit dashboard and distracting sites are replaced by a calm focus screen until the timer ends. Sites on your allow-list stay reachable. The Liveit dashboard is always allowed, and you can stop the block at any time.
+
+HOW IT WORKS
+1. Install the extension and sign in to your Liveit dashboard.
+2. The extension connects automatically while the dashboard is open; if pairing is unavailable, paste a device token from Settings → Device connection.
+3. Browse normally. The badge shows today's total; the popup shows minutes, visits and top sites; the dashboard shows the full history.
+4. The extension syncs every minute, when a visit ends, and when the dashboard loads or you press Sync now.
+
+PRIVACY
+Liveit records hostnames only. Every account has its own isolated workspace, device tokens are stored as hashes, and traffic uses HTTPS. There are no ads, third-party analytics or tracking pixels. Export your data as JSON from Settings or request deletion from the data-deletion page.
+
+Liveit is free forever — no paid tier, trial or credit card. Donations are optional and unlock nothing.
+
+The Android app is not part of this release and is coming later. The browser extension is the tracker available today.
+
+Privacy policy: https://liveit.fastapicloud.dev/privacy
+```
 
 - **Website:** https://liveit.fastapicloud.dev
 - **Privacy policy:** https://liveit.fastapicloud.dev/privacy
