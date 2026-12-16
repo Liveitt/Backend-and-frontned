@@ -248,7 +248,7 @@ export function ExtensionPage() {
               )}
               {!isDesktop && !linked && !detected && (
                 <span className="field-hint">
-                  Open liveit.fastapicloud.dev on a laptop to install.
+                  Open liveit.site on a laptop to install.
                 </span>
               )}
             </div>

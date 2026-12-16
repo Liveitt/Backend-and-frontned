@@ -21,7 +21,7 @@ let focus = {
   label: initialLabel,
   endsAtEpochMs: initialEnds || null,
   allowedDomains: [],
-  backendUrl: "https://liveit.fastapicloud.dev",
+  backendUrl: "https://liveit.site",
 };
 
 function send(message) {
@@ -94,7 +94,7 @@ function renderAllowed() {
 function render() {
   label.textContent = focus.label || "Focus";
   countdown.textContent = remainingText();
-  dashboard.href = `${focus.backendUrl || "https://liveit.fastapicloud.dev"}/app/focus`;
+  dashboard.href = `${focus.backendUrl || "https://liveit.site"}/app/focus`;
   document.title = `Focus mode · ${blockedDomain || "Liveit"}`;
   domain.textContent = blockedDomain || "This site";
   domainNote.textContent = blockedDomain || "this site";
