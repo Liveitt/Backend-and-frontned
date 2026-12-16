@@ -228,19 +228,19 @@ export function DayPage() {
             body={
               browserFailed
                 ? "Liveit couldn't reach the server just now. Check your connection and reload this page — your saved reports are untouched."
-                : "This page stays quiet until the tracker syncs a day. Then it shows your average day at a glance — no setup beyond the tracker itself."
+                : "This page stays quiet until the browser extension syncs a day. Then it shows your average browsing day at a glance."
             }
             points={
               browserFailed
                 ? [
-                    "Phone and browser days both appear here once loaded",
+                    "Your saved browser days appear here once loaded",
                     "Nothing is lost while the connection is down",
                     "Reload to try again",
                   ]
                 : [
-                    "Average split across 24 hours — focus, other screen, off screen",
-                    "First-open and last-close rhythm, visits and apps per day",
-                    "Per-app daily time, categories, reels and weekday rhythm",
+                    "Average split across 24 hours — focus, browsing, off screen",
+                    "First-visit and last-visit rhythm, with visits per day",
+                    "Per-site daily time, categories and weekday rhythm",
                   ]
             }
           />
@@ -683,7 +683,7 @@ export function DayPage() {
 
             {apps.length === 0 && (
               <p className="empty-note">
-                No app rows yet. Once the phone syncs, this list fills itself.
+                No app rows yet. App rows arrive with the Android app.
               </p>
             )}
             {apps.length > 8 && (

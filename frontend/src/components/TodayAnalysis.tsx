@@ -414,7 +414,7 @@ export function TodayAnalysis({ date }: { date: string }) {
           <p className="empty-note">
             {loadFailed
               ? "Couldn't load today's analysis — check your connection and try again."
-              : "Nothing recorded today yet. Today's phone and laptop analysis appears here after the next sync — the period insights below cover earlier days."}
+              : "Nothing recorded today yet. Today's browser analysis appears here after the next sync — the period insights below cover earlier days."}
           </p>
           {loadFailed && (
             <button

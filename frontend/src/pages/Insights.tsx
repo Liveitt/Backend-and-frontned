@@ -324,8 +324,8 @@ export function InsightsPage() {
                       <Globe2 size={15} aria-hidden="true" /> Laptop browsing
                     </h2>
                     <p className="card-sub">
-                      The phone tracker hasn&apos;t synced yet — here is what
-                      the browser extension recorded.
+                      What the browser extension recorded. Phone insights
+                      arrive with the Android app.
                     </p>
                   </div>
                   <Link to="/app/browser" className="btn">
@@ -427,10 +427,10 @@ export function InsightsPage() {
               icon={<Sparkles size={22} />}
               eyebrow="WAITING FOR FIRST SYNC"
               title="Your patterns are building"
-              body="Insights compare this period with the one before it. After a few days of tracker syncs, late-night use, app movers and streaks appear here."
+              body="Insights compare this period with the one before it. After a few days of browser syncs, your busiest hours, site movers and focus streaks appear here."
               points={[
-                "Week-over-week phone, focus, reels and pickup changes",
-                "The apps that are climbing and the ones cooling down",
+                "Week-over-week browser time, focus and site changes",
+                "The sites that are climbing and the ones cooling down",
                 "Late-night hours, focus streaks and budget wins",
               ]}
             />

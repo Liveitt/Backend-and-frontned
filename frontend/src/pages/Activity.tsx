@@ -75,11 +75,11 @@ export function ActivityPage() {
       icon={<ActivityIcon size={22} />}
       eyebrow="WAITING FOR FIRST SYNC"
       title="Your activity feed is ready"
-      body="Today's screen time, opens, touches and reels land here after the first tracker sync — then the overall analysis builds on top."
+      body="Today's browser time, visits and focus land here after the first extension sync — then the overall analysis builds on top."
       points={[
-        "Today's phone and focus time, top apps and usage table",
+        "Today's browser time, top sites and focus",
         "Overall analysis with timelines and chart-backed notes",
-        "Per-app screens with hourly, weekday and visit detail",
+        "Per-site screens with hourly, weekday and visit detail",
       ]}
     />
   );
@@ -95,7 +95,7 @@ export function ActivityPage() {
       <PageHeader
         eyebrow={todayLabel}
         title="Activity"
-        subtitle="Quick view of today's usage, top apps and site time"
+        subtitle="Today's browser time, top sites and focus"
       />
 
       <div className="home-stack">

@@ -19,12 +19,12 @@ export function TodayBalance({ data }: { data: ActivityResponse }) {
   let nudge: string;
   let tone: "calm" | "win" | "warn" = "calm";
   if (today.focus_minutes === 0 && today.screen_minutes === 0) {
-    nudge = "No sync yet today — your numbers update when the phone syncs.";
+    nudge = "No sync yet today — your numbers update when the browser extension syncs.";
   } else if (overBudget) {
     tone = "warn";
     nudge = `You're ${formatMinutes(
       today.screen_minutes - budget,
-    )} over your screen budget. A good moment to put the phone down.`;
+    )} over your screen budget. A good moment to step away for a bit.`;
   } else if (today.focus_minutes >= goal) {
     tone = "win";
     nudge = "Focus goal met. Anything else today is a bonus.";

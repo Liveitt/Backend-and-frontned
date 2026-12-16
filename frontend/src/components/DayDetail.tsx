@@ -138,7 +138,7 @@ export function DayDetail({
           <div className="day-modal-empty">
             <p>Nothing was recorded for this day.</p>
             <span>
-              Apps, focus and reels appear here after the phone syncs.
+              Browser time and focus sessions appear here after the extension syncs.
             </span>
           </div>
         ) : (

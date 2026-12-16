@@ -448,7 +448,9 @@ export function LandingPage() {
         </div>
 
         <p className="landing-legal-consent">
-          By continuing, you agree to our <Link to="/terms">Terms of Service</Link>.
+          By continuing, you agree to our{" "}
+          <Link to="/terms">Terms of Service</Link> and acknowledge our{" "}
+          <Link to="/privacy">Privacy Policy</Link>.
         </p>
 
         {message && (
@@ -506,7 +508,7 @@ export function LandingPage() {
           <span className="landing-kicker">Built for clarity</span>
           <h2>Everything you need to understand your attention.</h2>
           <p className="landing-lede">
-            From a daily overview to the detail behind a single app, Liveit
+            From a daily overview to the detail behind a single site, Liveit
             turns raw activity into decisions you can act on — without adding
             more noise to your day.
           </p>

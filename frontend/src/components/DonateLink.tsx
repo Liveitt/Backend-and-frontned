@@ -3,9 +3,9 @@ import { LEGAL } from "../legal";
 
 /**
  * The "Buy me a coffee" donate link. Liveit is free and takes no payments;
- * this is an optional tip to the operator. While `LEGAL.donateUrl` still
- * holds the CHANGE_ME placeholder it renders as a non-interactive
- * "coming soon" pill, so no visitor ever hits a dead link.
+ * this is an optional tip to the operator. Until `LEGAL.donateUrl` is set it
+ * renders as a non-interactive "coming soon" pill, so no visitor ever hits a
+ * dead link.
  */
 export function DonateLink({
   className = "",
