@@ -183,15 +183,23 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(second.skipped, true, "unchanged sync is skipped");
   assert.strictEqual(ingests().length, before, "skipped sync sends nothing");
 
-  // 4. An open session's elapsed minutes appear in the payload.
+  // 4. An open session's elapsed minutes appear in the payload. Keep the
+  //    active tab on the same site so tick() does not flush it first.
   await start("news.example", "news.example", "News");
+  activeUrl = "https://news.example/";
   fakeNow += 120_000;
   await tick();
+  const openSession = await readCurrent();
+  assert.ok(
+    openSession && openSession.domain === "news.example",
+    "live session stays open when the same site remains active",
+  );
   await performSync(day);
   const liveSite = ingests()
     .pop()
     .body.sites.find((s) => s.domain === "news.example");
   assert.strictEqual(liveSite.minutes, 2, "live session minutes in payload");
+  assert.strictEqual(liveSite.opens, 1, "continuous visit counts one open");
 
   // 5. An idle tick closes and records the open session.
   idleStateValue = "idle";
@@ -230,9 +238,18 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     blockedUpdate.props.url.includes("domain=blocked.test"),
     "blocked page names the domain",
   );
+  const blockedReturn = new URL(blockedUpdate.props.url).searchParams.get(
+    "return",
+  );
+  assert.strictEqual(
+    blockedReturn,
+    "https://blocked.test",
+    "release target carries only scheme and host",
+  );
   assert.ok(
-    blockedUpdate.props.url.includes("return="),
-    "original URL is carried so release restores scheme and port",
+    !blockedUpdate.props.url.includes("page") &&
+      !blockedUpdate.props.url.includes("q=1"),
+    "blocked page URL never carries the original path or query",
   );
   assert.strictEqual(
     await enforceFocus(6, "https://allowed.test/some/page"),
@@ -271,6 +288,22 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     false,
     "inactive lock stops enforcement",
   );
+
+  // 8. A long gap while the same site stays active is a paused worker, not a
+  //    second visit: close the span but keep the visit count unchanged.
+  idleStateValue = "active";
+  activeUrl = "https://sleep.example/";
+  await start("sleep.example", "sleep.example", "Reading");
+  fakeNow += 200_000;
+  await tick();
+  data = await readDay(day);
+  assert.strictEqual(
+    data.sites["sleep.example"].opens,
+    1,
+    "resuming the same site after a long gap keeps one visit",
+  );
+  assert.ok(await readCurrent(), "the resumed visit is tracked again");
+  await flush();
 
   console.log("tracking tests passed");
 })().catch((error) => {

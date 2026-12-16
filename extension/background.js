@@ -333,19 +333,30 @@ function normalizeFocusLock(focus) {
 }
 
 let focusFetchTask = null;
+// Bumped whenever the local lock is changed outside a fetch (stop, unpair,
+// re-pair). A refresh that started before the change carries the old epoch
+// and discards its answer instead of writing a stale active lock back.
+let focusEpoch = 0;
+
+function invalidateFocusRefresh() {
+  focusEpoch += 1;
+  focusFetchTask = null;
+}
 
 async function refreshFocusLock() {
   // Coalesce every caller (alarm, popup, blocked pages) into one request so a
   // slow response cannot land out of order and re-block a stopped focus.
   if (!focusFetchTask) {
-    focusFetchTask = refreshFocusLockInner().finally(() => {
-      focusFetchTask = null;
+    const epoch = focusEpoch;
+    const task = refreshFocusLockInner(epoch).finally(() => {
+      if (focusFetchTask === task) focusFetchTask = null;
     });
+    focusFetchTask = task;
   }
   return focusFetchTask;
 }
 
-async function refreshFocusLockInner() {
+async function refreshFocusLockInner(epoch) {
   const settings = await getSettings();
   const stored = await ext.storage.local.get(FOCUS_KEY);
   const previous = stored[FOCUS_KEY] || null;
@@ -399,6 +410,12 @@ async function refreshFocusLockInner() {
     if (previous) next = { ...previous, fetchedAt: Date.now() };
   }
   next = normalizeFocusLock(next);
+  if (epoch !== focusEpoch) {
+    // The lock was stopped, unpaired or re-paired while this request was in
+    // flight. Its answer describes the old state and must not re-block.
+    const latest = await ext.storage.local.get(FOCUS_KEY);
+    return normalizeFocusLock(latest[FOCUS_KEY] || null);
+  }
   await ext.storage.local.set({ [FOCUS_KEY]: next });
   return next;
 }
@@ -412,6 +429,7 @@ async function peekFocusLock() {
 
 async function clearFocusLock() {
   const settings = await getSettings();
+  invalidateFocusRefresh();
   await ext.storage.local.set({
     [FOCUS_KEY]: normalizeFocusLock({
       active: false,
@@ -456,12 +474,30 @@ function focusBlockUrl(host, focus, originalUrl) {
   if (focus.endsAtEpochMs) {
     url.searchParams.set("ends", String(focus.endsAtEpochMs));
   }
-  // Remember where the tab was so releasing it restores the right scheme
-  // and port instead of always forcing https on port 443.
+  // Remember only the scheme and host so releasing the tab restores the right
+  // scheme and port. The path and query stay out of the blocked page URL:
+  // full URLs are never stored or exposed by the extension.
   if (originalUrl && /^https?:/i.test(originalUrl)) {
-    url.searchParams.set("return", originalUrl);
+    try {
+      url.searchParams.set("return", new URL(originalUrl).origin);
+    } catch {
+      /* ignore malformed URL */
+    }
   }
   return url.toString();
+}
+
+async function isTrackedActiveTab(tab) {
+  if (!tab?.active) return false;
+  try {
+    const [active] = await ext.tabs.query({
+      active: true,
+      lastFocusedWindow: true,
+    });
+    return Boolean(active && active.id === tab.id);
+  } catch {
+    return true;
+  }
 }
 
 async function blockTab(tabId, host, focus, originalUrl) {
@@ -483,7 +519,9 @@ async function enforceFocus(tabId, url) {
   } catch {
     tab = null;
   }
-  if (tab?.active) await flush();
+  // A background tab in another window also reports active=true; flushing
+  // for it closed the session of the site the person was actually viewing.
+  if (await isTrackedActiveTab(tab)) await flush();
   await blockTab(tabId, host, focus, url);
   return true;
 }
@@ -530,14 +568,27 @@ async function writeDay(day, value) {
 // get/set pairs could interleave and silently drop one of the updates.
 let dayWrites = Promise.resolve();
 
+function chainDayWrites(task) {
+  const run = dayWrites.then(task);
+  dayWrites = run.catch(() => {});
+  return run;
+}
+
 function updateDay(day, mutate) {
-  const run = dayWrites.then(async () => {
+  return chainDayWrites(async () => {
     const data = await readDay(day);
     mutate(data);
     await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: data });
   });
-  dayWrites = run.catch(() => {});
-  return run;
+}
+
+function readDaySnapshot(day) {
+  // Read the day record and the live session together inside the write chain
+  // so a flush cannot land between the two reads and get counted twice.
+  return chainDayWrites(async () => ({
+    data: await readDay(day),
+    current: await readCurrent(),
+  }));
 }
 
 async function pruneDays() {
@@ -604,9 +655,9 @@ async function flush(endMs = Date.now()) {
   if (current.lastSeen && end - current.lastSeen > 300_000) {
     end = current.lastSeen;
   }
-  const touchedDays = new Set();
   // A session that crosses midnight must be booked to both days: the old
   // single-day write credited the after-midnight minutes to yesterday.
+  const segments = [];
   let cursor = start;
   while (cursor < end) {
     const cursorDate = new Date(cursor);
@@ -618,8 +669,27 @@ async function flush(endMs = Date.now()) {
     ).getTime();
     const segmentEnd = Math.min(end, nextMidnight);
     const spanMs = Math.max(0, segmentEnd - cursor);
-    if (spanMs > 0) {
-      await updateDay(day, (data) => {
+    if (spanMs > 0) segments.push({ day, cursor, segmentEnd, spanMs });
+    if (segmentEnd <= cursor) break; // safety against a zero span
+    cursor = segmentEnd;
+  }
+  const touchedDays = new Set(segments.map((segment) => segment.day));
+
+  if (segments.length === 0) {
+    await writeCurrent(null);
+  } else {
+    // Book every touched day and clear the live session in ONE storage.set.
+    // A separate clear could be lost if the worker was killed in between, and
+    // the next tick would then count the same span a second time.
+    await chainDayWrites(async () => {
+      const writes = {};
+      const dayData = new Map();
+      for (const segment of segments) {
+        let data = dayData.get(segment.day);
+        if (!data) {
+          data = await readDay(segment.day);
+          dayData.set(segment.day, data);
+        }
         const site = data.sites[current.domain] || {
           domain: current.domain,
           label: current.label,
@@ -636,16 +706,16 @@ async function flush(endMs = Date.now()) {
         // recorded total always trailed real usage.
         site.ms =
           (typeof site.ms === "number" ? site.ms : site.minutes * 60_000) +
-          spanMs;
+          segment.spanMs;
         site.minutes = Math.round(site.ms / 60_000);
         data.sites[current.domain] = site;
-        const minutes = Math.round(spanMs / 60_000);
+        const minutes = Math.round(segment.spanMs / 60_000);
         if (minutes >= 1) {
           data.sessions.push({
             domain: current.domain,
             label: current.label,
-            start: localIso(cursor),
-            end: localIso(segmentEnd),
+            start: localIso(segment.cursor),
+            end: localIso(segment.segmentEnd),
             minutes,
           });
           if (data.sessions.length > 800) {
@@ -653,16 +723,12 @@ async function flush(endMs = Date.now()) {
           }
         }
         data.changedAt = Date.now();
-      });
-      touchedDays.add(day);
-    }
-    if (segmentEnd <= cursor) break; // safety against a zero span
-    cursor = segmentEnd;
+        writes[`${DAY_PREFIX}${segment.day}`] = data;
+      }
+      writes[CURRENT_KEY] = null;
+      await ext.storage.local.set(writes);
+    });
   }
-  // Clear the live session before painting the badge: updateBadge adds the
-  // current, unflushed session on top of the day totals (double count), and
-  // a badge failure must not abort the flush and lose the span.
-  await writeCurrent(null);
   for (const day of touchedDays) {
     try {
       await updateBadge(day);
@@ -679,7 +745,7 @@ async function flush(endMs = Date.now()) {
   }
 }
 
-async function start(host, label, category, now = Date.now()) {
+async function start(host, label, category, now = Date.now(), options = {}) {
   await flush(now);
   const day = dayKey(new Date(now));
   await updateDay(day, (data) => {
@@ -693,7 +759,9 @@ async function start(host, label, category, now = Date.now()) {
     };
     site.label = label;
     site.category = category;
-    site.opens += 1;
+    // A gap that merely closed and reopened the same visit (sleep, missed
+    // alarm) must not inflate the site's visit count.
+    if (options.countOpen !== false) site.opens += 1;
     data.sites[host] = site;
     data.changedAt = Date.now();
   });
@@ -740,6 +808,7 @@ function scheduleSync(day = dayKey()) {
 async function tick() {
   const current = await readCurrent();
   const today = dayKey();
+  let resumedHost = null;
 
   if (current && dayKey(new Date(current.start)) !== today) {
     await flush(Date.now());
@@ -747,6 +816,8 @@ async function tick() {
     void syncDay(dayKey(new Date(current.start))).catch(() => {});
     await writeCurrent(null);
   } else if (current && Date.now() - current.lastSeen > 120_000) {
+    // The worker slept or an alarm was missed, not a new visit.
+    resumedHost = current.domain;
     await flush(Date.now());
   }
 
@@ -793,7 +864,9 @@ async function tick() {
     return;
   }
 
-  await start(active.host, active.label, active.category);
+  await start(active.host, active.label, active.category, Date.now(), {
+    countOpen: active.host !== resumedHost,
+  });
 }
 
 function browserName() {
@@ -840,8 +913,7 @@ function syncDay(day = dayKey()) {
 async function performSync(day = dayKey()) {
   const settings = await getSettings();
 
-  const data = await readDay(day);
-  const current = await readCurrent();
+  const { data, current } = await readDaySnapshot(day);
   const now = Date.now();
   const live =
     current && dayKey(new Date(current.start)) === day ? current : null;
@@ -1246,6 +1318,8 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           backendUrl: settings.backendUrl,
         });
         void (async () => {
+          // Drop any refresh that was in flight for the previous account.
+          invalidateFocusRefresh();
           await scheduleSync();
           await getFocusLock(true);
           const [tab] = await ext.tabs.query({
@@ -1315,9 +1389,9 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (!settings.token) {
         return { ok: false, reason: "not-paired" };
       }
-      // An emergency stop must work even when the backend does not: clear
-      // the local lock first so the tabs release immediately, then try.
-      const releaseLocally = () =>
+      // An emergency stop must work even when the backend does not: write an
+      // inactive lock so the tabs release immediately.
+      const writeInactiveLock = () =>
         ext.storage.local.set({
           [FOCUS_KEY]: {
             active: false,
@@ -1328,6 +1402,8 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             fetchedAt: Date.now(),
           },
         });
+      // Any refresh already in flight describes the pre-stop lock.
+      invalidateFocusRefresh();
       try {
         const deviceId = await getDeviceId();
         const response = await fetchWithTimeout(
@@ -1348,13 +1424,17 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           10_000,
         );
         if (!response.ok) {
-          await releaseLocally();
+          // A refresh may have started while the PUT was in flight.
+          invalidateFocusRefresh();
+          await writeInactiveLock();
           return { ok: false, reason: `backend ${response.status}` };
         }
-        // Clear local focus cache
-        await ext.storage.local.remove(FOCUS_KEY);
-        // Update all tabs
-        const focus = await getFocusLock(true);
+        // Write the inactive lock directly instead of re-fetching: going back
+        // through getFocusLock(true) reused a pre-stop in-flight refresh and
+        // could write active=true again right after the emergency stop.
+        invalidateFocusRefresh();
+        await writeInactiveLock();
+        // Release every tab that was showing the blocked page.
         const tabs = await ext.tabs.query({});
         for (const tab of tabs) {
           if (!tab.id || !tab.url) continue;
@@ -1362,7 +1442,8 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         return { ok: true };
       } catch (error) {
-        await releaseLocally();
+        invalidateFocusRefresh();
+        await writeInactiveLock();
         return { ok: false, reason: String(error.message || error) };
       }
     }).then(

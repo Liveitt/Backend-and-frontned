@@ -114,6 +114,10 @@ export function SettingsPage() {
   // Editable goal fields are hydrated once. Reloading the profile after an
   // unrelated toggle used to overwrite whatever the user was still editing.
   const hydratedSettings = useRef(false);
+  // The allowlist is edited locally as chips and saved through a queue.
+  // Re-hydrating it on every profile response let a slow reload overwrite a
+  // domain the person had just added while its PATCH was still in flight.
+  const hydratedDomains = useRef(false);
   const [goals, setGoals] = useState({
     // Kept as raw strings so the fields are actually editable: clamping
     // to min 30 on every keystroke made backspace snap back and turned
@@ -141,7 +145,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!data) return;
-    setAllowedDomains(data.focus_allowed_domains ?? []);
+    if (!hydratedDomains.current) {
+      hydratedDomains.current = true;
+      setAllowedDomains(data.focus_allowed_domains ?? []);
+    }
     if (!hydratedSettings.current) {
       hydratedSettings.current = true;
       setGoals({
@@ -277,6 +284,7 @@ export function SettingsPage() {
       })
       .catch(() => {
         toast("Could not update focus sites");
+        setAllowedDomains(data?.focus_allowed_domains ?? []);
         reload();
       });
   };

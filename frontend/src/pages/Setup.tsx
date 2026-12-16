@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { API_BASE } from "../api";
+import { ApiError, api } from "../api";
 import {
   ArrowRight,
   BarChart3,
@@ -115,10 +115,9 @@ export function SetupPage() {
 
   const refreshStatus = async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/setup/status`, {
-        credentials: "include",
-      });
-      if (response.ok) setSourceStatus(await response.json());
+      // api() sends the client's calendar day (X-Liveit-Date), which the
+      // backend uses to decide what "today" is near midnight.
+      setSourceStatus(await api<SetupStatus>("/setup/status"));
     } catch {
       /* backend unreachable: badges stay hidden */
     }
@@ -138,18 +137,7 @@ export function SetupPage() {
     setBrowserChecking(true);
     setBrowserMessage(null);
     try {
-      const response = await fetch(`${API_BASE}/api/browser?days=1`, {
-        credentials: "include",
-      });
-      if (!response.ok) {
-        setBrowserMessage(
-          response.status === 401
-            ? "Your session expired. Sign in."
-            : "Could not read the browser data.",
-        );
-        return;
-      }
-      const data = await response.json();
+      const data = await api<{ has_data: boolean }>("/browser?days=1");
       if (data.has_data) {
         navigate("/app/browser");
         return;
@@ -157,8 +145,14 @@ export function SetupPage() {
       setBrowserMessage(
         "No browser records yet. Install the extension below, browse a little, then check again.",
       );
-    } catch {
-      setBrowserMessage("Could not connect. Check your internet connection and try again.");
+    } catch (error) {
+      setBrowserMessage(
+        error instanceof ApiError && error.status === 401
+          ? "Your session expired. Sign in."
+          : error instanceof ApiError && error.status === 0
+            ? "Could not connect. Check your internet connection and try again."
+            : "Could not read the browser data.",
+      );
     } finally {
       setBrowserChecking(false);
       refreshStatus();
