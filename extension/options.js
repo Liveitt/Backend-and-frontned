@@ -1,7 +1,7 @@
 // `browser` in Firefox, `chrome` in Chrome/Edge.
 const ext = typeof browser !== "undefined" ? browser : chrome;
 
-const DEFAULT_BACKEND = "https://liveit.fastapicloud.dev";
+const DEFAULT_BACKEND = "https://liveit.site";
 
 const status = document.getElementById("status");
 const total = document.getElementById("total");

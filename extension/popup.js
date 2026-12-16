@@ -25,7 +25,7 @@ function dashboardFor(url) {
   try {
     return `${new URL(url).origin}/app/browser`;
   } catch {
-    return "https://liveit.fastapicloud.dev/app/browser";
+    return "https://liveit.site/app/browser";
   }
 }
 

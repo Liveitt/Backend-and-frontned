@@ -104,7 +104,7 @@ jobs:
             echo "Could not find the built JavaScript asset."
             exit 1
           fi
-          target="${APP_URL:-https://liveit.fastapicloud.dev}"
+          target="${APP_URL:-https://liveit.site}"
           echo "Waiting for build $EXPECTED_BUILD at $target"
           for attempt in $(seq 1 60); do
             health=$(curl -fsS --max-time 20 "$target/api/health" || true)

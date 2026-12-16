@@ -31,6 +31,11 @@ COOKIE = "liveit_session"
 STATE_COOKIE = "liveit_oauth_state"
 CALLBACK_PATH = "/api/auth/google/callback"
 LOGIN_PATH = "/api/auth/google/login"
+# Public home of the hosted app. Both official hostnames serve the same
+# deployment, so both may start a sign-in; every other host falls back to
+# FRONTEND_URL.
+HOSTED_CANONICAL = "https://liveit.site"
+HOSTED_ORIGINS = frozenset({HOSTED_CANONICAL, "https://liveit.fastapicloud.dev"})
 _ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -82,10 +87,14 @@ def request_origin(request: Request) -> str:
     which also stops a spoofed Host header from steering the flow.
     """
     candidate = actual_origin(request)
-    allowed = {frontend_url(), *settings.CORS_ORIGINS}
+    canonical = frontend_url()
+    allowed = {canonical, *settings.CORS_ORIGINS}
+    if canonical in HOSTED_ORIGINS:
+        # The hosted deployment answers on both official hostnames.
+        allowed |= HOSTED_ORIGINS
     if candidate and candidate in allowed:
         return candidate
-    return frontend_url()
+    return canonical
 
 
 def callback_uri(origin: str) -> str:
@@ -181,7 +190,10 @@ def _fail(reason: str, request: Request | None = None) -> RedirectResponse:
             client=request.client.host if request.client else None,
             method="google",
         )
-    return RedirectResponse(f"{frontend_url()}/?auth={reason}", status_code=302)
+    # request_origin only returns a configured origin, so this cannot be
+    # steered by a spoofed Host header.
+    base = request_origin(request) if request is not None else frontend_url()
+    return RedirectResponse(f"{base}/?auth={reason}", status_code=302)
 
 
 @router.get("/config")

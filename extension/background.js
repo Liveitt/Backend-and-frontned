@@ -18,7 +18,7 @@ const SYNC_ALARM = "liveit:sync";
 const FOCUS_ALARM = "liveit:focus";
 const FOCUS_KEY = "liveit:focus";
 const FOCUS_CACHE_MS = 5_000;
-const DEFAULT_BACKEND = "https://liveit.fastapicloud.dev";
+const DEFAULT_BACKEND = "https://liveit.site";
 const LOCAL_BACKEND = "http://localhost:8180";
 const SKIP_HOSTS = new Set([
   "localhost",

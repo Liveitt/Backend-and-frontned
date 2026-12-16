@@ -43,6 +43,8 @@ def release_origins(origins):
             continue
         if origin == "https://*.fastapicloud.dev/*":
             origin = "https://liveit.fastapicloud.dev/*"
+        if origin == "https://*.liveit.site/*":
+            origin = "https://liveit.site/*"
         if origin not in kept:
             kept.append(origin)
     return kept

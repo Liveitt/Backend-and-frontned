@@ -51,7 +51,7 @@ real metadata instead of the bare SPA shell:
   activation rate). No emails, ids, domains or per-user rows, and results are
   cached for a minute.
 
-Set `PUBLIC_BASE_URL` (for example `https://liveit.fastapicloud.dev`) when the
+Set `PUBLIC_BASE_URL` (for example `https://liveit.site`) when the
 canonical origin should not be inferred from the request's `Host` header.
 
 ## Run it with Docker
@@ -93,6 +93,18 @@ served. It only runs `npm ci` when `frontend/node_modules` is missing; use
 `./scripts/deploy.sh --dry-run` to preview the steps. `.fastapicloudignore`
 keeps the extension, docs and local frontend sources out of the upload and
 never uploads `.env` or signing material.
+
+**Hosted domains.** The public home is `https://liveit.site`. The platform
+default `https://liveit.fastapicloud.dev` still answers and is treated as an
+alias: canonical links, the sitemap, `robots.txt` and Open Graph tags point to
+`liveit.site`, and sign-in started on either host finishes on that host once
+its callback is registered. For the hosted app set
+`FRONTEND_URL=https://liveit.site`, `PUBLIC_BASE_URL=https://liveit.site` and
+`CORS_ORIGINS=https://liveit.site` (all three are optional for correctness;
+they keep server-side redirects, sitemap and CORS on the new domain). Google
+Cloud Console must list `https://liveit.site/api/auth/google/callback` as an
+**Authorized redirect URI**; until it does, sign-in from `liveit.site`
+bounces once to `FRONTEND_URL` and completes there.
 
 **CI/CD.** Every push and pull request runs
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it builds the UI, checks
@@ -199,24 +211,28 @@ Google sign-in requires OAuth credentials. Without them, the landing explains th
 If Google shows **Error 400: redirect_uri_mismatch**, the URI in step 2 is not registered
 for that client. The value in `OAUTH_REDIRECT_URI` and the **Authorized redirect URI** in
 Google Cloud Console must match character for character, including scheme, port and path.
+If the OAuth consent screen is still in **Testing**, add the signing-in Google account as a
+test user.
 
 #### More than one hostname
 
 The OAuth state cookie is scoped to one host, so sign-in starts and finishes on
-the same origin. `FRONTEND_URL` is the canonical one. If the app is also served
-on a custom domain:
+the same origin. `FRONTEND_URL` is the canonical one. The hosted Liveit app
+answers on both `https://liveit.site` (public home) and
+`https://liveit.fastapicloud.dev` (previous address), and trusts both when
+`FRONTEND_URL` is one of them; any other deployment only trusts its own
+origins. To add another host:
 
-1. Register `https://<custom-domain>/api/auth/google/callback` as another
-   **Authorized redirect URI** for the same client.
-2. Add the domain to `CORS_ORIGINS` (also used by the CSRF origin check).
+1. Register `https://<host>/api/auth/google/callback` as an **Authorized
+   redirect URI** for the client.
+2. Add the origin to `CORS_ORIGINS`.
 3. Leave `OAUTH_REDIRECT_URI` unset so the callback follows the request host.
 
-Until the custom callback is registered, sign-in from that host redirects to
+Until that callback is registered, sign-in from the new host redirects to
 `FRONTEND_URL` once and completes there instead of failing the state check.
-Set `PUBLIC_BASE_URL` to whichever host should be the public one in the
-sitemap and Open Graph tags.
-If the OAuth consent screen is still in **Testing**, add the signing-in Google account as a
-test user.
+On the hosted app, canonical links, the sitemap, `robots.txt` and Open Graph
+tags default to `https://liveit.site` even when the request arrives on the old
+host; set `PUBLIC_BASE_URL` to override that.
 
 Sessions are HttpOnly cookies (30 days by default). Google sign-in creates an account on first use. Every account has its own isolated data; reads are filtered by session and ingest requires the account&apos;s device token.
 
@@ -262,7 +278,7 @@ Install:
 - **Either browser:** reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
 - Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
-Automatic pairing only runs from the hosted dashboard (`liveit.fastapicloud.dev`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, paste a device token from **Settings → Device connection**. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active browser extension renews its own token automatically.
+Automatic pairing only runs from the hosted dashboard (`liveit.site`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, paste a device token from **Settings → Device connection**. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active browser extension renews its own token automatically.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
@@ -481,10 +497,10 @@ structured data.
 Being crawlable is not the same as being ranked. For a new domain:
 
 1. Open [Google Search Console](https://search.google.com/search-console) and
-   add `https://liveit.fastapicloud.dev/` as a URL-prefix property.
+   add `https://liveit.site/` as a URL-prefix property.
 2. Verify it. Either use the DNS record (no deploy needed) or copy the HTML tag
    token into `GOOGLE_SITE_VERIFICATION` in the production environment.
-3. Submit `https://liveit.fastapicloud.dev/sitemap.xml`, then use **URL
+3. Submit `https://liveit.site/sitemap.xml`, then use **URL
    inspection → Request indexing** for `/` and `/about`.
 4. Add the site to [Bing Webmaster Tools](https://www.bing.com/webmasters)
    (`BING_SITE_VERIFICATION`) or import the Search Console property.

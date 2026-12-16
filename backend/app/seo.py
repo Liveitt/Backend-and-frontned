@@ -31,6 +31,12 @@ from fastapi import Request
 
 APP_NAME = "Liveit"
 ADDON_URL = "https://addons.mozilla.org/firefox/addon/liveit/"
+
+# The public home of the hosted app. The platform default still answers so
+# old bookmarks and extension installs keep working, but only this origin is
+# canonical, so crawlers do not see two copies of every page.
+HOSTED_CANONICAL = "https://liveit.site"
+HOSTED_ORIGINS = frozenset({HOSTED_CANONICAL, "https://liveit.fastapicloud.dev"})
 LANDING_DESCRIPTION = (
     "Liveit is a private screen-time and focus tracker for the browser. See "
     "where your attention goes, then protect the hours that matter."
@@ -314,7 +320,12 @@ def base_url(request: Request) -> str:
     # a localhost canonical would be worse than trusting the request host.
     if configured and "localhost" not in configured and "127.0.0.1" not in configured:
         return configured
-    return str(request.base_url).rstrip("/")
+    origin = str(request.base_url).rstrip("/")
+    # On the hosted app both hostnames answer; point both at the canonical
+    # home so search engines index one copy.
+    if origin in HOSTED_ORIGINS:
+        return HOSTED_CANONICAL
+    return origin
 
 
 def _page_url(page: PublicPage, base: str) -> str:

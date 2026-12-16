@@ -127,10 +127,10 @@ class OAuthHostTest(unittest.TestCase):
                     follow_redirects=False,
                 )
 
-        # Failures return to the canonical host (never a request-supplied
-        # one), but the state check itself passed.
+        # The state check itself passed; the token exchange failed offline.
+        # Failures return the person to the trusted host they were on.
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["location"], f"{CANONICAL}/?auth=error")
+        self.assertEqual(response.headers["location"], f"{CUSTOM}/?auth=error")
 
     def test_callback_with_foreign_state_is_rejected(self) -> None:
         auth._redirect_uri_registered = lambda redirect: True
@@ -143,7 +143,19 @@ class OAuthHostTest(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["location"], f"{CANONICAL}/?auth=state")
+        self.assertEqual(response.headers["location"], f"{CUSTOM}/?auth=state")
+
+    def test_failure_on_untrusted_host_returns_to_canonical(self) -> None:
+        """A spoofed Host must not turn an auth failure into an open redirect."""
+        with TestClient(app, base_url="https://evil.example") as client:
+            response = client.get(
+                CALLBACK,
+                params={"error": "access_denied"},
+                follow_redirects=False,
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["location"], f"{CANONICAL}/?auth=error")
 
     def test_proxy_headers_decide_the_origin(self) -> None:
         auth._redirect_uri_registered = lambda redirect: True
@@ -167,6 +179,31 @@ class OAuthHostTest(unittest.TestCase):
 
         query = _query(response)
         self.assertEqual(query["redirect_uri"], [f"{CANONICAL}{CALLBACK}"])
+
+    def test_hosted_deployment_trusts_both_official_hosts(self) -> None:
+        """liveit.site stays on liveit.site without extra CORS config."""
+        auth._redirect_uri_registered = lambda redirect: True
+        auth.settings = replace(auth.settings, CORS_ORIGINS=())
+        _, response = self._login(CUSTOM)
+
+        query = _query(response)
+        self.assertEqual(query["redirect_uri"], [f"{CUSTOM}{CALLBACK}"])
+
+    def test_self_hosted_deployment_does_not_trust_liveit_site(self) -> None:
+        auth._redirect_uri_registered = lambda redirect: True
+        with mock.patch.dict(
+            os.environ, {"FRONTEND_URL": "https://selfhost.example"}
+        ):
+            auth.settings = replace(
+                auth.settings, CORS_ORIGINS=("https://selfhost.example",)
+            )
+            _, response = self._login(CUSTOM)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.headers["location"],
+            f"https://selfhost.example{LOGIN}?host=canonical",
+        )
 
     def test_untrusted_host_moves_to_canonical_before_cookies(self) -> None:
         """A hostname outside the trusted list must not own the state cookie."""

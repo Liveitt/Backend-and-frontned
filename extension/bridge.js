@@ -6,21 +6,25 @@ const ext = typeof browser !== "undefined" ? browser : chrome;
 document.documentElement.dataset.liveitExtension = "1";
 window.dispatchEvent(new Event("liveit-extension-ready"));
 
-const HOSTED_HOST = "liveit.fastapicloud.dev";
+const HOSTED_HOSTS = new Set(["liveit.site", "liveit.fastapicloud.dev"]);
 let configuredOrigin = null;
 
 /**
  * Only the real Liveit dashboard may drive the extension.
  *
- * The content script runs on every `*.fastapicloud.dev` page, and any other
- * tenant on that shared host could otherwise post `liveit-pair` and re-point
- * the extension's backend (or read the account status). The hosted app,
- * localhost and the configured backend origin are trusted; a custom
- * self-hosted dashboard can pair once from the extension Settings.
+ * The content script also runs on the shared `*.fastapicloud.dev` host and
+ * on `*.liveit.site`; another tenant on either could otherwise post
+ * `liveit-pair` and re-point the extension's backend (or read the account
+ * status). Only the exact hosted app, localhost and the configured backend
+ * origin are trusted; a custom self-hosted dashboard can pair once from the
+ * extension Settings.
  */
 async function isTrustedPage() {
   const host = window.location.hostname.toLowerCase();
-  if (host.endsWith(".fastapicloud.dev") && host !== HOSTED_HOST) return false;
+  if (HOSTED_HOSTS.has(host)) return true;
+  if (host.endsWith(".fastapicloud.dev") || host.endsWith(".liveit.site")) {
+    return false;
+  }
   if (configuredOrigin === null) {
     try {
       const value = await ext.runtime.sendMessage({
@@ -36,7 +40,6 @@ async function isTrustedPage() {
   if (!configuredOrigin) return false;
   return (
     window.location.origin === configuredOrigin ||
-    host === HOSTED_HOST ||
     host === "localhost" ||
     host === "127.0.0.1"
   );

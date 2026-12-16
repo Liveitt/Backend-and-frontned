@@ -152,7 +152,7 @@ print(
 PY
 )
 rm -f "$DEPLOY_JSON"
-LIVE_URL="${LIVE_URL:-https://liveit.fastapicloud.dev}"
+LIVE_URL="${LIVE_URL:-https://liveit.site}"
 
 ASSET="$(grep -o '/assets/index-[^"]*\.js' backend/dist/index.html | head -1 || true)"
 if [ -z "$ASSET" ]; then

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Liveit",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Counts active browser-tab time, syncs it to Liveit, and enforces focus-mode site blocks.",
   "minimum_chrome_version": "102",
   "browser_specific_settings": {
@@ -26,7 +26,8 @@
     "http://127.0.0.1:7180/*",
     "http://localhost:8180/*",
     "http://127.0.0.1:8180/*",
-    "https://*.fastapicloud.dev/*"
+    "https://*.fastapicloud.dev/*",
+    "https://*.liveit.site/*"
   ],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
@@ -39,7 +40,8 @@
         "http://127.0.0.1:7180/*",
         "http://localhost:8180/*",
         "http://127.0.0.1:8180/*",
-        "https://*.fastapicloud.dev/*"
+        "https://*.fastapicloud.dev/*",
+        "https://*.liveit.site/*"
       ],
       "js": ["bridge.js"],
       "run_at": "document_start"

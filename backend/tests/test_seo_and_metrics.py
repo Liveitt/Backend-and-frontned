@@ -137,6 +137,41 @@ class SeoAndMetricsTest(unittest.TestCase):
                 path,
             )
 
+    def test_hosted_hosts_advertise_liveit_site_as_canonical(self) -> None:
+        """Both hosted names must point crawlers and unfurlers at one home."""
+        from unittest import mock
+
+        real_getenv = os.getenv
+
+        def no_base_env(name, default=None):
+            if name in {"PUBLIC_BASE_URL", "SITE_URL", "FRONTEND_URL"}:
+                return ""
+            return real_getenv(name, default)
+
+        with mock.patch("app.seo.os.getenv", side_effect=no_base_env):
+            for host in ("https://liveit.site", "https://liveit.fastapicloud.dev"):
+                with TestClient(app, base_url=host) as client:
+                    robots = client.get("/robots.txt").text
+                    self.assertIn(
+                        "Sitemap: https://liveit.site/sitemap.xml", robots, host
+                    )
+                    sitemap = client.get("/sitemap.xml").text
+                    self.assertIn("<loc>https://liveit.site/</loc>", sitemap, host)
+                    landing = client.get("/").text
+                    self.assertIn(
+                        '<link rel="canonical" href="https://liveit.site/"',
+                        landing,
+                        host,
+                    )
+                    self.assertIn(
+                        '<meta property="og:url" content="https://liveit.site/"',
+                        landing,
+                        host,
+                    )
+                    self.assertIn(
+                        "https://liveit.site/tour-browser.png", landing, host
+                    )
+
     def test_security_txt_is_public(self) -> None:
         response = self.client.get("/.well-known/security.txt")
         self.assertEqual(response.status_code, 200)

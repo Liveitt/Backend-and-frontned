@@ -771,7 +771,7 @@ route-specific title/description/canonical/OG/JSON-LD and a `<noscript>` copy.
 ### Quick curl examples
 
 ```bash
-BASE=https://liveit.fastapicloud.dev
+BASE=https://liveit.site
 
 # 1. Extension: replace one day of browser totals
 curl -X POST "$BASE/api/ingest/browser" \
