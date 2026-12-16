@@ -1197,7 +1197,48 @@ async function syncUnsyncedDays() {
   await Promise.allSettled(tasks);
 }
 
-ext.runtime.onInstalled.addListener(() => {
+// Chrome does not inject a content script into tabs that were already open
+// when an extension is installed or updated. Without a reload those tabs keep
+// showing "extension not detected" until the person refreshes by hand, so
+// reload the dashboard tabs once right after install/update. The bridge then
+// loads at document_start and pairing + sync start automatically.
+const DASHBOARD_HOSTS = new Set(["liveit.site", "liveit.fastapicloud.dev"]);
+
+function isDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (!url.pathname.startsWith("/app")) return false;
+    const host = url.hostname.toLowerCase();
+    if (DASHBOARD_HOSTS.has(host)) return true;
+    // Unpacked development builds pair with the local dashboard.
+    return (
+      (host === "localhost" || host === "127.0.0.1") &&
+      (url.port === "7180" || url.port === "8180")
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function reloadOpenDashboardTabs() {
+  try {
+    const tabs = await ext.tabs.query({});
+    for (const tab of tabs) {
+      if (tab?.id == null) continue;
+      if (!isDashboardUrl(tab.url || tab.pendingUrl || "")) continue;
+      try {
+        await ext.tabs.reload(tab.id);
+      } catch {
+        /* tab closed or the tabs API is unavailable */
+      }
+    }
+  } catch {
+    /* tabs API unavailable */
+  }
+}
+
+ext.runtime.onInstalled.addListener((details) => {
   ensureAlarms();
   pruneDays();
   getFocusLock(true);
@@ -1206,6 +1247,9 @@ ext.runtime.onInstalled.addListener(() => {
   scheduleSync();
   void syncUnsyncedDays().catch(() => {});
   scheduleTick();
+  if (!details || details.reason === "install" || details.reason === "update") {
+    void reloadOpenDashboardTabs();
+  }
 });
 
 ext.runtime.onStartup.addListener(() => {

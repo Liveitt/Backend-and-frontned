@@ -563,7 +563,7 @@ a public instance:
 
 - PostgreSQL (Neon) or SQLite and a single process are deliberate. Everything is sized for one
   person, not a team.
-- The Firefox build is published on addons.mozilla.org and the Chrome build on the Chrome Web Store (version 1.0.2); Edge still loads the unpacked zip until its Add-ons listing is approved. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
+- The Firefox build is published on addons.mozilla.org and the Chrome build on the Chrome Web Store; Edge still loads the unpacked zip until its Add-ons listing is approved. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.

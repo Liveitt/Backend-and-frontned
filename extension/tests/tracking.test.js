@@ -37,6 +37,7 @@ globalThis.Date = FakeDate;
 const storage = new Map();
 const fetchLog = [];
 const tabUpdates = [];
+const reloadLog = [];
 let activeUrl = "https://ideaproof.io/article";
 let windowFocused = true;
 let idleStateValue = "active";
@@ -92,6 +93,9 @@ globalThis.browser = {
     },
     async update(id, props) {
       tabUpdates.push({ id, props });
+    },
+    async reload(id) {
+      reloadLog.push(id);
     },
   },
   windows: {
@@ -304,6 +308,27 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   );
   assert.ok(await readCurrent(), "the resumed visit is tracked again");
   await flush();
+
+  // 9. Installing or updating the extension reloads an already-open dashboard
+  //    tab once so the content-script bridge appears without a manual refresh.
+  assert.strictEqual(isDashboardUrl("https://liveit.site/app/browser"), true);
+  assert.strictEqual(
+    isDashboardUrl("https://liveit.fastapicloud.dev/app/setup"),
+    true,
+  );
+  assert.strictEqual(isDashboardUrl("http://localhost:8180/app"), true);
+  assert.strictEqual(isDashboardUrl("https://liveit.site/"), false);
+  assert.strictEqual(isDashboardUrl("https://liveit.site/privacy"), false);
+  assert.strictEqual(isDashboardUrl("https://liveit.site.evil.test/app"), false);
+  assert.strictEqual(isDashboardUrl("https://example.com/app"), false);
+  activeUrl = "https://liveit.site/app/browser";
+  reloadLog.length = 0;
+  await reloadOpenDashboardTabs();
+  assert.deepStrictEqual(reloadLog, [1], "open dashboard tab is reloaded");
+  activeUrl = "https://example.com/article";
+  reloadLog.length = 0;
+  await reloadOpenDashboardTabs();
+  assert.deepStrictEqual(reloadLog, [], "other tabs are left alone");
 
   console.log("tracking tests passed");
 })().catch((error) => {

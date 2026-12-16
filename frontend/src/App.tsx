@@ -232,6 +232,14 @@ function Shell() {
 
     void pair();
 
+    // The extension was installed or enabled after this tab loaded, and a
+    // content-script bridge appeared without a page reload. Pair right away
+    // instead of waiting for the person to refresh.
+    const onReady = () => {
+      if (alive) void pair();
+    };
+    window.addEventListener("liveit-extension-ready", onReady);
+
     // A revoked, rotated or device-mismatched token makes every sync fail
     // with 401/403. Re-pair this browser once, automatically, instead of
     // leaving the user with "Sync didn't finish" forever.
@@ -255,6 +263,7 @@ function Shell() {
     window.addEventListener("message", onMessage);
     return () => {
       alive = false;
+      window.removeEventListener("liveit-extension-ready", onReady);
       window.removeEventListener("message", onMessage);
     };
   }, [user?.email]);

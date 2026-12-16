@@ -1,10 +1,11 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (version 1.0.2, approved 2026-12-16).
-`extension/manifest.json` is now **1.0.3**: it adds `liveit.site` (the new
-public home) alongside `liveit.fastapicloud.dev`. Upload it to both stores;
-until it is approved, existing installs keep syncing to the old host, which
-serves the same backend and data.
+`extension/manifest.json` is now **1.0.4**: it builds on 1.0.3 (adds
+`liveit.site` as a host and default backend) and reloads already-open
+dashboard tabs once after install/update so pairing starts without a manual
+refresh. Upload 1.0.4 to both stores; existing installs keep syncing through
+the old host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -361,6 +362,52 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.4 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.4 — automatic setup after install
+
+- Installing or updating Liveit now connects to the dashboard automatically; no need to refresh the page by hand.
+- Everything else is unchanged from 1.0.3.
+
+Self-hosting Liveit? Set your backend URL in the add-on Settings and approve the permission prompt once.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.4
+No manifest or permission changes. On install/update the background worker
+reloads already-open Liveit dashboard tabs (https://liveit.site and
+https://liveit.fastapicloud.dev under /app, plus localhost dev origins in
+unpacked builds) once, because Chrome does not inject a content script into
+tabs that were already open when an extension is installed or updated. The
+existing bridge then loads normally and pairing/sync start automatically.
+No new data is read, stored or transmitted.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation closes a session on navigation and enforces focus mode;
+storage, alarms and idle work as before.
 ```
 
 ### Version 1.0.3 — submit form text
