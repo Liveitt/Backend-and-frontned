@@ -252,28 +252,33 @@ def google_login(request: Request) -> RedirectResponse:
         return _fail("not_configured", request)
 
     canonical = frontend_url()
-    origin = request_origin(request)
     redirect = redirect_uri(request)
-    bounce = f"{canonical}{LOGIN_PATH}?host=canonical"
+    # Cookies follow the callback's host, not the one that rendered the page.
+    # With no OAUTH_REDIRECT_URI override this is the request origin; with an
+    # override it is whatever host the operator pinned.
+    parsed = urllib.parse.urlsplit(redirect)
+    callback_origin = f"{parsed.scheme}://{parsed.netloc}"
+    if not _ORIGIN_RE.fullmatch(callback_origin):
+        callback_origin = canonical
+    bounce = f"{callback_origin}{LOGIN_PATH}?host=canonical"
+    one_hop = request.query_params.get("host") == "canonical"
 
     # A second hostname shares the app but not its cookies. Move the browser
     # to the origin the callback will use before writing the state cookie.
     # The `host=canonical` marker stops a proxy that rewrites Host from
-    # looping: after one hop we trust FRONTEND_URL and continue.
+    # looping: after one hop we trust the configured origin and continue.
     actual = actual_origin(request)
-    if (
-        actual
-        and actual != origin
-        and request.query_params.get("host") != "canonical"
-    ):
+    if actual and actual != callback_origin and not one_hop:
         return RedirectResponse(bounce, status_code=302)
 
     registered = _redirect_uri_registered(redirect)
 
     # The custom host is configured but Google does not know its callback
     # yet. Finish the sign-in on the canonical host instead of failing.
-    if not registered and origin != canonical:
-        return RedirectResponse(bounce, status_code=302)
+    if not registered and callback_origin != canonical and not one_hop:
+        return RedirectResponse(
+            f"{canonical}{LOGIN_PATH}?host=canonical", status_code=302
+        )
 
     if not registered:
         audit(

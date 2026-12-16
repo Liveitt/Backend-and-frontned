@@ -95,6 +95,21 @@ class OAuthHostTest(unittest.TestCase):
         self.assertEqual(query["redirect_uri"], [f"{CUSTOM}{CALLBACK}"])
         self.assertIsNotNone(response.cookies.get("liveit_oauth_state"))
 
+    def test_pinned_redirect_uri_owns_the_cookie(self) -> None:
+        """An explicit OAUTH_REDIRECT_URI decides where cookies must live."""
+        auth._redirect_uri_registered = lambda redirect: True
+        with mock.patch.dict(
+            os.environ, {"OAUTH_REDIRECT_URI": f"{CANONICAL}{CALLBACK}"}
+        ):
+            _, response = self._login(CUSTOM)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.headers["location"],
+            f"{CANONICAL}{LOGIN}?host=canonical",
+        )
+        self.assertIsNone(response.cookies.get("liveit_oauth_state"))
+
     def test_callback_on_custom_host_passes_state_check(self) -> None:
         auth._redirect_uri_registered = lambda redirect: True
         with TestClient(app, base_url=CUSTOM) as client:
