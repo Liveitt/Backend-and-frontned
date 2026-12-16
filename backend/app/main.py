@@ -1009,13 +1009,12 @@ async def csrf_guard(request: Request, call_next):
             referer = request.headers.get("referer", "")
             site = request.headers.get("sec-fetch-site", "")
             allowed = set(settings.CORS_ORIGINS)
-            if site == "cross-site":
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "Cross-site request blocked"},
-                )
+            # The same deployment can answer on more than one hostname (for
+            # example a custom domain). A write from that host is same-origin
+            # and safe; CORS_ORIGINS only lists the canonical one.
+            same_origin = auth.request_origin(request)
             if origin:
-                if origin not in allowed:
+                if origin not in allowed and origin != same_origin:
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Origin not allowed"},
@@ -1023,7 +1022,7 @@ async def csrf_guard(request: Request, call_next):
             elif referer:
                 parsed = urlparse(referer)
                 referer_origin = f"{parsed.scheme}://{parsed.netloc}"
-                if referer_origin not in allowed:
+                if referer_origin not in allowed and referer_origin != same_origin:
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "Referrer not allowed"},

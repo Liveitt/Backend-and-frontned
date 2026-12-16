@@ -199,6 +199,22 @@ Google sign-in requires OAuth credentials. Without them, the landing explains th
 If Google shows **Error 400: redirect_uri_mismatch**, the URI in step 2 is not registered
 for that client. The value in `OAUTH_REDIRECT_URI` and the **Authorized redirect URI** in
 Google Cloud Console must match character for character, including scheme, port and path.
+
+#### More than one hostname
+
+The OAuth state cookie is scoped to one host, so sign-in starts and finishes on
+the same origin. `FRONTEND_URL` is the canonical one. If the app is also served
+on a custom domain:
+
+1. Register `https://<custom-domain>/api/auth/google/callback` as another
+   **Authorized redirect URI** for the same client.
+2. Add the domain to `CORS_ORIGINS` (also used by the CSRF origin check).
+3. Leave `OAUTH_REDIRECT_URI` unset so the callback follows the request host.
+
+Until the custom callback is registered, sign-in from that host redirects to
+`FRONTEND_URL` once and completes there instead of failing the state check.
+Set `PUBLIC_BASE_URL` to whichever host should be the public one in the
+sitemap and Open Graph tags.
 If the OAuth consent screen is still in **Testing**, add the signing-in Google account as a
 test user.
 

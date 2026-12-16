@@ -1,11 +1,12 @@
 import json
 import os
+import re
 import secrets
 import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -13,6 +14,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
+from ..core.settings import settings
 from ..database import get_db
 from ..models import AuthSession, Device, Profile, User
 from ..timeutil import utcnow
@@ -27,6 +29,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 COOKIE = "liveit_session"
 STATE_COOKIE = "liveit_oauth_state"
+CALLBACK_PATH = "/api/auth/google/callback"
+LOGIN_PATH = "/api/auth/google/login"
+_ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v3/userinfo"
@@ -51,10 +56,48 @@ def frontend_url() -> str:
     return os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
 
 
-def redirect_uri() -> str:
-    return os.getenv(
-        "OAUTH_REDIRECT_URI", f"{frontend_url()}/api/auth/google/callback"
+def _first_header(request: Request, name: str) -> str:
+    return (request.headers.get(name) or "").split(",", 1)[0].strip()
+
+
+def actual_origin(request: Request) -> str | None:
+    """The origin the browser used, read from the proxy-aware Host headers."""
+    scheme = _first_header(request, "x-forwarded-proto") or request.url.scheme
+    host = (
+        _first_header(request, "x-forwarded-host")
+        or _first_header(request, "host")
+        or request.url.netloc
     )
+    origin = f"{scheme}://{host}"
+    return origin if _ORIGIN_RE.fullmatch(origin) else None
+
+
+def request_origin(request: Request) -> str:
+    """The origin Liveit will redirect back to.
+
+    The same deployment answers on more than one hostname (a custom domain
+    plus the platform default). Cookies are host-scoped, so OAuth has to
+    start and finish on one origin. Only origins the operator configured are
+    accepted here; anything else falls back to the canonical FRONTEND_URL,
+    which also stops a spoofed Host header from steering the flow.
+    """
+    candidate = actual_origin(request)
+    allowed = {frontend_url(), *settings.CORS_ORIGINS}
+    if candidate and candidate in allowed:
+        return candidate
+    return frontend_url()
+
+
+def callback_uri(origin: str) -> str:
+    return f"{origin}{CALLBACK_PATH}"
+
+
+def redirect_uri(request: Request | None = None) -> str:
+    explicit = os.getenv("OAUTH_REDIRECT_URI", "").strip()
+    if explicit:
+        return explicit
+    origin = request_origin(request) if request is not None else frontend_url()
+    return callback_uri(origin)
 
 
 def _secure_cookie(request: Request | None = None) -> bool:
@@ -152,7 +195,7 @@ def me(request: Request, db: Session = Depends(get_db)) -> dict:
     return {"user": _user_payload(user) if user else None}
 
 
-def _redirect_uri_registered() -> bool:
+def _redirect_uri_registered(redirect: str) -> bool:
     """Google reports redirect mismatches on its own error page.
 
     A quick preflight lets the app explain the fix locally instead of sending
@@ -160,7 +203,6 @@ def _redirect_uri_registered() -> bool:
     not treated as a mismatch; Google still gets the final say.
     """
     client_id = os.getenv("GOOGLE_CLIENT_ID", "")
-    redirect = redirect_uri()
     key = (client_id, redirect)
     now = time.monotonic()
     with _preflight_lock:
@@ -209,16 +251,40 @@ def google_login(request: Request) -> RedirectResponse:
     if not google_enabled():
         return _fail("not_configured", request)
 
-    if not _redirect_uri_registered():
+    canonical = frontend_url()
+    origin = request_origin(request)
+    redirect = redirect_uri(request)
+    bounce = f"{canonical}{LOGIN_PATH}?host=canonical"
+
+    # A second hostname shares the app but not its cookies. Move the browser
+    # to the origin the callback will use before writing the state cookie.
+    # The `host=canonical` marker stops a proxy that rewrites Host from
+    # looping: after one hop we trust FRONTEND_URL and continue.
+    actual = actual_origin(request)
+    if (
+        actual
+        and actual != origin
+        and request.query_params.get("host") != "canonical"
+    ):
+        return RedirectResponse(bounce, status_code=302)
+
+    registered = _redirect_uri_registered(redirect)
+
+    # The custom host is configured but Google does not know its callback
+    # yet. Finish the sign-in on the canonical host instead of failing.
+    if not registered and origin != canonical:
+        return RedirectResponse(bounce, status_code=302)
+
+    if not registered:
         audit(
             "auth.login_failed",
             reason="redirect_mismatch",
             client=request.client.host if request.client else None,
             method="google",
         )
-        encoded = urllib.parse.quote(redirect_uri(), safe="")
+        encoded = urllib.parse.quote(redirect, safe="")
         return RedirectResponse(
-            f"{frontend_url()}/?auth=redirect_mismatch&redirect_uri={encoded}",
+            f"{canonical}/?auth=redirect_mismatch&redirect_uri={encoded}",
             status_code=302,
         )
 
@@ -226,7 +292,7 @@ def google_login(request: Request) -> RedirectResponse:
     params = urllib.parse.urlencode(
         {
             "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
-            "redirect_uri": redirect_uri(),
+            "redirect_uri": redirect,
             "response_type": "code",
             "scope": "openid email profile",
             "state": state,
@@ -269,7 +335,9 @@ def google_callback(
                 "code": code,
                 "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
                 "client_secret": os.getenv("GOOGLE_CLIENT_SECRET", ""),
-                "redirect_uri": redirect_uri(),
+                # Must equal the redirect_uri used to start the flow, which
+                # is this same callback origin.
+                "redirect_uri": redirect_uri(request),
                 "grant_type": "authorization_code",
             }
         ).encode()
@@ -328,7 +396,9 @@ def google_callback(
     db.refresh(user)
 
     token = _create_session(db, user)
-    response = RedirectResponse(f"{frontend_url()}/app", status_code=302)
+    # Stay on the host that started the sign-in; the state check above proves
+    # this callback came from our own flow.
+    response = RedirectResponse(f"{request_origin(request)}/app", status_code=302)
     _set_session_cookie(response, token, request)
     response.delete_cookie(STATE_COOKIE, path="/")
     audit(
