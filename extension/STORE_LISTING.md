@@ -370,12 +370,12 @@ Release Notes (public, appears on the detail page):
 ```text
 1.0.3 — new home at liveit.site
 
-- The add-on now works on liveit.site, the new public home of Liveit. The
-  previous address (liveit.fastapicloud.dev) keeps working.
-- Tracking, focus mode and syncing are unchanged.
+- Liveit now works on liveit.site, the new public home. The previous address (liveit.fastapicloud.dev) keeps working.
+- Focus mode is more reliable: stopping a block releases tabs immediately, and blocked pages no longer carry the original page path or query.
+- Tracking stays accurate across sleep, multiple windows and midnight.
+- Still hostnames only — no page content, full URLs or credentials.
 
-Self-hosting Liveit? Set your backend URL in the add-on Settings and approve the
-permission prompt once.
+Self-hosting Liveit? Set your backend URL in the add-on Settings and approve the permission prompt once.
 ```
 
 1.0.2 was the permission-cleanup release: the add-on stopped requesting access
@@ -385,16 +385,22 @@ Notes to Reviewer (private):
 
 ```text
 CHANGE IN 1.0.3
-The only change is host access: the package now declares
-https://liveit.site/* as well as https://liveit.fastapicloud.dev/*, because
-the app's public home moved to liveit.site and both names serve the same
-deployment and database. The localhost:7180, localhost:8180, 127.0.0.1:7180
+Permissions: the package now declares host access for https://liveit.site/* in
+addition to https://liveit.fastapicloud.dev/*, because the app's public home
+moved to liveit.site and both names serve the same deployment and database.
+No other permission changed; the localhost:7180, localhost:8180, 127.0.0.1:7180
 and 127.0.0.1:8180 origins stay out of the uploaded package, and the
 https://*.fastapicloud.dev/* wildcard remains narrowed to the one host.
 Those localhost origins remain in the source tree only so developers can load
 the unpacked extension against a local backend; build.sh strips them from both
-store zips and fails if any remain. No tracking, storage, sync or focus-mode
-behavior changed.
+store zips and fails if any remain.
+
+Behavior: bug fixes only, no new data collection or transmission. Focus-lock
+refreshes can no longer overwrite a stop; blocked-page URLs carry only the
+blocked origin (scheme + host, never path or query) for the release target;
+day totals and clearing the live session are written together so a span cannot
+be counted twice; a resumed visit after sleep counts as one visit; only the
+focused tab triggers a flush.
 
 EXACT BUILD STEPS (run from the root of the source archive)
 1. Unzip the source archive.
