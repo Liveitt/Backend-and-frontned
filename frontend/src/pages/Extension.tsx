@@ -89,6 +89,7 @@ export function ExtensionPage() {
   };
 
   const isChrome = platform.isChromium && !platform.isEdge;
+  const isDesktop = !platform.isMobile;
   const primary = platform.isFirefox
     ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
     : isChrome
@@ -140,7 +141,13 @@ export function ExtensionPage() {
             </div>
             <span className="badge">
               <Globe2 size={11} />{" "}
-              {platform.isFirefox ? "Firefox" : isChrome ? "Chrome" : "Edge"}
+              {!isDesktop
+                ? "Desktop"
+                : platform.isFirefox
+                  ? "Firefox"
+                  : isChrome
+                    ? "Chrome"
+                    : "Edge"}
             </span>
           </div>
 
@@ -151,25 +158,31 @@ export function ExtensionPage() {
                   ? "Connected"
                   : detected
                     ? "Installed · connecting"
-                    : "Recommended for this browser"}
+                    : !isDesktop
+                      ? "Desktop only"
+                      : "Recommended for this browser"}
               </span>
               <strong>
                 {linked
                   ? "This browser is ready"
                   : detected
                     ? "Extension detected"
-                    : primary.label}
+                    : !isDesktop
+                      ? "Install it on your laptop"
+                      : primary.label}
               </strong>
               <p>
                 {linked
                   ? "Site tracking and focus blocking are active. Nothing else to set up."
                   : detected
                     ? "Liveit is connecting this browser to your account automatically."
-                    : platform.isFirefox
-                      ? "One click from Mozilla Add-ons — it stays installed and updates itself."
-                      : isChrome
-                        ? "One click from the Chrome Web Store — it stays installed and updates itself."
-                        : "Unzip it, load it once, and leave it running."}
+                    : !isDesktop
+                      ? "The extension runs in Chrome, Edge and Firefox on a computer. Open Liveit on your laptop to install it — the Android app is coming later."
+                      : platform.isFirefox
+                        ? "One click from Mozilla Add-ons — it stays installed and updates itself."
+                        : isChrome
+                          ? "One click from the Chrome Web Store — it stays installed and updates itself."
+                          : "Unzip it, load it once, and leave it running."}
               </p>
             </div>
             <div className="setup-download-actions">
@@ -233,6 +246,11 @@ export function ExtensionPage() {
                   )}
                 </>
               )}
+              {!isDesktop && !linked && !detected && (
+                <span className="field-hint">
+                  Open liveit.fastapicloud.dev on a laptop to install.
+                </span>
+              )}
             </div>
           </div>
         </motion.section>
@@ -262,7 +280,13 @@ export function ExtensionPage() {
               </p>
             </div>
           </div>
-          {platform.isFirefox ? (
+          {!isDesktop ? (
+            <p className="empty-note">
+              Browsers on a phone cannot install Liveit. Open this page on your
+              laptop, install the extension once, and the dashboard will fill
+              automatically. The Android app is coming later.
+            </p>
+          ) : platform.isFirefox ? (
             <ol className="browser-steps">
               <li>
                 <span>01</span>
