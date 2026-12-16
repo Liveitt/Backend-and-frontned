@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, with_loader_criteria
 from .core.audit import audit
 from .core.settings import settings
 from .models import AuthSession, Device, Profile, User, UserOwned
+from .timeutil import utcnow
 
 _current_user_id: ContextVar[int | None] = ContextVar(
     "liveit_current_user_id", default=None
@@ -73,6 +74,11 @@ def maybe_user_id() -> int | None:
     return _current_user_id.get()
 
 
+def clear_user_scope() -> Token:
+    """Run the following queries across every account (platform aggregates)."""
+    return _current_user_id.set(None)
+
+
 def current_user_id() -> int:
     user_id = _current_user_id.get()
     if user_id is None:
@@ -106,7 +112,7 @@ def issue_device_token(db: Session, user_id: int, name: str) -> tuple[Device, st
         name=(name.strip() or "Device")[:80],
         token_hash=hash_token(raw),
         token_hint=token_hint(raw),
-        expires_at=datetime.utcnow()
+        expires_at=utcnow()
         + timedelta(days=settings.DEVICE_TOKEN_DAYS),
     )
     db.add(device)
@@ -142,7 +148,7 @@ def device_from_token(
     if device is None:
         return None, None, "invalid"
 
-    now = datetime.utcnow()
+    now = utcnow()
     if device.expires_at is not None and device.expires_at < now:
         # Sliding inactivity expiry. The dashboard re-pairs automatically on
         # the next sync, so an active device never notices.
@@ -151,7 +157,7 @@ def device_from_token(
     if not device_id:
         return None, device, "device-required"
 
-    now = datetime.utcnow()
+    now = utcnow()
     if device.device_id is None:
         device.device_id = device_id
         device.last_seen = now
@@ -200,7 +206,7 @@ def session_user_from_request(request: Request, db: Session) -> User | None:
     row = db.scalar(
         select(AuthSession).where(AuthSession.token_hash == hash_token(token))
     )
-    if row is None or row.expires_at < datetime.utcnow():
+    if row is None or row.expires_at < utcnow():
         return None
     return db.get(User, row.user_id)
 

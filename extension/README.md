@@ -6,11 +6,18 @@ aggregate to your own Liveit backend.
 
 ## Install
 
-### Chrome / Edge (free, permanent)
+### Chrome (free, permanent)
+
+1. Open the Liveit listing on the
+   [Chrome Web Store](https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad)
+   and choose **Add to Chrome**.
+2. Approve the permissions. It stays installed and updates itself.
+
+### Edge (free, unpacked until the Edge Add-ons listing is live)
 
 1. Download `liveit-browser-extension.zip` from the dashboard
    (`/liveit-browser-extension.zip`) and unzip it.
-2. Open `chrome://extensions` (or `edge://extensions`).
+2. Open `edge://extensions`.
 3. Turn on **Developer mode**.
 4. Choose **Load unpacked** and select the unzipped folder.
 5. Pin the extension if you want the badge and popup visible.

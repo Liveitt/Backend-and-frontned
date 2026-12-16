@@ -19,6 +19,23 @@ export const EXTENSION_SKIP_KEY = "liveit.extension.skip";
 export const FIREFOX_ADDON_URL =
   "https://addons.mozilla.org/firefox/addon/liveit/";
 
+/** Public Chrome Web Store listing (the same Chromium build works in Edge). */
+export const CHROME_STORE_URL =
+  "https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad";
+
+/** Which store listing applies to the browser the visitor is using. */
+export function extensionStoreUrl(platform: {
+  isFirefox: boolean;
+}): string {
+  return platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL;
+}
+
+export function extensionStoreLabel(platform: {
+  isFirefox: boolean;
+}): string {
+  return platform.isFirefox ? "Firefox Add-ons" : "Chrome Web Store";
+}
+
 /** Set by extension/bridge.js at document_start on every Liveit page. */
 const MARKER = "liveitExtension";
 const PING_TIMEOUT_MS = 900;
@@ -196,6 +213,10 @@ export function ensureExtensionPaired(
   const existing = pending.get(account);
   if (existing) return existing;
 
+  // Clear the in-flight entry on every outcome, including the early returns
+  // below. Clearing it only inside the pairing try/finally cached a "missing"
+  // or "paired" result for the whole session, so an extension installed later
+  // was never paired automatically.
   const task = (async (): Promise<"paired" | "missing" | "error"> => {
     const link = await getExtensionLink();
     if (!link) return "missing";
@@ -234,10 +255,9 @@ export function ensureExtensionPaired(
         }).catch(() => undefined);
         setPairRetryAt(account, Date.now() + PAIR_RETRY_MS);
       }
-      pending.delete(account);
     }
     return paired ? "paired" : "error";
-  })();
+  })().finally(() => pending.delete(account));
   pending.set(account, task);
   return task;
 }

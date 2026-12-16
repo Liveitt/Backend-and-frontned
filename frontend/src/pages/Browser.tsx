@@ -23,6 +23,7 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useApi } from "../hooks";
 import { useAuth } from "../auth";
 import {
+  CHROME_STORE_URL,
   FIREFOX_ADDON_URL,
   ensureExtensionPaired,
   useExtensionStatus,
@@ -35,6 +36,7 @@ type LinkState = "checking" | "paired" | "error";
 
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);
+  const isChrome = platform.isChromium && !platform.isEdge;
   const { user } = useAuth();
   const extension = useExtensionStatus();
   const [link, setLink] = useState<LinkState>("checking");
@@ -306,22 +308,25 @@ function BrowserSetup() {
           </p>
         </div>
         <div className="setup-actions">
-          {platform.isFirefox ? (
+          {platform.isFirefox || isChrome ? (
             <>
               <a
                 className="btn btn-primary"
-                href={FIREFOX_ADDON_URL}
+                href={platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL}
                 target="_blank"
                 rel="noreferrer"
               >
-                <ExternalLink size={14} /> Add to Firefox
+                <ExternalLink size={14} />{" "}
+                {platform.isFirefox ? "Add to Firefox" : "Add to Chrome"}
               </a>
               <a
                 className="btn"
-                href="/liveit-browser-extension.zip"
-                download
+                href={platform.isFirefox ? CHROME_STORE_URL : FIREFOX_ADDON_URL}
+                target="_blank"
+                rel="noreferrer"
               >
-                <Download size={14} /> Chrome / Edge build
+                <ExternalLink size={14} />{" "}
+                {platform.isFirefox ? "Chrome Web Store" : "Firefox Add-ons"}
               </a>
             </>
           ) : (
@@ -331,10 +336,15 @@ function BrowserSetup() {
                 href="/liveit-browser-extension.zip"
                 download
               >
-                <Download size={14} /> Download extension
+                <Download size={14} /> Download for Edge
               </a>
-              <a className="btn" href="/liveit-firefox.zip" download>
-                <Download size={14} /> Firefox build
+              <a
+                className="btn"
+                href={FIREFOX_ADDON_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={14} /> Firefox Add-ons
               </a>
             </>
           )}
@@ -354,10 +364,16 @@ function BrowserSetup() {
                   <em>Add to Firefox</em> and approve the permissions. It stays
                   installed and updates itself.
                 </p>
+              ) : isChrome ? (
+                <p>
+                  Open the Liveit page on the Chrome Web Store, choose{" "}
+                  <em>Add to Chrome</em> and approve the permissions. It stays
+                  installed and updates itself.
+                </p>
               ) : (
                 <p>
-                  Download the zip and unzip it. In Chrome or Edge open{" "}
-                  <code>chrome://extensions</code>, turn on Developer mode,
+                  Download the zip and unzip it. In Edge open{" "}
+                  <code>edge://extensions</code>, turn on Developer mode,
                   choose <em>Load unpacked</em> and select the unzipped folder.
                 </p>
               )}

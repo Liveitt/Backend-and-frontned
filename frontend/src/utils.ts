@@ -92,6 +92,7 @@ export interface ClientPlatform {
   isDesktop: boolean;
   isFirefox: boolean;
   isChromium: boolean;
+  isEdge: boolean;
   backendOrigin: string;
 }
 
@@ -108,6 +109,7 @@ export function clientPlatform(): ClientPlatform {
     Boolean(userAgentData?.mobile) ||
     /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   const isFirefox = /Firefox\/|FxiOS\//i.test(ua);
+  const isEdge = !isFirefox && /Edg\//i.test(ua);
   const isChromium = !isFirefox && /Chrome\/|Chromium\/|Edg\//i.test(ua);
   const backendOrigin =
     typeof window === "undefined" ? "" : window.location.origin;
@@ -117,6 +119,7 @@ export function clientPlatform(): ClientPlatform {
     isDesktop: !isMobile,
     isFirefox,
     isChromium,
+    isEdge,
     backendOrigin,
   };
 }

@@ -20,7 +20,7 @@ class DeviceCreate(BaseModel):
 def _iso_utc(value: datetime | None) -> str | None:
     """Serialise a naive-UTC device timestamp with an explicit offset.
 
-    ``created_at``/``last_seen`` are written with ``datetime.utcnow()`` (no
+    ``created_at``/``last_seen`` are written with ``utcnow()`` (no
     tzinfo); without the ``Z`` the browser parses them as local time and the
     Settings "last seen" line is shifted by the client's UTC offset.
     """

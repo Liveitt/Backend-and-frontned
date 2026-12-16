@@ -6,7 +6,7 @@ import { useLocation } from "react-router-dom";
 
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { FIREFOX_ADDON_URL } from "../extension";
+import { CHROME_STORE_URL, FIREFOX_ADDON_URL } from "../extension";
 import { LEGAL } from "../legal";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 import { clientPlatform } from "../utils";
@@ -115,6 +115,9 @@ export function FeedbackForm({
 }) {
   const { user } = useAuth();
   const toast = useToast();
+  const platform = clientPlatform();
+  const storeUrl = platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL;
+  const storeName = platform.isFirefox ? "Firefox Add-ons" : "Chrome Web Store";
   const account = user?.id ?? "anon";
   const [rating, setRating] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -162,7 +165,7 @@ export function FeedbackForm({
         </p>
         <a
           className="btn"
-          href={FIREFOX_ADDON_URL}
+          href={storeUrl}
           target="_blank"
           rel="noreferrer"
           onClick={() => {
@@ -170,7 +173,7 @@ export function FeedbackForm({
             onRated?.();
           }}
         >
-          <ExternalLink size={13} /> Rate Liveit on Firefox Add-ons
+          <ExternalLink size={13} /> Rate Liveit on {storeName}
         </a>
       </div>
     );
@@ -205,7 +208,7 @@ export function FeedbackForm({
         </button>
         <a
           className="btn"
-          href={FIREFOX_ADDON_URL}
+          href={storeUrl}
           target="_blank"
           rel="noreferrer"
           onClick={() => {
@@ -213,7 +216,7 @@ export function FeedbackForm({
             onRated?.();
           }}
         >
-          <ExternalLink size={13} /> Rate on Firefox Add-ons
+          <ExternalLink size={13} /> Rate on {storeName}
         </a>
       </div>
       <p className="feedback-note">

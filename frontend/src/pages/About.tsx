@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { LegalLayout, LegalSection } from "../components/LegalLayout";
-import { FIREFOX_ADDON_URL } from "../extension";
+import { CHROME_STORE_URL, FIREFOX_ADDON_URL } from "../extension";
 import { LEGAL } from "../legal";
 
 /**
@@ -85,8 +85,12 @@ export function AboutPage() {
             no credit card, no setup fee.
           </li>
           <li>
+            <a href={CHROME_STORE_URL} target="_blank" rel="noreferrer">
+              Install the Liveit extension for Chrome
+            </a>{" "}
+            from the Chrome Web Store, or{" "}
             <a href={FIREFOX_ADDON_URL} target="_blank" rel="noreferrer">
-              Install the Liveit extension for Firefox
+              add it to Firefox
             </a>{" "}
             from Mozilla Add-ons.
           </li>

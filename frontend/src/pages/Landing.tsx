@@ -277,19 +277,38 @@ export function LandingPage() {
   const [tour, setTour] = useState("browser");
   const [isScrolled, setIsScrolled] = useState(false);
 
-  const authError = new URLSearchParams(window.location.search).get("auth");
-  const failedRedirect = new URLSearchParams(window.location.search).get(
-    "redirect_uri",
-  );
+  // Read the OAuth error once, then strip it from the URL below so a stale
+  // failed-login redirect doesn't keep showing after the user signs in.
+  const [{ authError, failedRedirect }] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      authError: params.get("auth"),
+      failedRedirect: params.get("redirect_uri"),
+    };
+  });
 
   // A completed sign-in must land in the workspace, not on the marketing
   // page with an "Open dashboard" button. The OAuth callback already targets
   // /app, but a slow cookie, a prefetched shell or a redirect through "/"
-  // could leave the authenticated landing page mounted. Send it on.
+  // could leave the authenticated landing page mounted. Send it on even if
+  // the URL still carries an old ?auth= error from an earlier attempt.
   useEffect(() => {
-    if (loading || authError || !user) return;
-    navigate("/app", { replace: true });
-  }, [authError, loading, navigate, user]);
+    if (loading) return;
+    if (user) {
+      navigate("/app", { replace: true });
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("auth") && !params.has("redirect_uri")) return;
+    params.delete("auth");
+    params.delete("redirect_uri");
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [loading, navigate, user]);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/auth/config`, { credentials: "include" })
@@ -321,12 +340,13 @@ export function LandingPage() {
     }
   };
 
-  const message = authError
-    ? failedRedirect
-      ? "Sign-in is temporarily unavailable. Please try again in a moment."
-      : ERRORS[authError] ??
-        "We couldn't complete sign-in. Sign in to try again."
-    : null;
+  const message =
+    !loading && !user && authError
+      ? failedRedirect
+        ? "Sign-in is temporarily unavailable. Please try again in a moment."
+        : ERRORS[authError] ??
+          "We couldn't complete sign-in. Sign in to try again."
+      : null;
   const activeTour = TOUR.find((item) => item.id === tour) ?? TOUR[0];
 
   return (
@@ -357,7 +377,7 @@ export function LandingPage() {
             <a className="landing-nav-link" href="/app">
               Open dashboard
             </a>
-          ) : config?.google ? (
+          ) : !loading && config?.google ? (
             <a className="landing-nav-link" href={`${API_BASE}/api/auth/google/login`}>
               Sign in
             </a>

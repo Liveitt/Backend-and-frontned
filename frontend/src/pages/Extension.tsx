@@ -14,6 +14,7 @@ import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../auth";
 import {
+  CHROME_STORE_URL,
   EXTENSION_SKIP_KEY,
   FIREFOX_ADDON_URL,
   ensureExtensionPaired,
@@ -87,20 +88,19 @@ export function ExtensionPage() {
     navigate("/app", { replace: true });
   };
 
+  const isChrome = platform.isChromium && !platform.isEdge;
   const primary = platform.isFirefox
     ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
-    : {
-        href: "/liveit-browser-extension.zip",
-        label: "Download extension",
-        store: false,
-      };
+    : isChrome
+      ? { href: CHROME_STORE_URL, label: "Add to Chrome", store: true }
+      : {
+          href: "/liveit-browser-extension.zip",
+          label: "Download for Edge",
+          store: false,
+        };
   const secondary = platform.isFirefox
-    ? {
-        href: "/liveit-browser-extension.zip",
-        label: "Chrome / Edge build",
-        store: false,
-      }
-    : { href: "/liveit-firefox.zip", label: "Firefox build", store: false };
+    ? { href: CHROME_STORE_URL, label: "Chrome Web Store", store: true }
+    : { href: FIREFOX_ADDON_URL, label: "Firefox Add-ons", store: true };
 
   return (
     <motion.main className="page">
@@ -131,7 +131,7 @@ export function ExtensionPage() {
           <div className="card-head">
             <div>
               <h2 className="card-title">
-                Step 1 · {platform.isFirefox ? "Install" : "Download"}
+                Step 1 · Install
               </h2>
               <p className="card-sub">
                 Hostnames only. The extension never reads page content, URLs or
@@ -140,7 +140,7 @@ export function ExtensionPage() {
             </div>
             <span className="badge">
               <Globe2 size={11} />{" "}
-              {platform.isFirefox ? "Firefox" : "Chrome / Edge"}
+              {platform.isFirefox ? "Firefox" : isChrome ? "Chrome" : "Edge"}
             </span>
           </div>
 
@@ -167,7 +167,9 @@ export function ExtensionPage() {
                     ? "Liveit is connecting this browser to your account automatically."
                     : platform.isFirefox
                       ? "One click from Mozilla Add-ons — it stays installed and updates itself."
-                      : "Unzip it, load it once, and leave it running."}
+                      : isChrome
+                        ? "One click from the Chrome Web Store — it stays installed and updates itself."
+                        : "Unzip it, load it once, and leave it running."}
               </p>
             </div>
             <div className="setup-download-actions">
@@ -215,9 +217,20 @@ export function ExtensionPage() {
                       <Download size={14} /> {primary.label}
                     </a>
                   )}
-                  <a className="btn" href={secondary.href} download>
-                    <Download size={14} /> {secondary.label}
-                  </a>
+                  {secondary.store ? (
+                    <a
+                      className="btn"
+                      href={secondary.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={14} /> {secondary.label}
+                    </a>
+                  ) : (
+                    <a className="btn" href={secondary.href} download>
+                      <Download size={14} /> {secondary.label}
+                    </a>
+                  )}
                 </>
               )}
             </div>
@@ -236,12 +249,16 @@ export function ExtensionPage() {
                 Step 2 ·{" "}
                 {platform.isFirefox
                   ? "Add it to Firefox"
-                  : "Load it in your browser"}
+                  : isChrome
+                    ? "Add it to Chrome"
+                    : "Load it in Edge"}
               </h2>
               <p className="card-sub">
                 {platform.isFirefox
                   ? "Install from the official Mozilla Add-ons listing — no developer mode."
-                  : "A one-time install that takes about a minute."}
+                  : isChrome
+                    ? "Install from the official Chrome Web Store listing — no developer mode."
+                    : "A one-time install that takes about a minute."}
               </p>
             </div>
           </div>
@@ -276,6 +293,37 @@ export function ExtensionPage() {
                 </p>
               </li>
             </ol>
+          ) : isChrome ? (
+            <ol className="browser-steps">
+              <li>
+                <span>01</span>
+                <p>
+                  Open the{" "}
+                  <a
+                    href={CHROME_STORE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Liveit page on the Chrome Web Store
+                  </a>
+                  .
+                </p>
+              </li>
+              <li>
+                <span>02</span>
+                <p>
+                  Choose <strong>Add to Chrome</strong> and approve the
+                  permissions.
+                </p>
+              </li>
+              <li>
+                <span>03</span>
+                <p>
+                  Pin Liveit to the toolbar. It starts counting as soon as you
+                  browse.
+                </p>
+              </li>
+            </ol>
           ) : (
             <ol className="browser-steps">
               <li>
@@ -285,7 +333,7 @@ export function ExtensionPage() {
               <li>
                 <span>02</span>
                 <p>
-                  Open <code>chrome://extensions</code> and turn on{" "}
+                  Open <code>edge://extensions</code> and turn on{" "}
                   <strong>Developer mode</strong>.
                 </p>
               </li>
@@ -357,7 +405,11 @@ export function ExtensionPage() {
                 {linked
                   ? "Site tracking and focus blocking are ready."
                   : detected
-                    ? "Download the latest build above, reload it in your browser, then refresh this page."
+                    ? platform.isFirefox
+                      ? "Update it from Mozilla Add-ons above, reload it in your browser, then refresh this page."
+                      : isChrome
+                        ? "Update it from the Chrome Web Store above, reload it in your browser, then refresh this page."
+                        : "Download the latest build above, reload it in your browser, then refresh this page."
                     : "Install the extension above, then check again."}
               </span>
             </div>

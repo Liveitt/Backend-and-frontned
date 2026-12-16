@@ -1,29 +1,30 @@
 # Store listings — Liveit
 
-Status: **Firefox 1.0.1 is live on addons.mozilla.org**
-(`https://addons.mozilla.org/firefox/addon/liveit/`, approved 2026-12-11).
-Version **1.0.2** is built and ready to upload: it stops shipping the
-localhost/127.0.0.1 development origins, so store permission lists only show
-`liveit.fastapicloud.dev`. Upload it to both stores to clear the extra hosts
-from the live listings. Chrome/Edge remains ready to submit:
+Status: **Firefox and Chrome are live** (version 1.0.2, approved 2026-12-16).
 
-- Chrome/Edge: `frontend/public/liveit-browser-extension.zip` (served live at
-  `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`)
-- Firefox: live at `https://addons.mozilla.org/firefox/addon/liveit/`. The
-  uploaded file was built from this source tree (verified file-for-file, except
-  the AMO signature files).
+- Firefox: https://addons.mozilla.org/firefox/addon/liveit/
+- Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
+- Edge: package ready, Add-ons listing not submitted yet.
 
-Rebuild both with `bash extension/build.sh` (the script is not executable by
-default). Bump `version` in `extension/manifest.json` first for an update.
+The published packages contain no localhost/127.0.0.1 development origins, so
+the store permission lists only show `liveit.fastapicloud.dev`.
 
-Chrome publishing needs a human: the store developer account belongs to a
-person and costs a one-time $5; AMO is free.
+- Chrome Web Store upload: `frontend/public/liveit-chrome-extension.zip`
+- Website download / Edge upload: `frontend/public/liveit-browser-extension.zip`
+  (served live at `https://liveit.fastapicloud.dev/liveit-browser-extension.zip`)
+- Firefox upload: `frontend/public/liveit-firefox.zip` (the signed AMO copy is
+  built from this source tree, except the AMO signature files).
+
+Rebuild all three with `bash extension/build.sh` (the script is not executable
+by default). Bump `version` in `extension/manifest.json` first for an update.
 
 ---
 
 ## Chrome Web Store listing — Liveit
 
-### What the owner does (about 10 minutes + review wait)
+**Live:** https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
+
+### How to publish an update
 
 1. Go to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
    and sign in with `crzyfprojects@gmail.com`.

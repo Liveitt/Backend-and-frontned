@@ -24,6 +24,8 @@ from fastapi import APIRouter, Query
 
 from ..database import gather
 from ..models import BrowserUsage, DailyStat, Device, FocusSession, User
+from ..scope import clear_user_scope, reset_user_scope
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["metrics"])
 
@@ -54,7 +56,7 @@ def _union_user_ids(*statements) -> object:
 def _build(days: int) -> dict:
     today = date.today()
     start_day = today - timedelta(days=days - 1)
-    start_dt = datetime.utcnow() - timedelta(days=days)
+    start_dt = utcnow() - timedelta(days=days)
 
     def totals(session: Session) -> dict:
         return {
@@ -181,7 +183,7 @@ def _build(days: int) -> dict:
     )
 
     return {
-        "generated_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generated_at": utcnow().isoformat(timespec="seconds") + "Z",
         "window_days": days,
         "start": start_day.isoformat(),
         "end": today.isoformat(),
@@ -202,7 +204,14 @@ def metrics_summary(days: int = Query(30, ge=1, le=365)) -> dict:
     if hit is not None and hit[0] > now:
         return hit[1]
 
-    payload = _build(days)
+    # The signed-in request's user scope would otherwise filter every
+    # UserOwned table down to the caller, and the cache below is shared by all
+    # callers, so one account's numbers would be served to every other one.
+    scope_token = clear_user_scope()
+    try:
+        payload = _build(days)
+    finally:
+        reset_user_scope(scope_token)
     if len(_CACHE) > 8:
         _CACHE.clear()
     _CACHE[days] = (now + _CACHE_SECONDS, payload)

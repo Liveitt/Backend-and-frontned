@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import {
+  CHROME_STORE_URL,
   FIREFOX_ADDON_URL,
   useExtensionStatus,
   useExtensionSync,
@@ -105,6 +106,7 @@ export function WaitingHero({
 export function SetupPage() {
   const navigate = useNavigate();
   const platform = useMemo(clientPlatform, []);
+  const isChrome = platform.isChromium && !platform.isEdge;
   const [browserChecking, setBrowserChecking] = useState(false);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SetupStatus | null>(null);
@@ -282,33 +284,44 @@ export function SetupPage() {
                 <strong>
                   {platform.isFirefox
                     ? "Firefox add-on"
-                    : "Chrome / Edge build"}
+                    : isChrome
+                      ? "Chrome extension"
+                      : "Edge build"}
                 </strong>
                 <p>
                   {platform.isFirefox
                     ? "Install it from Mozilla Add-ons — one click, stays installed, updates itself. Hostnames only — never page content or full URLs."
-                    : "Unzip it, load it once, and leave it running. Hostnames only — never page content or full URLs."}
+                    : isChrome
+                      ? "Install it from the Chrome Web Store — one click, stays installed, updates itself. Hostnames only — never page content or full URLs."
+                      : "Unzip it, load it once, and leave it running. Hostnames only — never page content or full URLs."}
                 </p>
               </div>
               <div className="setup-download-actions">
-                {platform.isFirefox ? (
+                {platform.isFirefox || isChrome ? (
                   <>
                     <a
                       className="btn btn-primary"
-                      href={FIREFOX_ADDON_URL}
+                      href={
+                        platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL
+                      }
                       target="_blank"
                       rel="noreferrer"
                     >
                       <ExternalLink size={14} />
-                      Add to Firefox
+                      {platform.isFirefox ? "Add to Firefox" : "Add to Chrome"}
                     </a>
                     <a
                       className="btn"
-                      href="/liveit-browser-extension.zip"
-                      download
+                      href={
+                        platform.isFirefox ? CHROME_STORE_URL : FIREFOX_ADDON_URL
+                      }
+                      target="_blank"
+                      rel="noreferrer"
                     >
-                      <Download size={14} />
-                      Chrome / Edge
+                      <ExternalLink size={14} />
+                      {platform.isFirefox
+                        ? "Chrome Web Store"
+                        : "Firefox Add-ons"}
                     </a>
                   </>
                 ) : (
@@ -319,11 +332,16 @@ export function SetupPage() {
                       download
                     >
                       <Download size={14} />
-                      Download extension
+                      Download for Edge
                     </a>
-                    <a className="btn" href="/liveit-firefox.zip" download>
-                      <Download size={14} />
-                      Firefox build
+                    <a
+                      className="btn"
+                      href={FIREFOX_ADDON_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={14} />
+                      Firefox Add-ons
                     </a>
                   </>
                 )}
@@ -338,7 +356,9 @@ export function SetupPage() {
                 <strong>
                   {platform.isFirefox
                     ? "Add it to Firefox"
-                    : "Download and load it"}
+                    : isChrome
+                      ? "Add it to Chrome"
+                      : "Download and load it"}
                 </strong>
                 {platform.isFirefox ? (
                   <p>
@@ -346,12 +366,17 @@ export function SetupPage() {
                     permissions, then pin the add-on. Firefox keeps it installed
                     and updates it automatically.
                   </p>
+                ) : isChrome ? (
+                  <p>
+                    Choose <em>Add to Chrome</em> above, approve the
+                    permissions, then pin the extension. Chrome keeps it
+                    installed and updates it automatically.
+                  </p>
                 ) : (
                   <p>
-                    Unzip the download, open{" "}
-                    <code>chrome://extensions</code>, turn on Developer mode,
-                    choose <em>Load unpacked</em> and select the unzipped
-                    folder.
+                    Unzip the download, open <code>edge://extensions</code>,
+                    turn on Developer mode, choose <em>Load unpacked</em> and
+                    select the unzipped folder.
                   </p>
                 )}
               </div>
@@ -378,12 +403,13 @@ export function SetupPage() {
             </li>
           </ol>
 
-          {platform.isFirefox && (
+          {(platform.isFirefox || isChrome) && (
             <div className="setup-callout">
               <Info size={14} />
               <p>
-                Firefox installs Liveit from Mozilla Add-ons, so it stays
-                installed and updates itself — no need to reload it on restart.
+                {platform.isFirefox
+                  ? "Firefox installs Liveit from Mozilla Add-ons, so it stays installed and updates itself — no need to reload it on restart."
+                  : "Chrome installs Liveit from the Chrome Web Store, so it stays installed and updates itself — no need to reload it on restart."}
               </p>
             </div>
           )}

@@ -17,7 +17,7 @@ The web client sends its local date in ``X-Liveit-Date``; the middleware in
 from __future__ import annotations
 
 from contextvars import ContextVar, Token
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 _client_today: ContextVar[date | None] = ContextVar(
     "liveit_client_today", default=None
@@ -54,6 +54,15 @@ def reset_client_today(token: Token) -> None:
 def client_today() -> date:
     """Today's date where the person using the app is sitting."""
     return _client_today.get() or date.today()
+
+
+def utcnow() -> datetime:
+    """Current UTC wall time as a naive datetime.
+
+    Every DateTime column stores naive UTC, so this keeps that contract while
+    avoiding ``datetime.utcnow()``, which is deprecated.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def local_naive(value: datetime) -> datetime:

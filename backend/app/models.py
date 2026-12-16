@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .core.ids import new_public_id
 from .database import Base
+from .timeutil import utcnow
 
 
 class UserOwned:
@@ -72,7 +73,7 @@ class Goal(UserOwned, Base):
     category: Mapped[str] = mapped_column(String(40), default="Work")
     done: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class DayPlan(UserOwned, Base):
@@ -156,7 +157,7 @@ class Device(UserOwned, Base):
     device_id: Mapped[str | None] = mapped_column(
         String(120), nullable=True, index=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Sliding inactivity expiry: renewed whenever the device is used, so an
     # active phone/extension never re-pairs but an abandoned token dies.
@@ -244,7 +245,7 @@ class Feedback(Base):
     page: Mapped[str] = mapped_column(String(160), default="")
     platform: Mapped[str] = mapped_column(String(120), default="")
     emailed: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class User(Base):
@@ -258,8 +259,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120), default="")
     picture: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    last_login: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_login: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class AuthSession(Base):
@@ -274,5 +275,5 @@ class AuthSession(Base):
         String(64), unique=True, index=True
     )
     user_id: Mapped[int] = mapped_column(Integer, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

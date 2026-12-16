@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..scope import ensure_profile
-from ..timeutil import client_today
+from ..timeutil import client_today, utcnow
 from ..models import (
     AppSession,
     AppUsage,
@@ -76,7 +76,7 @@ def export_data(
 
     return {
         "app": "liveit",
-        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "exported_at": utcnow().isoformat() + "Z",
         "range": {
             "days": days,
             "start": start.isoformat(),

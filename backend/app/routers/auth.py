@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..core.audit import audit
 from ..database import get_db
 from ..models import AuthSession, Device, Profile, User
+from ..timeutil import utcnow
 from ..scope import (
     forget_all_sessions,
     forget_session,
@@ -86,14 +87,14 @@ def _user_payload(user: User) -> dict:
 
 
 def _create_session(db: Session, user: User) -> str:
-    db.execute(delete(AuthSession).where(AuthSession.expires_at < datetime.utcnow()))
+    db.execute(delete(AuthSession).where(AuthSession.expires_at < utcnow()))
     token = secrets.token_urlsafe(32)
     db.add(
         AuthSession(
             token=non_secret_placeholder(),
             token_hash=hash_token(token),
             user_id=user.id,
-            expires_at=datetime.utcnow() + timedelta(days=_session_days()),
+            expires_at=utcnow() + timedelta(days=_session_days()),
         )
     )
     db.commit()
@@ -122,7 +123,7 @@ def session_user(db: Session, token: str | None) -> User | None:
     )
     if row is None:
         return None
-    if row.expires_at < datetime.utcnow():
+    if row.expires_at < utcnow():
         db.delete(row)
         db.commit()
         return None
@@ -322,7 +323,7 @@ def google_callback(
     user.name = str(info.get("name") or email.split("@")[0])[:120]
     picture = info.get("picture")
     user.picture = str(picture)[:500] if picture else None
-    user.last_login = datetime.utcnow()
+    user.last_login = utcnow()
     db.commit()
     db.refresh(user)
 
@@ -384,7 +385,7 @@ def logout(
     if (
         profile is not None
         and profile.focus_lock_until is not None
-        and profile.focus_lock_until > datetime.utcnow()
+        and profile.focus_lock_until > utcnow()
     ):
         raise HTTPException(
             status_code=409,

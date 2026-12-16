@@ -52,7 +52,7 @@ from .scope import (
     reset_user_scope,
     set_user_scope,
 )
-from .timeutil import reset_client_today, set_client_today
+from .timeutil import reset_client_today, set_client_today, utcnow
 
 configure_logging()
 logger = get_logger("main")
@@ -736,7 +736,7 @@ def _migrate_legacy_device_tokens() -> None:
                         "name": "Existing device",
                         "hash": token_hash,
                         "hint": hint or "",
-                        "created": datetime.utcnow().strftime(
+                        "created": utcnow().strftime(
                             "%Y-%m-%d %H:%M:%S"
                         ),
                         "revoked": False,
@@ -784,7 +784,7 @@ def _ensure_device_expiry() -> None:
                 "WHERE expires_at IS NULL"
             ),
             {
-                "expires": datetime.utcnow()
+                "expires": utcnow()
                 + timedelta(days=settings.DEVICE_TOKEN_DAYS)
             },
         )
@@ -896,6 +896,15 @@ register_exception_handlers(app)
 _READ_CACHE_TTL = 30.0
 _READ_CACHE_MAX = 128
 _read_cache: dict[str, tuple[float, bytes, str]] = {}
+# Bumped on every write. A read only stores its result if no write landed
+# while it was running; otherwise it would cache pre-write data for the TTL.
+_read_cache_generation = 0
+
+
+def _invalidate_read_cache() -> None:
+    global _read_cache_generation
+    _read_cache_generation += 1
+    _read_cache.clear()
 
 
 @app.middleware("http")
@@ -904,9 +913,10 @@ async def require_session(request: Request, call_next):
         return await call_next(request)
 
     path = request.url.path
+    is_write = request.method != "GET" and path.startswith("/api/")
     # Any write invalidates the read cache so the next GET sees its effect.
-    if request.method != "GET" and path.startswith("/api/"):
-        _read_cache.clear()
+    if is_write:
+        _invalidate_read_cache()
 
     public = (
         path.startswith(PUBLIC_API_PREFIXES)
@@ -952,23 +962,27 @@ async def require_session(request: Request, call_next):
         if hit and hit[0] > time.monotonic():
             return Response(content=hit[1], media_type=hit[2])
 
+    generation = _read_cache_generation
     scope_token = set_user_scope(user_id) if user_id is not None else None
     try:
         response = await call_next(request)
     finally:
         if scope_token is not None:
             reset_user_scope(scope_token)
+        if is_write:
+            _invalidate_read_cache()
 
     if cacheable and response.status_code == 200:
         body = b"".join([chunk async for chunk in response.body_iterator])
         media_type = response.media_type or "application/json"
-        if len(_read_cache) >= _READ_CACHE_MAX:
-            _read_cache.clear()
-        _read_cache[cache_key] = (
-            time.monotonic() + _READ_CACHE_TTL,
-            body,
-            media_type,
-        )
+        if generation == _read_cache_generation:
+            if len(_read_cache) >= _READ_CACHE_MAX:
+                _read_cache.clear()
+            _read_cache[cache_key] = (
+                time.monotonic() + _READ_CACHE_TTL,
+                body,
+                media_type,
+            )
         return Response(content=body, media_type=media_type, status_code=200)
     return response
 

@@ -167,6 +167,46 @@ class SeoAndMetricsTest(unittest.TestCase):
         self.assertNotIn("example.com", body)
         self.assertIn("Aggregate counts only", payload["privacy"])
 
+    def test_metrics_are_platform_wide_and_shared_safely(self) -> None:
+        # A second account's rows must count toward the platform totals, and
+        # the cached snapshot must be identical for every signed-in caller.
+        other_session = f"seo-other-{self.suffix}"
+        with SessionLocal() as db:
+            other = User(
+                google_sub=f"seo-other-{self.suffix}",
+                email=f"seo-other-{self.suffix}@example.com",
+                name="Other",
+                last_login=datetime.utcnow(),
+            )
+            db.add(other)
+            db.commit()
+            db.refresh(other)
+            db.add_all(
+                [
+                    DailyStat(
+                        user_id=other.id,
+                        day=date.today(),
+                        screen_minutes=500,
+                        focus_minutes=0,
+                    ),
+                    AuthSession(
+                        token=None,
+                        token_hash=hash_token(other_session),
+                        user_id=other.id,
+                        expires_at=datetime.utcnow() + timedelta(days=1),
+                    ),
+                ]
+            )
+            db.commit()
+        other_client = TestClient(app)
+        other_client.cookies.set("liveit_session", other_session)
+
+        mine = self.client.get("/api/metrics/summary?days=17").json()["totals"]
+        theirs = other_client.get("/api/metrics/summary?days=17").json()["totals"]
+        self.assertGreaterEqual(mine["screen_minutes"], 120 + 500)
+        self.assertEqual(mine["screen_minutes"], theirs["screen_minutes"])
+        self.assertGreaterEqual(mine["users"], 2)
+
     def test_metrics_validate_the_window(self) -> None:
         self.assertEqual(
             self.client.get("/api/metrics/summary?days=0").status_code, 422

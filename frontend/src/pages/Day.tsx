@@ -66,6 +66,10 @@ export function DayPage() {
   const [showAll, setShowAll] = useState(false);
   const report = useApi<ReportResponse>("/report?days=1");
   const browserReport = useApi<BrowserReport>("/browser?days=1");
+  // Projections need a run of past days; the one-day reports above only hold
+  // today, which made the forecast just repeat today's value.
+  const phoneTrend = useApi<ReportResponse>("/report?days=30");
+  const browserTrend = useApi<BrowserReport>("/browser?days=30");
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
 
@@ -93,7 +97,7 @@ export function DayPage() {
     />
   );
   const bdata = browserReport.data;
-  const bProjection = trailingAverage((bdata?.daily ?? []).map((d) => d.minutes));
+  const bProjection = trailingAverage((browserTrend.data?.daily ?? []).map((d) => d.minutes));
   const bTopSites = (bdata?.domains ?? []).slice(0, 5);
   const bRows = (bdata?.domains ?? []).slice(0, 3).map((site) => ({
     name: site.label || site.domain,
@@ -160,7 +164,7 @@ export function DayPage() {
     });
   }
 
-  const phoneProjection = trailingAverage(daily.map((d) => d.phone));
+  const phoneProjection = trailingAverage((phoneTrend.data?.daily ?? []).map((d) => d.phone));
   const phoneShareTotal = apps.reduce((sum, app) => sum + app.total_minutes, 0);
   const phoneShare = [
     ...apps.slice(0, 7).map((app) => ({

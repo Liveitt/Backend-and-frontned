@@ -20,6 +20,7 @@ from ..core.mailer import send_feedback_email
 from ..database import SessionLocal, get_db
 from ..models import Feedback, User
 from ..scope import maybe_user_id
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["feedback"])
 
@@ -88,7 +89,7 @@ def create_feedback(
         .select_from(Feedback)
         .where(
             Feedback.user_id == user_id,
-            Feedback.created_at >= datetime.utcnow() - FEEDBACK_WINDOW,
+            Feedback.created_at >= utcnow() - FEEDBACK_WINDOW,
         )
     )
     if (recent or 0) >= FEEDBACK_PER_WINDOW:

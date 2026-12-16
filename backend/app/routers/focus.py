@@ -17,7 +17,7 @@ from ..scope import (
     set_user_scope,
 )
 from ..scoring import current_streak, longest_streak
-from ..timeutil import client_today
+from ..timeutil import client_today, utcnow
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -52,7 +52,7 @@ def _allowed_domains(profile: Profile) -> list[str]:
 
 
 def _payload(profile: Profile) -> dict:
-    now = datetime.utcnow()
+    now = utcnow()
     until = profile.focus_lock_until
     active = until is not None and until > now
     remaining = int((until - now).total_seconds()) if active else 0
@@ -98,7 +98,7 @@ def set_focus_lock(
     set_user_scope(user.id)
     profile = ensure_profile(db)
     if payload.active:
-        profile.focus_lock_until = datetime.utcnow() + timedelta(
+        profile.focus_lock_until = utcnow() + timedelta(
             minutes=max(1, payload.minutes)
         )
         profile.focus_lock_label = payload.label.strip() or "Focus"
