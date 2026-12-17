@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 
 interface ApiState<T> {
   data: T | null;
@@ -152,25 +152,52 @@ export function useApi<T>(path: string | null): ApiState<T> {
     }
     setError(null);
 
-    api<T>(path)
-      .then((result) => {
-        if (!alive) return;
-        cache.set(path, result);
-        dataRef.current = result;
-        setData(result);
-        setLoading(false);
-      })
-      .catch((cause: Error) => {
-        if (!alive) return;
-        setLoading(false);
-        // Keep showing the last good response instead of replacing it with an
-        // error screen while the backend is briefly busy.
-        if (cached !== null) return;
-        setError(cause.message);
-      });
+    // A deploy restart, a cold start or a brief network blip can make one
+    // request fail with a network error or a 5xx. Retry a few times with
+    // backoff before showing an error card, so the page heals itself instead
+    // of asking the person to press "Try again" after a couple of seconds.
+    const MAX_RETRIES = 3;
+    let retryTimer = 0;
+    const load = (attempt: number) => {
+      api<T>(path)
+        .then((result) => {
+          if (!alive) return;
+          cache.set(path, result);
+          dataRef.current = result;
+          setData(result);
+          setLoading(false);
+        })
+        .catch((cause: Error) => {
+          if (!alive) return;
+          const status = cause instanceof ApiError ? cause.status : 0;
+          const transient = status === 0 || status >= 500 || status === 429;
+          if (transient && attempt < MAX_RETRIES) {
+            retryTimer = window.setTimeout(
+              () => {
+                if (alive) load(attempt + 1);
+              },
+              1200 * 2 ** attempt,
+            );
+            return;
+          }
+          setLoading(false);
+          // Keep showing the last good response instead of replacing it with
+          // an error screen while the backend is briefly busy.
+          if (cached !== null) return;
+          setError(cause.message);
+        });
+    };
+    load(0);
+
+    // If the connection returns while the page is on an error state, retry
+    // without waiting for a manual reload.
+    const onOnline = () => setNonce((value) => value + 1);
+    window.addEventListener("online", onOnline);
 
     return () => {
       alive = false;
+      window.clearTimeout(retryTimer);
+      window.removeEventListener("online", onOnline);
     };
   }, [path, nonce, cacheEpoch]);
 
