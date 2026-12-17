@@ -8,7 +8,12 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from sqlalchemy import MetaData, UniqueConstraint, inspect, text
 
 from . import seo
@@ -1134,6 +1139,20 @@ async def client_clock(request: Request, call_next):
         return await call_next(request)
     finally:
         reset_client_today(token)
+
+
+@app.middleware("http")
+async def canonical_host_redirect(request: Request, call_next):
+    """Send the www host permanently to the canonical apex."""
+    host = request.headers.get("host", "").split(":", 1)[0].strip().lower()
+    if host == "www.liveit.site":
+        target = f"https://liveit.site{request.url.path}"
+        if request.url.query:
+            target += f"?{request.url.query}"
+        return RedirectResponse(
+            target, status_code=301 if request.method in {"GET", "HEAD"} else 308
+        )
+    return await call_next(request)
 
 
 @app.middleware("http")

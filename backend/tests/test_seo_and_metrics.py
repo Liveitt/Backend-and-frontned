@@ -172,6 +172,51 @@ class SeoAndMetricsTest(unittest.TestCase):
                         "https://liveit.site/tour-browser.png", landing, host
                     )
 
+    def test_spoofed_host_never_becomes_canonical_in_prod(self) -> None:
+        # A foreign Host header (forgotten CNAME, attacker A record) must not
+        # be echoed into canonical/OG/sitemap once the site runs in prod; it
+        # falls back to the canonical origin. Dev still trusts the request so
+        # local tooling and this suite's other tests are unaffected.
+        import app.seo as seo
+        from unittest import mock
+
+        real_getenv = os.getenv
+
+        def no_base_env(name, default=None):
+            if name in {"PUBLIC_BASE_URL", "SITE_URL", "FRONTEND_URL"}:
+                return ""
+            return real_getenv(name, default)
+
+        class _Foreign:
+            base_url = "https://attacker.test/"
+
+        class _Hosted:
+            base_url = "https://liveit.fastapicloud.dev/"
+
+        with mock.patch("app.seo.os.getenv", side_effect=no_base_env):
+            for flag in (True, False):
+                with mock.patch.object(
+                    type(seo.settings),
+                    "is_prod",
+                    new_callable=mock.PropertyMock,
+                    return_value=flag,
+                ):
+                    # A hosted origin always canonicalises regardless of env.
+                    self.assertEqual(seo.base_url(_Hosted()), "https://liveit.site")
+                    # The foreign host is vouched for only outside production.
+                    self.assertEqual(
+                        seo.base_url(_Foreign()),
+                        "https://liveit.site" if flag else "https://attacker.test",
+                    )
+
+    def test_www_redirects_to_canonical_apex(self) -> None:
+        with TestClient(app, base_url="https://www.liveit.site") as client:
+            response = client.get("/privacy?ref=1", follow_redirects=False)
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(
+            response.headers["location"], "https://liveit.site/privacy?ref=1"
+        )
+
     def test_security_txt_is_public(self) -> None:
         response = self.client.get("/.well-known/security.txt")
         self.assertEqual(response.status_code, 200)
