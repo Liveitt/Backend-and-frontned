@@ -31,6 +31,18 @@ const SKIP_HOSTS = new Set([
   "[::1]",
 ]);
 
+/**
+ * Loopback hosts, including the `*.localhost` names Chrome and Firefox
+ * resolve to the local machine. They are skipped by the tracker (a local
+ * dev server is not "browsing") but must NOT be skipped by the focus
+ * lock: anyone running a local server could otherwise browse it freely
+ * during a block. The dashboard's own loopback origin is exempted by
+ * port in focusAllows().
+ */
+function isLoopbackHost(host) {
+  return Boolean(host) && (SKIP_HOSTS.has(host) || host.endsWith(".localhost"));
+}
+
 // Input-idle is not "away": reading an article or watching a video can
 // go minutes without a keystroke. The old 60-second window stopped the
 // counter after the first minute of passive use, so recorded site time
@@ -500,9 +512,24 @@ async function getFocusLock(force = false) {
   return refreshFocusLock();
 }
 
-function focusAllows(host, focus, settings) {
+function focusAllows(host, focus, settings, url) {
   if (!focus?.active) return true;
   if (isDashboardHost(host, settings)) return true;
+  // The dashboard may be opened through any loopback alias (localhost,
+  // 127.0.0.1, [::1]) while the paired backendUrl names another one.
+  // Exempt a loopback target only when the backend is also on loopback
+  // and serves that same port, so any other local server stays blocked.
+  if (url && isLoopbackHost(host) && isLoopbackHost(hostOf(settings.backendUrl))) {
+    try {
+      const target = new URL(url);
+      const backend = new URL(settings.backendUrl);
+      const portOf = (parsed) =>
+        parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+      if (portOf(target) === portOf(backend)) return true;
+    } catch {
+      /* fall through to the allowlist */
+    }
+  }
   return (focus.allowedDomains || []).some((domain) =>
     domainMatches(host, domain),
   );
@@ -559,9 +586,14 @@ async function blockTab(tabId, host, focus, originalUrl) {
 async function enforceFocus(tabId, url) {
   if (!url || isExtensionUrl(url)) return false;
   const host = hostOf(url);
-  if (!host || SKIP_HOSTS.has(host) || host.endsWith(".localhost")) return false;
+  // Non-http(s) schemes have no hostname to show on the blocked page or
+  // to match against the allowlist, and the browser refuses to navigate
+  // chrome:// pages to extension pages at all — they pass through.
+  // Loopback hosts are enforced like any other host below; the tracker's
+  // skip list must never become a focus-lock bypass.
+  if (!host) return false;
   const [settings, focus] = await Promise.all([getSettings(), peekFocusLock()]);
-  if (!focus?.active || focusAllows(host, focus, settings)) return false;
+  if (!focus?.active || focusAllows(host, focus, settings, url)) return false;
   let tab = null;
   try {
     tab = await ext.tabs.get(tabId);

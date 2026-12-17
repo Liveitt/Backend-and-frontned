@@ -236,7 +236,8 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(data.sites["news.example"].minutes, 2, "idle span recorded");
 
   // 6. Focus mode: a blocked site is replaced from the cached lock without a
-  //    network round-trip; allowlisted sites and loopback are left alone.
+  //    network round-trip; allowlisted sites and the dashboard's own
+  //    loopback alias are left alone, every other loopback host is enforced.
   const focusKey = "liveit:focus";
   await globalThis.browser.storage.local.set({
     [focusKey]: {
@@ -284,9 +285,33 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   );
   assert.strictEqual(
     await enforceFocus(7, "http://[::1]:8180/"),
-    false,
-    "IPv6 loopback is skipped",
+    true,
+    "IPv6 loopback is enforced instead of bypassing the lock",
   );
+  // The dashboard may be opened through any loopback alias of the paired
+  // backend; a different local server on another port must not be.
+  await setSettings({ backendUrl: "http://localhost:8181" });
+  await globalThis.browser.storage.local.set({
+    [focusKey]: {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["allowed.test"],
+      backendUrl: "http://localhost:8181",
+      fetchedAt: Date.now(),
+    },
+  });
+  assert.strictEqual(
+    await enforceFocus(9, "http://127.0.0.1:8181/app"),
+    false,
+    "dashboard on a loopback alias is exempt by port",
+  );
+  assert.strictEqual(
+    await enforceFocus(10, "http://127.0.0.1:5173/"),
+    true,
+    "another local server on a different port is blocked",
+  );
+  await setSettings({ backendUrl: "https://backend.test" });
   assert.strictEqual(
     fetchLog.length,
     fetchesBefore,
@@ -294,8 +319,8 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   );
   assert.strictEqual(
     tabUpdates.length,
-    updatesBefore + 1,
-    "only the blocked tab is replaced",
+    updatesBefore + 3,
+    "only the blocked tabs are replaced",
   );
 
   // 7. A stopped lock releases immediately.

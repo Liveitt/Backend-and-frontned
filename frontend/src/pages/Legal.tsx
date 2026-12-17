@@ -569,9 +569,11 @@ export function CookiePolicyPage() {
         </p>
         <p>
           The browser extension stores connection settings, device id, the open
-          visit, focus lock, update flag and daily aggregates (kept up to 90
-          days) in your browser&apos;s extension storage so it can sync and
-          support offline days.
+          visit, focus lock, update flag, an account ownership marker (your
+          account email, so one account&apos;s browsing is never uploaded to
+          another) and daily aggregates (kept up to 90 days) in your
+          browser&apos;s extension storage so it can sync and support offline
+          days.
         </p>
       </LegalSection>
 

@@ -183,13 +183,18 @@ def _ensure_profile_columns() -> None:
 def _ensure_user_isolation() -> None:
     """Forward-only migration from the old shared workspace to per-user rows.
 
-    Existing rows are assigned to the most recently active account, which is
-    the best available owner for the old shared workspace. Every other account
-    starts empty and gets its own profile and device token the first time it
-    signs in.
+    Legacy rows (``user_id IS NULL``) come from the old shared workspace and
+    cannot be attributed to a person, so they are claimed directly into the
+    quarantine account (``user_id = -1``), which no login can match — the
+    behaviour the README documents ("quarantines the old mixed rows").
+    Claiming them for "the most recently active account" first, as this
+    migration used to, meant the follow-up quarantine step moved that
+    account's own legitimate rows too whenever this key ran on a database
+    that already had per-account writes, hiding real history behind -1.
 
-    Returns the account that claimed the legacy (``user_id IS NULL``) rows,
-    so the quarantine step can move exactly those rows and nothing else.
+    Rows that already carry a real ``user_id`` are never touched, so every
+    account keeps its history. Every account starts empty and gets its own
+    profile and device token the first time it signs in.
     """
     data_tables = DATA_TABLES
     inspector = inspect(engine)
@@ -215,56 +220,62 @@ def _ensure_user_isolation() -> None:
                     )
                 )
 
-        owner_id = None
-        if "users" in tables:
-            owner_id = connection.execute(
-                text(
-                    "SELECT id FROM users "
-                    "ORDER BY COALESCE(last_login, created_at) DESC, id DESC "
-                    "LIMIT 1"
+        # Legacy rows go straight to the quarantine account: they came from
+        # the old shared workspace and cannot be attributed to a person.
+        # Rows with a real user_id (per-account writes that already exist)
+        # are deliberately left untouched.
+        for table in data_tables:
+            if table in tables and table != "profile":
+                connection.execute(
+                    text(f"UPDATE {table} SET user_id = -1 WHERE user_id IS NULL")
                 )
+
+        if "profile" in tables:
+            # The old app used a single profile row (id=1). Quarantine the
+            # first unassigned row and leave any stray extra rows
+            # unassigned so the unique user_id index can be created.
+            has_quarantine_profile = connection.execute(
+                text("SELECT id FROM profile WHERE user_id = -1 LIMIT 1")
             ).scalar()
-
-        if owner_id is not None:
-            for table in data_tables:
-                if table in tables and table != "profile":
-                    connection.execute(
-                        text(
-                            f"UPDATE {table} SET user_id = :owner_id "
-                            "WHERE user_id IS NULL"
-                        ),
-                        {"owner_id": owner_id},
+            if has_quarantine_profile is None:
+                legacy_profile = connection.execute(
+                    text(
+                        "SELECT id FROM profile WHERE user_id IS NULL "
+                        "ORDER BY id LIMIT 1"
                     )
-
-            if "profile" in tables:
-                # The old app used a single profile row (id=1). Keep the first
-                # row for the historical owner and leave any stray extra rows
-                # unassigned so the unique user_id index can be created.
-                profile_ids = connection.execute(
-                    text("SELECT id FROM profile ORDER BY id")
-                ).scalars().all()
-                if profile_ids:
+                ).scalar()
+                if legacy_profile is not None:
                     connection.execute(
                         text(
-                            "UPDATE profile SET user_id = :owner_id "
+                            "UPDATE profile SET user_id = -1 "
                             "WHERE id = :profile_id AND user_id IS NULL"
                         ),
-                        {"owner_id": owner_id, "profile_id": profile_ids[0]},
+                        {"profile_id": legacy_profile},
                     )
-                token_ids = connection.execute(
-                    text("SELECT id FROM profile WHERE ingest_token IS NULL")
-                ).scalars().all()
-                for profile_id in token_ids:
-                    connection.execute(
-                        text(
-                            "UPDATE profile SET ingest_token = :token "
-                            "WHERE id = :profile_id"
-                        ),
-                        {
-                            "token": secrets.token_urlsafe(32),
-                            "profile_id": profile_id,
-                        },
-                    )
+
+        # The legacy ingest-token upgrade only applies when real accounts
+        # exist to own the devices; keep it gated exactly as before.
+        has_users = False
+        if "users" in tables:
+            has_users = (
+                connection.execute(text("SELECT id FROM users LIMIT 1")).scalar()
+                is not None
+            )
+        if has_users and "profile" in tables:
+            token_ids = connection.execute(
+                text("SELECT id FROM profile WHERE ingest_token IS NULL")
+            ).scalars().all()
+            for profile_id in token_ids:
+                connection.execute(
+                    text(
+                        "UPDATE profile SET ingest_token = :token "
+                        "WHERE id = :profile_id"
+                    ),
+                    {
+                        "token": secrets.token_urlsafe(32),
+                        "profile_id": profile_id,
+                    },
+                )
 
     # Drop the old single-user uniqueness rules. PostgreSQL can do this
     # directly. SQLite cannot drop a column-level UNIQUE constraint, so a
@@ -340,8 +351,6 @@ def _ensure_user_isolation() -> None:
                         f"ON {table} (user_id)"
                     )
                 )
-
-    return owner_id
 
 
 def _model_unique_column_sets(table) -> set[frozenset[str]]:
@@ -675,24 +684,23 @@ def _ensure_token_hashing() -> None:
             )
 
 
-def _quarantine_legacy_data(run: bool, owner_id: int | None) -> None:
-    """Move the old mixed shared-workspace rows out of every real account.
+def _quarantine_legacy_data() -> None:
+    """Record that the one-time legacy quarantine has been handled.
 
-    The pre-isolation app had one workspace, so its rows cannot be attributed
-    to a specific person. Assigning them to any real account would expose one
-    person's history to another. They are moved to user_id = -1, which no login
-    can match, and left in place for the database owner to export or delete.
-
-    Only the startup that just ran ``_ensure_user_isolation`` knows which rows
-    were legacy: they are exactly the rows that migration claimed for
-    ``owner_id``. Any later startup must not guess — moving "the first
-    profile's" rows would erase a real account's history.
+    The rows themselves are claimed by ``_ensure_user_isolation`` in the
+    same startup: every ``user_id IS NULL`` row goes straight into the
+    quarantine account (``user_id = -1``), which no login can match, and
+    rows that already carry a real ``user_id`` are never touched. This
+    step only stamps ``legacy_quarantine_v1`` so later boots skip the
+    work — including databases that ran the older claim-then-quarantine
+    flow, where the isolation key exists but this marker does not. Those
+    keep whatever attribution the old flow already applied; guessing
+    again here would erase a real account's history.
     """
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     if not tables:
         return
-    data_tables = DATA_TABLES
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -708,36 +716,6 @@ def _quarantine_legacy_data(run: bool, owner_id: int | None) -> None:
         ).scalar()
         if done:
             return
-
-        if run and owner_id is not None and owner_id > 0:
-            for table in data_tables:
-                if table in tables and table != "profile":
-                    connection.execute(
-                        text(
-                            f"UPDATE {table} SET user_id = -1 "
-                            "WHERE user_id = :owner_id"
-                        ),
-                        {"owner_id": owner_id},
-                    )
-            if "profile" in tables:
-                quarantine_profile = connection.execute(
-                    text("SELECT id FROM profile WHERE user_id = -1 LIMIT 1")
-                ).scalar()
-                if quarantine_profile is None:
-                    connection.execute(
-                        text(
-                            "UPDATE profile SET user_id = -1 "
-                            "WHERE user_id = :owner_id"
-                        ),
-                        {"owner_id": owner_id},
-                    )
-                else:
-                    connection.execute(
-                        text(
-                            "DELETE FROM profile WHERE user_id = :owner_id"
-                        ),
-                        {"owner_id": owner_id},
-                    )
 
         connection.execute(
             text(
@@ -937,9 +915,7 @@ async def lifespan(_: FastAPI):
     # unique index, or that index cannot be built on a legacy database.
     _run_once("browser_device_v1", _ensure_browser_device)
     _run_once("browser_seconds_v1", _ensure_browser_seconds)
-    isolation_ran, isolation_owner = _run_once(
-        "user_isolation_v1", _ensure_user_isolation
-    )
+    _run_once("user_isolation_v1", _ensure_user_isolation)
     _run_once("browser_device_index_v2", _ensure_browser_device_index)
     _run_once("token_hashing_v1", _ensure_token_hashing)
     _run_once("device_expiry_v1", _ensure_device_expiry)
@@ -955,7 +931,7 @@ async def lifespan(_: FastAPI):
     # in device_from_token treats as "never expires". This keyed re-run of the
     # idempotent backfill stamps those NULL rows once, then is skipped forever.
     _run_once("device_expiry_backfill_v2", _ensure_device_expiry)
-    _quarantine_legacy_data(isolation_ran, isolation_owner)
+    _quarantine_legacy_data()
     with SessionLocal() as db:
         recompute_daily_stats(db)
     yield
