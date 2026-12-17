@@ -48,6 +48,13 @@ function normalizeDomain(value) {
 function domainMatches(host, candidate) {
   const clean = normalizeDomain(candidate);
   if (!clean || !host) return false;
+  // Refuse allowlist entries carrying a path/query (see background.js): without
+  // this the blocked page would release a site the focus block still covers.
+  const withoutScheme = String(candidate || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "");
+  if (/[/?#]/.test(withoutScheme)) return false;
   return host === clean || host.endsWith(`.${clean}`);
 }
 

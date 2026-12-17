@@ -496,7 +496,7 @@ cd extension
 node --check background.js
 node --check blocked.js
 node --check bridge.js
-node tests/tracking.test.js
+for t in tests/*.test.js; do node "$t"; done
 ```
 
 ---

@@ -23,19 +23,6 @@ export const FIREFOX_ADDON_URL =
 export const CHROME_STORE_URL =
   "https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad";
 
-/** Which store listing applies to the browser the visitor is using. */
-export function extensionStoreUrl(platform: {
-  isFirefox: boolean;
-}): string {
-  return platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL;
-}
-
-export function extensionStoreLabel(platform: {
-  isFirefox: boolean;
-}): string {
-  return platform.isFirefox ? "Firefox Add-ons" : "Chrome Web Store";
-}
-
 /** Set by extension/bridge.js at document_start on every Liveit page. */
 const MARKER = "liveitExtension";
 const PING_TIMEOUT_MS = 900;

@@ -38,7 +38,11 @@ def _streaks(db: Session, today: date, goal: int) -> tuple[int, int]:
     (a user with a 45-minute goal could see "30/30 goal days" next to a
     "0 day streak").
     """
-    rows = db.execute(select(DailyStat.day, DailyStat.focus_minutes)).all()
+    rows = db.execute(
+        select(DailyStat.day, DailyStat.focus_minutes).where(
+            DailyStat.day <= today
+        )
+    ).all()
     days = {row[0] for row in rows if row[1] >= goal}
     return current_streak(days, today), longest_streak(days)
 
@@ -347,7 +351,9 @@ def _app_rows(db: Session, today: date, allowed: set[str]) -> list[dict]:
         .order_by(AppUsage.minutes.desc())
     ).all()
     if not apps:
-        latest = db.scalar(select(func.max(AppUsage.day)))
+        latest = db.scalar(
+            select(func.max(AppUsage.day)).where(AppUsage.day <= today)
+        )
         if latest:
             apps = db.scalars(
                 select(AppUsage)

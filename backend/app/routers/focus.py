@@ -147,7 +147,6 @@ def focus_stats(
     by_weekday = [0] * 7
     for session in sessions:
         day = session.started_at.date()
-        by_day[day]["minutes"] += session.minutes
         by_day[day]["sessions"] += 1
         label = session.label or "Focus"
         by_technique[label]["sessions"] += 1
@@ -157,16 +156,31 @@ def focus_stats(
         # 120-minute block started at 13:59 read as a 13:00-only hour.
         cursor = session.started_at
         block_end = cursor + timedelta(minutes=session.minutes)
+        per_day_seconds: dict[date, float] = defaultdict(float)
         while cursor < block_end:
             boundary = (
                 cursor.replace(minute=0, second=0, microsecond=0)
                 + timedelta(hours=1)
             )
             slice_end = min(block_end, boundary)
-            spanned = int((slice_end - cursor).total_seconds() // 60)
+            seconds = (slice_end - cursor).total_seconds()
+            spanned = int(seconds // 60)
+            per_day_seconds[cursor.date()] += seconds
             by_hour[cursor.hour] += spanned
             by_weekday[cursor.date().weekday()] += spanned
             cursor = slice_end
+        # Split the session's rounded minutes across the days it touched,
+        # keeping sum(daily) equal to total_minutes.
+        parts = {
+            day_key: int(seconds // 60)
+            for day_key, seconds in per_day_seconds.items()
+        }
+        diff = session.minutes - sum(parts.values())
+        if diff and parts:
+            last_key = max(parts)
+            parts[last_key] += diff
+        for day_key, minutes in parts.items():
+            by_day[day_key]["minutes"] += minutes
 
     total_minutes = sum(session.minutes for session in sessions)
     active_days = len(by_day)
@@ -194,7 +208,9 @@ def focus_stats(
     focus_days = {
         row[0]
         for row in db.execute(
-            select(DailyStat.day, DailyStat.focus_minutes)
+            select(DailyStat.day, DailyStat.focus_minutes).where(
+                DailyStat.day <= today
+            )
         ).all()
         if row[1] >= goal
     }

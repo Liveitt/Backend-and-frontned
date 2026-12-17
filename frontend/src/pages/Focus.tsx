@@ -184,14 +184,17 @@ export function FocusPage() {
         )
         .then(() => {
           refreshExtensionFocus();
-          lock.reload();
+          // The focus-lock-changed event below is also delivered to this
+          // page's own listener, which reloads `lock`. Calling lock.reload()
+          // here as well fired two identical GETs on every start/stop, so the
+          // dispatch is the single reload trigger.
           window.dispatchEvent(new Event("liveit:focus-lock-changed"));
         })
         .catch(() => {
           toast("Could not update the focus lock");
         });
     },
-    [lock.reload, technique.name, toast],
+    [technique.name, toast],
   );
 
   useEffect(() => {
@@ -238,19 +241,6 @@ export function FocusPage() {
       label: resumed ? resumed.name : technique.name,
     });
   }, [lock.data, technique.focus, technique.name]);
-
-  // Let the update banner know not to reload the page mid-session.
-  useEffect(() => {
-    const root = document.documentElement;
-    if (lock.data?.active || running) {
-      root.dataset.liveitFocusActive = "1";
-    } else {
-      delete root.dataset.liveitFocusActive;
-    }
-    return () => {
-      delete root.dataset.liveitFocusActive;
-    };
-  }, [lock.data?.active, running]);
 
   // Warn user before leaving page during active focus session
   useEffect(() => {

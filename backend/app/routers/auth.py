@@ -413,6 +413,20 @@ def google_callback(
     user = db.scalar(select(User).where(User.google_sub == sub))
     if user is None:
         user = db.scalar(select(User).where(User.email == email))
+        # A different Google account presenting the same *verified* email must
+        # not inherit an existing account: recycled/reassigned corporate
+        # mailboxes hand a new person the same address, and silently rotating
+        # the victim's google_sub turns a convenience link into a takeover and
+        # a lockout primitive. Only link by email when the account has no
+        # identity bound yet (legacy row); otherwise refuse and flag it.
+        if user is not None and user.google_sub and user.google_sub != sub:
+            audit(
+                "auth.sub_conflict",
+                actor=email,
+                method="google",
+                client=request.client.host if request.client else None,
+            )
+            return _fail("email_taken", request)
     if user is None:
         user = User(google_sub=sub, email=email)
         db.add(user)

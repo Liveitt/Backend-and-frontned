@@ -116,11 +116,22 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             )
             cursor = slice_end
 
+    stat_days = {stat.day for stat in stats}
     for stat in stats:
         apps = apps_by_day.get(stat.day)
+        manual = manual_by_day.get(stat.day, 0)
         if not apps:
-            # No per-app detail to reclassify; preserve the stored totals.
+            # No per-app detail to reclassify; preserve stored screen totals
+            # but still apply manual focus overlap (including cross-midnight).
             stat.raw_screen_minutes = stat.raw_screen_minutes or stat.screen_minutes
+            stat.focus_minutes = min(
+                1440, (stat.focus_app_minutes or 0) + manual
+            )
+            stat.score = focus_score(
+                stat.focus_minutes,
+                stat.screen_minutes,
+                stat.distractions,
+            )
             continue
         focus_app = sum(
             app.minutes
@@ -130,8 +141,7 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
         raw = stat.raw_screen_minutes or stat.screen_minutes
         if not raw:
             raw = sum(app.minutes for app in apps)
-        raw = max(raw, focus_app)
-        manual = manual_by_day.get(stat.day, 0)
+        raw = min(1440, max(raw, focus_app))
 
         stat.raw_screen_minutes = raw
         stat.focus_app_minutes = focus_app
@@ -146,6 +156,28 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             stat.focus_minutes,
             stat.screen_minutes,
             stat.distractions,
+        )
+
+    # Manual focus overlapping into a day with no DailyStat row still needs a
+    # row so reports and streaks see those minutes.
+    for day, minutes in manual_by_day.items():
+        if day in stat_days or minutes <= 0:
+            continue
+        total = min(1440, minutes)
+        db.add(
+            DailyStat(
+                user_id=profile.user_id,
+                day=day,
+                focus_minutes=total,
+                focus_app_minutes=0,
+                screen_minutes=0,
+                raw_screen_minutes=0,
+                distractions=0,
+                reels=0,
+                touches=0,
+                opens=0,
+                score=focus_score(total, 0, 0),
+            )
         )
 
     # Hourly focus follows the allowlist too: the phone writes its own

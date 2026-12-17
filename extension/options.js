@@ -46,27 +46,36 @@ async function send(message) {
   }
 }
 
+// The last values the form was filled from storage. Save sends only fields that
+// changed since these, so a long-open Settings tab cannot overwrite (or wipe) a
+// pairing the dashboard created after the tab loaded.
+let loadedToken = "";
+let loadedBackend = DEFAULT_BACKEND;
+
+function applyStored(value) {
+  loadedBackend = value.backendUrl || DEFAULT_BACKEND;
+  loadedToken = value.token || "";
+  backendUrl.value = loadedBackend;
+  token.value = loadedToken;
+  autoUpdate.checked = value.autoUpdate !== false;
+  if (!loadedToken) {
+    setupGuide.style.display = "block";
+    connectionStatus.textContent =
+      "Not connected yet. Open the dashboard to connect this browser.";
+    connectionStatus.style.color = "#f59e0b";
+  } else {
+    setupGuide.style.display = "none";
+  }
+  setupDashboardLink.href = dashboardFor(loadedBackend);
+}
+
 async function loadSettings() {
   try {
     const stored = await ext.storage.local.get("liveit:settings");
-    const value = stored["liveit:settings"] || {};
-    backendUrl.value = value.backendUrl || DEFAULT_BACKEND;
-    token.value = value.token || "";
-    autoUpdate.checked = value.autoUpdate !== false;
-
-    if (!value.token) {
-      setupGuide.style.display = "block";
-      connectionStatus.textContent =
-        "Not connected yet. Open the dashboard to connect this browser.";
-      connectionStatus.style.color = "#f59e0b";
-    } else {
-      setupGuide.style.display = "none";
-    }
-
-    setupDashboardLink.href = dashboardFor(
-      value.backendUrl || DEFAULT_BACKEND,
-    );
+    applyStored(stored["liveit:settings"] || {});
   } catch {
+    loadedBackend = DEFAULT_BACKEND;
+    loadedToken = "";
     backendUrl.value = DEFAULT_BACKEND;
     token.value = "";
     setupGuide.style.display = "block";
@@ -128,22 +137,26 @@ save.addEventListener("click", async () => {
   } catch {
     /* keep saving: sync will surface a permission failure */
   }
-  const result = await send({
-    type: "liveit-settings",
-    settings: {
-      backendUrl: backendUrl.value.trim() || DEFAULT_BACKEND,
-      token: token.value.trim(),
-      autoUpdate: autoUpdate.checked,
-    },
-  });
+  const nextBackend = backendUrl.value.trim() || DEFAULT_BACKEND;
+  const nextToken = token.value.trim();
+  // Send only credential fields the person actually edited. A long-open tab
+  // must not resubmit a stale (empty or old) token and unpair/down-pair a
+  // connection the dashboard made since the form loaded; autoUpdate and an
+  // untouched token are only written when they differ from storage.
+  const settings = { autoUpdate: autoUpdate.checked };
+  if (nextBackend !== loadedBackend) settings.backendUrl = nextBackend;
+  if (nextToken !== loadedToken) settings.token = nextToken;
+  const result = await send({ type: "liveit-settings", settings });
   save.disabled = false;
   if (!result) {
     connectionStatus.textContent = "Could not save the connection.";
     connectionStatus.style.color = "#ef4444";
     return;
   }
-  backendUrl.value = result.backendUrl || backendUrl.value;
-  token.value = result.token || "";
+  loadedBackend = result.backendUrl || loadedBackend;
+  loadedToken = result.token || "";
+  backendUrl.value = loadedBackend;
+  token.value = loadedToken;
 
   if (result.token) {
     connectionStatus.textContent = "Connection saved. Syncing now…";
@@ -241,3 +254,16 @@ applyUpdate.addEventListener("click", async () => {
 loadSettings();
 refresh();
 setInterval(refresh, 3000);
+
+// Reflect pairing changes made elsewhere (dashboard connect/unpair, a 401 clear)
+// in an already-open tab, so its save can't act on a stale baseline — but never
+// clobber a credential the person is mid-typing.
+if (ext.storage?.onChanged) {
+  ext.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes["liveit:settings"]) return;
+    if (document.activeElement === token || document.activeElement === backendUrl) {
+      return;
+    }
+    applyStored(changes["liveit:settings"].newValue || {});
+  });
+}

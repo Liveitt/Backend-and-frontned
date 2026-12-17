@@ -227,6 +227,11 @@ def resolve_request_user(request: Request, db: Session) -> User:
     """Accept a browser session or a bound device token."""
     user = session_user_from_request(request, db)
     if user is not None:
+        # Scope to the resolved identity here too. The middleware does this for
+        # normal session routes, but a caller on a path the middleware leaves
+        # unscoped would otherwise run the query unscoped and read across every
+        # account through the ORM hook (which is a no-op when scope is unset).
+        set_user_scope(user.id)
         return user
     user, _device, reason = device_from_token(
         db,

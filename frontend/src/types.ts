@@ -507,6 +507,7 @@ export interface AppAnalysis {
     start: string;
     end: string;
     minutes: number;
+    seconds?: number | null;
     app_name?: string;
   }[];
   timeline: {
@@ -518,6 +519,7 @@ export interface AppAnalysis {
       start: string;
       end: string;
       minutes: number;
+      seconds?: number | null;
       app_name: string;
       package: string;
       start_minute: number;

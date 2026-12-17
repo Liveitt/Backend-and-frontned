@@ -358,7 +358,8 @@ function BrowserToday({
                     </span>
                   </div>
                   <div className="today-site-meta">
-                    {site.category} · {formatNumber(site.opens)} check-ins
+                    {site.category} · {formatNumber(site.opens)}{" "}
+                    {site.opens === 1 ? "check-in" : "check-ins"}
                   </div>
                   <div className="today-site-bar">
                     <span

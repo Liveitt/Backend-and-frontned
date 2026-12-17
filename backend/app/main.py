@@ -454,6 +454,27 @@ def _ensure_browser_seconds() -> None:
             )
 
 
+def _ensure_browser_session_seconds() -> None:
+    """Add the exact-seconds column for the browser session rows.
+
+    Sessions used to carry only whole minutes with a one-minute floor, so
+    every sub-minute fragment inflated the duration histogram and the
+    per-site averages. Nullable column: old rows fall back to minutes.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "browser_sessions" not in tables:
+        return
+    columns = {
+        column["name"] for column in inspector.get_columns("browser_sessions")
+    }
+    if "seconds" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE browser_sessions ADD COLUMN seconds INTEGER")
+            )
+
+
 def _ensure_browser_device() -> None:
     """Bucket browser rows per paired device, not just per browser family.
 
@@ -838,12 +859,23 @@ def _ensure_device_expiry() -> None:
         connection.execute(
             text(
                 "UPDATE devices SET expires_at = :expires "
-                "WHERE expires_at IS NULL"
+                "WHERE expires_at IS NULL AND device_id IS NOT NULL"
             ),
             {
                 "expires": utcnow()
                 + timedelta(days=settings.DEVICE_TOKEN_DAYS)
             },
+        )
+        # Unbound rows (fresh mints and migrated legacy tokens) get only
+        # the claim grace, not the full inactivity window: a token nobody
+        # has used yet must not stay claimable for months — the device it
+        # belongs to re-pairs automatically after the first 401.
+        connection.execute(
+            text(
+                "UPDATE devices SET expires_at = :expires "
+                "WHERE expires_at IS NULL AND device_id IS NULL"
+            ),
+            {"expires": utcnow() + devices.UNBOUND_TOKEN_GRACE},
         )
 
 
@@ -915,6 +947,7 @@ async def lifespan(_: FastAPI):
     # unique index, or that index cannot be built on a legacy database.
     _run_once("browser_device_v1", _ensure_browser_device)
     _run_once("browser_seconds_v1", _ensure_browser_seconds)
+    _run_once("browser_session_seconds_v1", _ensure_browser_session_seconds)
     _run_once("user_isolation_v1", _ensure_user_isolation)
     _run_once("browser_device_index_v2", _ensure_browser_device_index)
     _run_once("token_hashing_v1", _ensure_token_hashing)

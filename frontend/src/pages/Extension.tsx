@@ -257,11 +257,6 @@ export function ExtensionPage() {
                   </>
                 )
               )}
-              {!isDesktop && !linked && !detected && (
-                <span className="field-hint">
-                  Open liveit.site on a laptop to install.
-                </span>
-              )}
             </div>
           </div>
         </motion.section>
@@ -276,18 +271,22 @@ export function ExtensionPage() {
             <div>
               <h2 className="card-title">
                 Step 2 ·{" "}
-                {platform.isFirefox
-                  ? "Add it to Firefox"
-                  : isChrome
-                    ? "Add it to Chrome"
-                    : "Load it in Edge"}
+                {!isDesktop
+                  ? "Install it on a laptop"
+                  : platform.isFirefox
+                    ? "Add it to Firefox"
+                    : isChrome
+                      ? "Add it to Chrome"
+                      : "Load it in Edge"}
               </h2>
               <p className="card-sub">
-                {platform.isFirefox
-                  ? "Install from the official Mozilla Add-ons listing — no developer mode."
-                  : isChrome
-                    ? "Install from the official Chrome Web Store listing — no developer mode."
-                    : "A one-time install that takes about a minute."}
+                {!isDesktop
+                  ? "Phone browsers cannot install extensions. Open this page on a laptop."
+                  : platform.isFirefox
+                    ? "Install from the official Mozilla Add-ons listing — no developer mode."
+                    : isChrome
+                      ? "Install from the official Chrome Web Store listing — no developer mode."
+                      : "A one-time install that takes about a minute."}
               </p>
             </div>
           </div>

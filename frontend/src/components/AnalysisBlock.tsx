@@ -359,6 +359,13 @@ export function AnalysisBlock({
         );
   const peakHour = summary.peak_hour ?? 0;
   const peak = data.hourly[peakHour] ?? data.hourly[0];
+  // "Busiest hours" plots check-ins (opens), so its callout must name the
+  // most-CHECK-INS hour, not the most-MINUTES hour (summary.peak_hour) —
+  // otherwise the sentence contradicts the tallest bar in the chart beside it.
+  const checkInPeak = (data.hourly ?? []).reduce(
+    (best, item) => (item.opens > (best?.opens ?? -1) ? item : best),
+    data.hourly[0] ?? { hour: 0, minutes: 0, opens: 0 },
+  );
   const busiestWeekday = [...data.weekdays].sort(
     (left, right) => right.minutes - left.minutes,
   )[0];
@@ -419,7 +426,7 @@ export function AnalysisBlock({
               ) : null
             ) : summary.change_pct === 0 ? (
               <span className="analysis-chip">
-                Same as the previous {data.days} days
+                Same as the previous {data.days} {data.days === 1 ? "day" : "days"}
               </span>
             ) : (
               <span className="analysis-chip">
@@ -430,7 +437,7 @@ export function AnalysisBlock({
                 )}
                 {Math.abs(summary.change_pct)}%{" "}
                 {summary.change_pct > 0 ? "more" : "less"} than the previous{" "}
-                {data.days} days
+                {data.days} {data.days === 1 ? "day" : "days"}
               </span>
             )}
             {summary.best_day && (
@@ -444,7 +451,7 @@ export function AnalysisBlock({
         <div className="analysis-hero-spark" aria-hidden="true">
           <div className="analysis-hero-spark-head">
             <span>Daily time</span>
-            <em>{data.days} days</em>
+            <em>{data.days} {data.days === 1 ? "day" : "days"}</em>
           </div>
           <div className="analysis-hero-spark-body">
             <ResponsiveContainer width="100%" height="100%">
@@ -515,7 +522,7 @@ export function AnalysisBlock({
           <strong>
             <CountUp value={summary.total_minutes} format={formatMinutes} />
           </strong>
-          <em>in {data.days} days</em>
+          <em>in {data.days} {data.days === 1 ? "day" : "days"}</em>
         </div>
         <div>
           <span>Daily average</span>
@@ -562,8 +569,8 @@ export function AnalysisBlock({
         </div>
         <div>
           <span>Peak hour</span>
-          <strong>{hasSessions ? `${hourLabel(peakHour)}:00` : "—"}</strong>
-          <em>{hasSessions ? `${formatNumber(peak?.opens ?? 0)} check-ins` : "no visits"}</em>
+          <strong>{hasSessions && summary.peak_hour != null ? `${hourLabel(peakHour)}:00` : "—"}</strong>
+          <em>{hasSessions && summary.peak_hour != null ? `${formatNumber(peak?.opens ?? 0)} ${(peak?.opens ?? 0) === 1 ? "check-in" : "check-ins"}` : "no visits"}</em>
         </div>
         <div>
           <span>Visits</span>
@@ -694,7 +701,7 @@ export function AnalysisBlock({
 
       <AnalysisChart
         title="Usage over time"
-        subtitle={`Minutes and check-ins · last ${data.days} days`}
+        subtitle={`Minutes and check-ins · last ${data.days} {data.days === 1 ? "day" : "days"}`}
         className="wide"
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -766,8 +773,8 @@ export function AnalysisBlock({
             hasSessions ? (
               <>
                 Most check-ins happen around{" "}
-                <strong>{hourLabel(peakHour)}:00</strong> —{" "}
-                {formatNumber(peak?.opens ?? 0)} in this range.
+                <strong>{hourLabel(checkInPeak.hour)}:00</strong> —{" "}
+                {formatNumber(checkInPeak.opens)} in this range.
               </>
             ) : null
           }

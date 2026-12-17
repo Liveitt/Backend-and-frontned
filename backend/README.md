@@ -408,7 +408,7 @@ backend/
 │       ├── export.py        full JSON export
 │       ├── setup.py         which trackers have synced
 │       └── feedback.py      feedback storage + email + per-account cap
-├── tests/                   unittest suites (61 tests)
+├── tests/                   unittest suites (unittest suites)
 ├── requirements.txt
 ├── pyproject.toml
 └── Dockerfile               multi-stage UI + API image, non-root user

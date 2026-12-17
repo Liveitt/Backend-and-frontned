@@ -58,7 +58,9 @@ export function PatternPanel({
     {
       label: "Active streak",
       value: `${patterns.active_streak}d`,
-      detail: `best ${patterns.longest_streak} days`,
+      detail: `best ${patterns.longest_streak} ${
+        patterns.longest_streak === 1 ? "day" : "days"
+      }`,
     },
     {
       label: "Visit gap",
@@ -91,7 +93,9 @@ export function PatternPanel({
   if (patterns.focus_goal_minutes > 0) {
     metrics.push({
       label: "Focus goal",
-      value: `${patterns.focus_goal_days} days`,
+      value: `${patterns.focus_goal_days} ${
+        patterns.focus_goal_days === 1 ? "day" : "days"
+      }`,
       detail: `${formatMinutes(patterns.focus_goal_minutes)} target`,
     });
   }

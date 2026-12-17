@@ -69,6 +69,8 @@ const FAQ = [
 const ERRORS: Record<string, string> = {
   not_allowed: "This Google account doesn’t have access. Try another account.",
   not_configured: "Sign-in is temporarily unavailable. Please try again later.",
+  email_taken:
+    "This email is already linked to a different Google account. Sign in with that account.",
   error: "We couldn’t complete sign-in. Sign in to try again.",
   state: "Your sign-in session expired. Sign in to continue.",
   redirect_mismatch: "Sign-in is temporarily unavailable. Please try again.",

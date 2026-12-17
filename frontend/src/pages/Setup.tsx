@@ -276,11 +276,13 @@ export function SetupPage() {
                       : "your browser"}
                 </span>
                 <strong>
-                  {platform.isFirefox
-                    ? "Firefox add-on"
-                    : isChrome
-                      ? "Chrome extension"
-                      : "Edge build"}
+                  {platform.isMobile
+                    ? "Desktop browser extension"
+                    : platform.isFirefox
+                      ? "Firefox add-on"
+                      : isChrome
+                        ? "Chrome extension"
+                        : "Edge build"}
                 </strong>
                 <p>
                   {platform.isFirefox
@@ -352,13 +354,21 @@ export function SetupPage() {
               <span className="setup-index">01</span>
               <div className="setup-step-copy">
                 <strong>
-                  {platform.isFirefox
-                    ? "Add it to Firefox"
-                    : isChrome
-                      ? "Add it to Chrome"
-                      : "Download and load it"}
+                  {platform.isMobile
+                    ? "Open on a laptop"
+                    : platform.isFirefox
+                      ? "Add it to Firefox"
+                      : isChrome
+                        ? "Add it to Chrome"
+                        : "Download and load it"}
                 </strong>
-                {platform.isFirefox ? (
+                {platform.isMobile ? (
+                  <p>
+                    Phone browsers cannot install the extension. Open
+                    liveit.site on your laptop, install the extension there, and
+                    the dashboard will fill automatically.
+                  </p>
+                ) : platform.isFirefox ? (
                   <p>
                     Choose <em>Add to Firefox</em> above, approve the
                     permissions, then pin the add-on. Firefox keeps it installed
@@ -401,7 +411,7 @@ export function SetupPage() {
             </li>
           </ol>
 
-          {(platform.isFirefox || isChrome) && (
+          {!platform.isMobile && (platform.isFirefox || isChrome) && (
             <div className="setup-callout">
               <Info size={14} />
               <p>

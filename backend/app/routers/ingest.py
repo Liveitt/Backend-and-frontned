@@ -145,20 +145,26 @@ def ingest_usage(
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)
     # Kept once and used by both the session insert and the hourly focus
-    # derivation below: same filters, one definition of a valid session.
+    # derivation below: same filters, one definition of a valid session. The
+    # day bucket guard mirrors the browser ingest: a session must belong to the
+    # synced day (±1 for a midnight crossing), so a malformed client cannot
+    # stamp a 1999/2030 session under today and corrupt the hour charts while
+    # still returning 200.
     valid_sessions = [
         session
         for session in payload.sessions or []
         if session.end > session.start
         and not _is_private(session.package)
         and session.end - session.start <= MAX_SESSION_SPAN
+        and abs((session.start.date() - day).days) <= 1
+        and abs((session.end.date() - day).days) <= 1
     ]
     focus_apps = [
         app
         for app in safe_apps
         if is_focus_app(app.package, app.category, allowed)
     ]
-    focus_app_minutes = sum(app.minutes for app in focus_apps)
+    focus_app_minutes = min(1440, sum(app.minutes for app in focus_apps))
     raw_screen = payload.screen_minutes
     if raw_screen is None:
         raw_screen = sum(app.minutes for app in safe_apps)
@@ -170,6 +176,19 @@ def ingest_usage(
     screen = max(0, raw_screen - focus_app_minutes)
     manual = manual_focus_minutes(db, day, user_id)
     focus = min(1440, focus_app_minutes + manual)
+
+    # Snapshot previous sessions before replacing them so a cross-midnight
+    # spillover into the following day can be adjusted by the delta instead
+    # of overwriting that day's own recorded focus.
+    old_session_rows = (
+        db.scalars(
+            select(AppSession).where(
+                AppSession.day == day, AppSession.user_id == user_id
+            )
+        ).all()
+        if payload.sessions is not None
+        else []
+    )
 
     # The phone reports the full day's app list, so replace rather than merge.
     db.execute(delete(AppUsage).where(AppUsage.day == day, AppUsage.user_id == user_id))
@@ -227,15 +246,42 @@ def ingest_usage(
         # Re-derive hourly focus from the day's sessions with this
         # account's allowlist whenever the categories are known; the
         # phone's own split stays only as a fallback.
+        category_by_package = {app.package: app.category for app in safe_apps}
         derived = (
             _derived_hourly_focus(
                 valid_sessions,
                 allowed,
-                {app.package: app.category for app in safe_apps},
+                category_by_package,
             )
             if valid_sessions
             else None
         )
+        if derived:
+            derived = {key: min(60, value) for key, value in derived.items()}
+
+        def _spillover(session_rows):
+            spill: dict[tuple[date, int], int] = defaultdict(int)
+            for row in session_rows:
+                category = category_by_package.get(row.package, "Other")
+                if not is_focus_app(row.package, category, allowed):
+                    continue
+                cursor = row.start
+                while cursor < row.end:
+                    boundary = (
+                        cursor.replace(minute=0, second=0, microsecond=0)
+                        + timedelta(hours=1)
+                    )
+                    slice_end = min(row.end, boundary)
+                    spanned = int((slice_end - cursor).total_seconds() // 60)
+                    if (
+                        cursor.date() != day
+                        and abs((cursor.date() - day).days) <= 1
+                    ):
+                        spill[(cursor.date(), cursor.hour)] += spanned
+                    cursor = slice_end
+            return {key: min(60, value) for key, value in spill.items()}
+
+        old_spill = _spillover(old_session_rows) if payload.sessions is not None else {}
         for hour in sorted(buckets):
             bucket = buckets[hour]
             focus_minutes = (
@@ -253,10 +299,17 @@ def ingest_usage(
                 )
             )
         # A session crossing midnight contributes focus to the following
-        # day's clock hours too; write those buckets so reports agree.
+        # day's clock hours too; apply only the delta against the previous
+        # spillover so that day's own synced focus is preserved.
         if derived:
-            for (other_day, other_hour), minutes in derived.items():
-                if other_day == day or minutes <= 0:
+            spill_keys = set(derived) | set(old_spill)
+            for other_day, other_hour in spill_keys:
+                if other_day == day:
+                    continue
+                delta = derived.get((other_day, other_hour), 0) - old_spill.get(
+                    (other_day, other_hour), 0
+                )
+                if delta == 0:
                     continue
                 existing = db.scalar(
                     select(HourlyStat).where(
@@ -271,12 +324,14 @@ def ingest_usage(
                             user_id=user_id,
                             day=other_day,
                             hour=other_hour,
-                            focus_minutes=minutes,
+                            focus_minutes=max(0, delta),
                             screen_minutes=0,
                         )
                     )
                 else:
-                    existing.focus_minutes = minutes
+                    existing.focus_minutes = max(
+                        0, (existing.focus_minutes or 0) + delta
+                    )
 
     if payload.sessions is not None:
         # Real open/close sessions replace any previous sessions for the day.
@@ -302,7 +357,17 @@ def ingest_usage(
                 )
             )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # See the browser ingest: overlapping syncs for the same (user, day)
+        # can collide on the per-day unique indexes after their deletes. Roll
+        # back and ask for a retry rather than 500; the retry converges.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Concurrent sync for the same day; retry",
+        )
     return {
         "ok": True,
         "day": day.isoformat(),

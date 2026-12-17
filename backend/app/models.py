@@ -229,6 +229,12 @@ class BrowserSession(UserOwned, Base):
     start: Mapped[datetime] = mapped_column(DateTime, index=True)
     end: Mapped[datetime] = mapped_column(DateTime)
     minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # Exact recorded span, so a 10-second visit is not reported as a whole
+    # minute in the duration histogram and averages. Nullable for rows
+    # written by older clients; those fall back to minutes.
+    seconds: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=None
+    )
 
 
 

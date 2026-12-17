@@ -443,7 +443,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   //     follow-up sync instead of waiting for the next alarm.
   let releaseFetch;
   let gated = false;
-  const baseFetch = globalThis.fetch;
+  const baseFetchGate = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
     if (!gated && String(url).includes("/api/ingest/browser")) {
       gated = true;
@@ -451,7 +451,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
         releaseFetch = resolve;
       });
     }
-    return baseFetch(url, options);
+    return baseFetchGate(url, options);
   };
   activeUrl = "https://follow.example/";
   await start("follow.example", "follow.example", "Browsing");
@@ -473,7 +473,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     followBody.sites.some((site) => site.domain === "second.example"),
     "follow-up sync carries minutes flushed during the first upload",
   );
-  globalThis.fetch = baseFetch;
+  globalThis.fetch = baseFetchGate;
 
   // 13. Update handling: manual mode marks an update ready and surfaces it in
   //     status without restarting the extension behind the user's back.
@@ -708,6 +708,109 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(normalizeBackend("https://liveit.site/"), "https://liveit.site");
   assert.strictEqual(normalizeBackend("http://localhost:8180"), "http://localhost:8180");
   assert.strictEqual(normalizeBackend(""), "https://liveit.site");
+
+  // 20. domainMatches must not fail open on a malformed allow entry, and
+  //     isDashboardHost must be an exact host (not a suffix) so a foreign
+  //     tenant subdomain is neither focus-exempt nor untracked.
+  assert.strictEqual(domainMatches("github.com", "github.com"), true);
+  assert.strictEqual(domainMatches("gist.github.com", "github.com"), true);
+  assert.strictEqual(domainMatches("github.com", "github.com/other-user"), false);
+  assert.strictEqual(domainMatches("evil.example", "github.com/x"), false);
+  assert.strictEqual(
+    isDashboardHost("liveit.site", { backendUrl: "https://liveit.site" }),
+    true,
+  );
+  assert.strictEqual(
+    isDashboardHost("someone-else.liveit.site", {
+      backendUrl: "https://liveit.site",
+    }),
+    false,
+    "a foreign tenant is not the dashboard host",
+  );
+
+  // 21. A session spanning a UTC-offset change (DST) is split, so the backend —
+  //     which strips the offset via local_naive before comparing start/end —
+  //     never sees a reversed (fall-back drop) or stretched (spring-forward
+  //     double count) wall-clock span. The millisecond total is preserved.
+  const DST_T = Date.parse("2026-11-01T12:00:00");
+  const realOffset = Date.prototype.getTimezoneOffset;
+  Date.prototype.getTimezoneOffset = function () {
+    return this.getTime() < DST_T ? 240 : 300; // -4 -> -5 style fall-back
+  };
+  const dstStart = Date.parse("2026-11-01T11:40:00");
+  const dstEnd = Date.parse("2026-11-01T12:20:00");
+  await writeCurrent({
+    domain: "dst.example",
+    label: "dst.example",
+    category: "Browsing",
+    start: dstStart,
+    lastSeen: dstEnd,
+  });
+  await flush(dstEnd);
+  Date.prototype.getTimezoneOffset = realOffset;
+  const dstData = await readDay(dayKey(new Date(dstStart)));
+  const dstSessions = dstData.sessions.filter((s) => s.domain === "dst.example");
+  assert.ok(
+    dstSessions.length >= 2,
+    "the offset change splits the session into monotone pieces",
+  );
+  for (const s of dstSessions) {
+    assert.ok(
+      s.end.slice(0, 19) > s.start.slice(0, 19),
+      `stripped end after start: ${s.start} -> ${s.end}`,
+    );
+  }
+  assert.strictEqual(
+    dstData.sites["dst.example"].minutes,
+    40,
+    "splitting preserves the millisecond total (40m)",
+  );
+  await flush();
+
+  // 22. status() answers from local storage even when the focus endpoint hangs
+  //     (popup polls every 2.5 s; it must not freeze on a dead/captive network).
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_status",
+    account: "status@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: 1, // stale → a fetch would normally be triggered
+    },
+  });
+  const savedFetch = globalThis.fetch;
+  let releaseHang;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      await new Promise((resolve) => {
+        releaseHang = resolve;
+      });
+    }
+    return savedFetch(url, opts);
+  };
+  let statusResolved = false;
+  const statusP = status().then((v) => {
+    statusResolved = true;
+    return v;
+  });
+  // Yield long enough that the fire-and-forget refresh reaches the hanging
+  // fetch; status() must still resolve without it.
+  await settle();
+  await settle();
+  assert.ok(statusResolved, "status resolves without the focus fetch finishing");
+  const statusValue = await statusP;
+  assert.ok(
+    statusValue && typeof statusValue.totalMinutes === "number",
+    "status returns locally computed numbers",
+  );
+  if (releaseHang) releaseHang();
+  globalThis.fetch = savedFetch;
 
   console.log("tracking tests passed");
 })().catch((error) => {

@@ -108,8 +108,8 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
     if not raw:
         raw = total_app_minutes
 
-    focus_app = stat.focus_app_minutes if stat else computed_focus
-    focus = stat.focus_minutes if stat else computed_focus + manual
+    focus_app = min(1440, stat.focus_app_minutes if stat else computed_focus)
+    focus = min(1440, focus_app + manual)
     screen = stat.screen_minutes if stat else max(0, raw - computed_focus)
 
     apps = [

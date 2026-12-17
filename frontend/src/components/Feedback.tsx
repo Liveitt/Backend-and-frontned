@@ -207,18 +207,20 @@ export function FeedbackForm({
         >
           {sending ? "Sending…" : "Send feedback"}
         </button>
-        <a
-          className="btn"
-          href={storeUrl}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() => {
-            markRated(account);
-            onRated?.();
-          }}
-        >
-          <ExternalLink size={13} /> Rate on {storeName}
-        </a>
+        {!platform.isMobile && (
+          <a
+            className="btn"
+            href={storeUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => {
+              markRated(account);
+              onRated?.();
+            }}
+          >
+            <ExternalLink size={13} /> Rate on {storeName}
+          </a>
+        )}
       </div>
       <p className="feedback-note">
         Goes straight to the Liveit maker. We&apos;ll reply to{" "}

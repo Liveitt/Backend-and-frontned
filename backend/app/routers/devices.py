@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -9,8 +9,17 @@ from ..core.audit import audit
 from ..database import get_db
 from ..models import Device
 from ..scope import current_user_id, issue_device_token
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["devices"])
+
+# A freshly minted token is unbound until the first sync claims it from
+# one install id. Leaving it valid for the full inactivity window would
+# let a stolen copy bind first — and read or poison the account — for
+# months; give it one hour to be claimed instead. The first successful
+# use renews it to the full DEVICE_TOKEN_DAYS window in
+# scope.device_from_token.
+UNBOUND_TOKEN_GRACE = timedelta(minutes=60)
 
 
 class DeviceCreate(BaseModel):
@@ -58,6 +67,9 @@ def create_device(
 ) -> dict:
     user_id = current_user_id()
     device, raw = issue_device_token(db, user_id, payload.name)
+    # Narrow the unbound window: see UNBOUND_TOKEN_GRACE.
+    device.expires_at = utcnow() + UNBOUND_TOKEN_GRACE
+    db.commit()
     audit(
         "device.created",
         user_id=user_id,

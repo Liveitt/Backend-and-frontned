@@ -494,11 +494,22 @@ export function BrowserPage() {
 }
 
 export function BrowserSitesPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const requested = params.get("days") ?? "1";
-  const [days, setDays] = useState(
+  const [days, setDaysState] = useState(
     ["1", "7", "30", "90"].includes(requested) ? requested : "1",
   );
+  const setDays = (value: string) => {
+    setDaysState(value);
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("days", value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
   const navigate = useNavigate();
 
@@ -634,11 +645,22 @@ export function BrowserSitesPage() {
 
 export function BrowserSitePage() {
   const params = useParams<{ domain?: string }>();
-  const [search] = useSearchParams();
-  const [days, setDays] = useState(() => {
+  const [search, setSearch] = useSearchParams();
+  const [days, setDaysState] = useState(() => {
     const value = search.get("days") || "1";
     return ["1", "7", "30", "90", "365"].includes(value) ? value : "1";
   });
+  const setDays = (value: string) => {
+    setDaysState(value);
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set("days", value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   let domain = params.domain ?? "";
   try {

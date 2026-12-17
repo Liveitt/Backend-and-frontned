@@ -1,18 +1,19 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
-`extension/manifest.json` is now **1.0.9**: it includes all fixes from
-1.0.3–1.0.8 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.10**: it builds on all fixes from
+1.0.3–1.0.9 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
 allowlist release, bounded response timeouts) plus the logout-safe unpair
 bridge path gate, blocked-page self-release when its timer ends, single
 midnight open count, backend-URL protocol validation, self-healing
-account-mismatch guard, and tests for the bridge, midnight rollover,
-account mismatch and URL validation. Upload 1.0.9 to both stores; existing
-installs keep syncing through the old host, which serves the same backend
-and data.
+account-mismatch guard, tests for the bridge/rollover/URLs, and 1.0.10's
+credential-race serialization, account-bound owner marker, cache-safe focus
+lock reset on pairing, accurate midnight payload opens and strict URL
+parsing. Upload 1.0.10 to both stores; existing installs keep syncing
+through the old host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -42,7 +43,7 @@ by default). Bump `version` in `extension/manifest.json` first for an update.
 1. Go to the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
    and sign in with `crzyfprojects@gmail.com`.
 2. Pay the one-time $5 developer registration if not done yet.
-3. **Add new item** → upload `frontend/public/liveit-chrome-extension.zip`.
+3. Open the **Liveit** item → **Package → Upload new package** (use **Add new item** only if no listing exists) → upload `frontend/public/liveit-chrome-extension.zip`.
    (It is the same code as `liveit-browser-extension.zip`, with the Firefox-only
    manifest keys removed.)
 4. Complete the **Trader declaration** as **non-trader** (free personal
@@ -157,7 +158,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.3).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.9).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -257,10 +258,10 @@ https://liveit.site/privacy
 
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
-Published as **Liveit 1.0.1** at
-`https://addons.mozilla.org/firefox/addon/liveit/` (approved 2026-12-11).
-**1.0.2** was the permission-cleanup update (no localhost origins in the
-package). **1.0.3** adds `liveit.site` as a host; upload it to replace 1.0.1/1.0.2.
+Live at `https://addons.mozilla.org/firefox/addon/liveit/` (the store currently
+serves 1.0.4). `extension/manifest.json` is now **1.0.9**; upload it to replace
+the older store version. Release notes for 1.0.5–1.0.9 are in the sections
+below.
 
 ### Build and validation (done)
 
@@ -270,7 +271,7 @@ package). **1.0.3** adds `liveit.site` as a host; upload it to replace 1.0.1/1.0
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.3`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.9`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,

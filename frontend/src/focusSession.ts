@@ -44,15 +44,6 @@ export function clearPendingFocus(): void {
   }
 }
 
-/** Read the pending block without removing it. */
-export function hasPendingFocus(): boolean {
-  try {
-    return window.localStorage.getItem(PENDING_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Read and remove the pending block in one step — the Focus page uses
  * this at completion so the shell's periodic flush cannot also log it.

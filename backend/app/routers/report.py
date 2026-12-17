@@ -491,7 +491,11 @@ def daily_report(
         "days": days,
         "start": start.isoformat(),
         "end": actual_today.isoformat(),
-        "has_data": tracked_days > 0,
+        "has_data": bool(
+            usage
+            or sessions
+            or any(_phone_minutes(stat) > 0 for stat in stats)
+        ),
         "tracked_days": tracked_days,
         "summary": summary,
         "patterns": patterns,

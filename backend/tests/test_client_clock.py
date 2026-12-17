@@ -141,6 +141,84 @@ class ClientClockTest(unittest.TestCase):
     def test_client_today_without_header(self) -> None:
         self.assertEqual(client_today(), date.today())
 
+    def test_browser_session_outside_day_bucket_is_skipped(self) -> None:
+        # A malformed client must not be able to stamp sessions from another
+        # era under today's bucket and corrupt first/last-open and the
+        # timeline while still returning 200.
+        today = date.today().isoformat()
+        ingress = self.client.post(
+            "/api/ingest/browser",
+            json={
+                "day": today,
+                "sites": [{"domain": "github.com", "minutes": 10, "opens": 1}],
+                "sessions": [
+                    {
+                        "domain": "github.com",
+                        "start": "1999-01-01T09:00:00",
+                        "end": "1999-01-01T09:30:00",
+                        "minutes": 30,
+                    },
+                    {
+                        "domain": "github.com",
+                        "start": "2030-06-01T10:00:00",
+                        "end": "2030-06-01T11:00:00",
+                        "minutes": 60,
+                    },
+                ],
+            },
+            headers={
+                "X-Liveit-Token": self.token,
+                "X-Liveit-Device": self.device,
+            },
+        )
+        self.assertEqual(ingress.status_code, 200, ingress.text)
+        self.assertEqual(ingress.json()["sessions"], 0)
+
+    def test_usage_daily_totals_are_capped(self) -> None:
+        # Per-app minutes are capped at 1440, but their SUM is not, so 3 apps
+        # of 800 would otherwise store a 2400-minute "day".
+        today = date.today().isoformat()
+        apps = [
+            {
+                "package": f"com.app{i}",
+                "app_name": f"A{i}",
+                "category": "Other",
+                "minutes": 800,
+                "opens": 1,
+                "touches": 0,
+                "reels": 0,
+            }
+            for i in range(3)
+        ]
+        res = self.client.post(
+            "/api/ingest/usage",
+            json={"day": today, "apps": apps},
+            headers={
+                "X-Liveit-Token": self.token,
+                "X-Liveit-Device": self.device,
+            },
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        body = res.json()
+        self.assertLessEqual(body["phone_minutes"], 1440)
+        self.assertLessEqual(body["screen_minutes"], 1440)
+        self.assertLessEqual(body["focus_minutes"], 1440)
+
+    def test_focus_session_start_outside_window_is_rejected(self) -> None:
+        bad = self.client.post(
+            "/api/focus-sessions",
+            json={"minutes": 25, "started_at": "1970-03-04T09:00:00"},
+        )
+        self.assertEqual(bad.status_code, 400, bad.text)
+        good = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 25,
+                "started_at": datetime.now().isoformat(timespec="seconds"),
+            },
+        )
+        self.assertEqual(good.status_code, 201, good.text)
+
 
 if __name__ == "__main__":
     unittest.main()

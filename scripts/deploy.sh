@@ -120,6 +120,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 BUILD_SHA="$(git rev-parse HEAD 2>/dev/null || date +%s)"
+if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then
+  BUILD_SHA="${BUILD_SHA}-dirty"
+fi
 BUILD_INFO="backend/app/build_info.py"
 BUILD_INFO_BACKUP="$(mktemp)"
 cp "$BUILD_INFO" "$BUILD_INFO_BACKUP"

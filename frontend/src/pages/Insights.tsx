@@ -51,6 +51,18 @@ import { formatMinutes, formatNumber, shortDate } from "../utils";
 
 const axisTick = { fill: "#938a7d", fontSize: 10.5 };
 
+/**
+ * Y-axis label for a minutes value. Rounding minutes/60 to whole "h" collapsed
+ * every tick below 30 to "0h" (and 31–45 to "1h"), so a short-sessions chart
+ * looked flat at 0–1h. Show minutes under an hour, else one-decimal hours.
+ */
+const axisTime = (value: number | string) => {
+  const minutes = Number(value);
+  if (minutes < 60) return `${Math.round(minutes)}m`;
+  const hours = minutes / 60;
+  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
+};
+
 function signedMinutes(value: number): string {
   if (value === 0) return "no change";
   return `${value > 0 ? "+" : "-"}${formatMinutes(Math.abs(value))}`;
@@ -538,7 +550,7 @@ export function InsightsPage() {
             </div>
             <div className="insight-compare">
               <span className="insight-compare-label">
-                <Moon size={12} /> After 10pm
+                <Moon size={12} /> {late_night.label || "After 10pm"}
               </span>
               <strong>{formatMinutes(summary.late_night_minutes)}</strong>
               <div className="insight-compare-foot">
@@ -546,7 +558,10 @@ export function InsightsPage() {
                   pct={summary.late_night_delta_pct}
                   goodDirection="down"
                 />
-                <em>{summary.late_night_nights} nights</em>
+                <em>
+                  {summary.late_night_nights}{" "}
+                  {summary.late_night_nights === 1 ? "night" : "nights"}
+                </em>
               </div>
             </div>
           </div>

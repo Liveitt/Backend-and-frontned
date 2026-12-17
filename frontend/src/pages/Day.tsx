@@ -105,8 +105,15 @@ export function DayPage() {
       }
     />
   );
-  const bdata = browserReport.data;
+  const bTodayData = browserReport.data;
   const bTrend = browserTrend.data;
+  // No rows today but completed history exists: show the trend report
+  // instead of the "waiting for first sync" screen.
+  const bdata = bTodayData?.has_data
+    ? bTodayData
+    : bTrend?.has_data
+      ? bTrend
+      : bTodayData;
   const bToday = bTrend?.today ?? localTodayIso();
   const bProjection = trailingAverage(
     bTrend?.daily ?? [],
@@ -114,7 +121,11 @@ export function DayPage() {
     bToday,
   );
   const bTrendSummary = bTrend?.summary;
-  const bTopSites = (bdata?.domains ?? []).slice(0, 5);
+  const bAvgSites = (
+    bTrend?.domains ??
+    bdata?.domains ??
+    []
+  ).slice(0, 5);
   // Trend requests exclude today, so these averages already describe
   // completed days only.
   const bRows = (bTrend?.domains ?? []).slice(0, 3).map((site) => ({
@@ -252,7 +263,11 @@ export function DayPage() {
     if (browserReport.loading) return <PageSkeleton />;
   }
 
-  if (!data.has_data && !browserReport.data?.has_data) {
+  if (
+    !data.has_data &&
+    !browserReport.data?.has_data &&
+    !bTrend?.has_data
+  ) {
     // The phone report loaded (its errors are handled above), so an empty
     // page here with a failed browser fetch is a connection problem, not
     // "nothing synced yet".
@@ -403,8 +418,12 @@ export function DayPage() {
               <div>
                 <h2 className="card-title">Your average laptop day</h2>
                 <p className="card-sub">
-                  Averaged across {bSummary?.active_days ?? 0} browsing{" "}
-                  {(bSummary?.active_days ?? 0) === 1 ? "day" : "days"}
+                  Averaged across{" "}
+                  {(bTrend ? bTrendSummary : bSummary)?.active_days ?? 0}{" "}
+                  browsing{" "}
+                  {((bTrend ? bTrendSummary : bSummary)?.active_days ?? 0) === 1
+                    ? "day"
+                    : "days"}
                 </p>
               </div>
               <Link to="/app/browser" className="btn">
@@ -412,16 +431,30 @@ export function DayPage() {
               </Link>
             </div>
             <div className="forecast-total">
-              <strong>{formatMinutes(bdata?.summary?.active_daily_avg_minutes ?? 0)}</strong>
+              <strong>
+                {formatMinutes(
+                  (bTrend
+                    ? bTrendSummary?.active_daily_avg_minutes
+                    : bSummary?.active_daily_avg_minutes) ?? 0,
+                )}
+              </strong>
               <span>
-                a day · {formatMinutes(bTotal)} in {bTrend?.days ?? bdata?.days ?? 30}{" "}
-                {(bTrend?.days ?? bdata?.days ?? 30) === 1 ? "day" : "days"}
+                {/* average and total must describe the SAME window: use the
+                    30-day trend once it loads, otherwise today only. The old
+                    code paired today's total with bTrend?.days (30) and printed
+                    "45m in 30 days" for a 45-minute day. */}
+                a day ·{" "}
+                {formatMinutes(
+                  (bTrend ? bTrendSummary?.total_minutes : bTotal) ?? 0,
+                )}{" "}
+                in {bTrend?.days ?? bdata?.days ?? 1}{" "}
+                {(bTrend?.days ?? bdata?.days ?? 1) === 1 ? "day" : "days"}
               </span>
             </div>
-            {bTopSites.length > 0 && (
+            {bAvgSites.length > 0 && (
               <ul className="rich-rows">
-                {bTopSites.map((site, index) => {
-                  const max = Math.max(1, ...bTopSites.map((s) => s.minutes));
+                {bAvgSites.map((site, index) => {
+                  const max = Math.max(1, ...bAvgSites.map((s) => s.minutes));
                   const empty = site.minutes <= 0;
                   return (
                     <li
@@ -699,7 +732,7 @@ export function DayPage() {
                   Average per tracked day · tap an app for its full history
                 </p>
               </div>
-              <span className="badge">{apps.length} apps</span>
+              <span className="badge">{apps.length} {apps.length === 1 ? "app" : "apps"}</span>
             </div>
 
             <div className="report-app-list">
@@ -817,7 +850,8 @@ export function DayPage() {
                 <span>a day</span>
               </div>
               <p className="report-habit-unit">
-                {formatNumber(summary.total_reels)} in {summary.period_days} days
+                {formatNumber(summary.total_reels)} in {summary.period_days}{" "}
+                {summary.period_days === 1 ? "day" : "days"}
               </p>
               {summary.top_reel_app && (
                 <div className="report-habit-app">
@@ -861,7 +895,8 @@ export function DayPage() {
                 <span>a day</span>
               </div>
               <p className="report-habit-unit">
-                {formatNumber(summary.total_opens)} in {summary.period_days} days
+                {formatNumber(summary.total_opens)} in {summary.period_days}{" "}
+                {summary.period_days === 1 ? "day" : "days"}
               </p>
               {summary.top_open_app && (
                 <div className="report-habit-app">

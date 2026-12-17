@@ -274,7 +274,7 @@ Install:
 
 - **Firefox:** open the [Liveit listing on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/liveit/) and choose **Add to Firefox**. It stays installed and updates itself.
 - **Chrome:** open the [Liveit listing on the Chrome Web Store](https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad) and choose **Add to Chrome**. It stays installed and updates itself.
-- **Edge:** until the Edge Add-ons listing is live, open `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the `extension/` folder. The same build is on the Chrome Web Store.
+- **Edge:** until the Edge Add-ons listing is live, download `https://liveit.site/liveit-browser-extension.zip`, unzip it, open `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the unzipped folder (the release zip has no localhost origins). The same build is on the Chrome Web Store.
 - **Either browser:** reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
 - Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
@@ -570,7 +570,7 @@ a public instance:
 
 - PostgreSQL (Neon) or SQLite and a single process are deliberate. Everything is sized for one
   person, not a team.
-- The Firefox build is published on addons.mozilla.org and the Chrome build on the Chrome Web Store; Edge still loads the unpacked zip until its Add-ons listing is approved. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
+- The Firefox build is published on addons.mozilla.org and the Chrome build on the Chrome Web Store; Edge still uses the unzipped release package until its Add-ons listing is approved. A browser extension only sees browser tabs, not native desktop apps such as Excel or Finder.
 - Google OAuth requires a Google Cloud OAuth client and an authorized redirect URI; without it,
   the landing says sign-in is not configured until credentials are added.
 - Authentication is per account. Data rows are scoped by `user_id`, and ingest requires a per-user device token; a stolen or modified client can only affect the account whose token it holds.

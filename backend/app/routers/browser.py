@@ -40,6 +40,10 @@ class BrowserSessionPayload(BaseModel):
     start: datetime
     end: datetime
     minutes: int = Field(default=1, ge=1, le=1440)
+    # Exact span from the client, so sub-minute visits keep their real
+    # length in the duration histogram and averages instead of the
+    # one-minute floor. Older clients omit it.
+    seconds: int | None = Field(default=None, ge=0, le=172800)
 
     @field_validator("start", "end")
     @classmethod
@@ -79,6 +83,18 @@ def _usage_seconds(row: BrowserUsage) -> int:
     if value is None:
         return max(0, row.minutes) * 60
     return max(0, value)
+
+
+def _session_minutes(session: BrowserSession) -> float:
+    """Exact session length in minutes.
+
+    Rows that carry seconds (every current client) keep sub-minute
+    precision; rows from older clients fall back to whole minutes.
+    """
+    value = getattr(session, "seconds", None)
+    if value is None:
+        return float(max(0, session.minutes))
+    return max(0, value) / 60
 
 
 def _label(site: BrowserSitePayload) -> str:
@@ -203,6 +219,7 @@ def ingest_browser(
                     start=session.start,
                     end=session.end,
                     minutes=min(1440, session.minutes),
+                    seconds=session.seconds,
                 )
             )
             session_count += 1
@@ -362,6 +379,27 @@ def browser_report(
             row for row in previous_usage if row.domain == only_domain
         ]
 
+    def active_history_days() -> set[date]:
+        # Every distinct day (≤ today) with recorded browser activity, honoring
+        # the domain filter. Streaks must reflect the whole history, not just
+        # the requested window, so an idle "today" (a days=1 report) does not
+        # zero a live streak in the Home widget. Uses a DISTINCT day query
+        # rather than materialising all usage/session rows into ORM objects.
+        stmt = select(BrowserUsage.day).where(
+            BrowserUsage.day <= today,
+            (BrowserUsage.seconds > 0)
+            | (BrowserUsage.seconds.is_(None) & (BrowserUsage.minutes > 0))
+            | (BrowserUsage.opens > 0),
+        )
+        if only_domain:
+            stmt = stmt.where(BrowserUsage.domain == only_domain)
+        day_set = set(db.scalars(stmt.distinct()).all())
+        sess = select(BrowserSession.day).where(BrowserSession.day <= today)
+        if only_domain:
+            sess = sess.where(BrowserSession.domain == only_domain)
+        day_set.update(db.scalars(sess.distinct()).all())
+        return day_set
+
     if not usage and not sessions:
         empty = _empty_report(days, start, today, only_domain)
         empty["today"] = actual_today.isoformat()
@@ -386,7 +424,7 @@ def browser_report(
             late_start=profile.late_night_start if profile else 22,
             late_end=profile.late_night_end if profile else 6,
             week_start=profile.week_start if profile else 0,
-            all_active_days=set(),
+            all_active_days=active_history_days(),
         )
         return empty
 
@@ -462,7 +500,7 @@ def browser_report(
 
     buckets = [0] * len(DURATION_LABELS)
     for session in sessions:
-        minutes = session.minutes
+        minutes = _session_minutes(session)
         if minutes < 1:
             index = 0
         elif minutes <= 5:
@@ -520,7 +558,9 @@ def browser_report(
     for bucket in domains_map.values():
         days_used = len(bucket["days"])
         domain_sessions = sessions_by_domain.get(bucket["domain"], [])
-        session_minutes = [item.minutes for item in domain_sessions]
+        session_minutes = [
+            _session_minutes(item) for item in domain_sessions
+        ]
         previous_seconds = previous_domains.get(bucket["domain"], 0)
         previous_minutes = round(previous_seconds / 60)
         last_used = max(bucket["days"]) if bucket["days"] else None
@@ -557,7 +597,7 @@ def browser_report(
                 )
                 if session_minutes
                 else 0,
-                "longest_session_minutes": max(session_minutes)
+                "longest_session_minutes": round(max(session_minutes))
                 if session_minutes
                 else 0,
                 "sessions_per_active_day": round(
@@ -600,7 +640,9 @@ def browser_report(
         )
     categories.sort(key=lambda item: item["total_minutes"], reverse=True)
 
-    session_minutes = [session.minutes for session in sessions]
+    session_minutes = [
+        _session_minutes(session) for session in sessions
+    ]
     peak_hour = (
         max(range(24), key=lambda hour: hourly_minutes[hour])
         if sessions and max(hourly_minutes) > 0
@@ -659,12 +701,15 @@ def browser_report(
                 "date": cursor.isoformat(),
                 "label": cursor.strftime("%b %d"),
                 "weekday": cursor.strftime("%a"),
-                "total_minutes": sum(item.minutes for item in day_sessions),
+                "total_minutes": round(
+                    sum(_session_minutes(item) for item in day_sessions)
+                ),
                 "sessions": [
                     {
                         "start": item.start.isoformat(),
                         "end": item.end.isoformat(),
                         "minutes": item.minutes,
+                        "seconds": item.seconds,
                         "app_name": item.domain,
                         "package": f"web:{item.domain}",
                         "start_minute": _minute_of_day(item.start, cursor),
@@ -679,31 +724,9 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
-    # Only a set of distinct active days is needed for streaks. Load those
-    # columns with a DISTINCT query instead of materialising every usage/session
-    # row the account has ever synced (devices × up to 2000 sites/day, unbounded
-    # over time) into ORM objects on the hot dashboard path. The predicate
-    # mirrors _usage_seconds(row) > 0 or row.opens > 0: rows from builds that
-    # sent no seconds fall back to minutes.
-    usage_days_stmt = select(BrowserUsage.day).where(
-        BrowserUsage.day <= today,
-        (BrowserUsage.seconds > 0)
-        | (BrowserUsage.seconds.is_(None) & (BrowserUsage.minutes > 0))
-        | (BrowserUsage.opens > 0),
-    )
-    if only_domain:
-        usage_days_stmt = usage_days_stmt.where(
-            BrowserUsage.domain == only_domain
-        )
-    active_days_history = set(db.scalars(usage_days_stmt.distinct()).all())
-    session_history = select(BrowserSession.day).where(
-        BrowserSession.day <= today
-    )
-    if only_domain:
-        session_history = session_history.where(
-            BrowserSession.domain == only_domain
-        )
-    active_days_history.update(db.scalars(session_history.distinct()).all())
+    # Streaks use the whole active-day history (shared helper), not just this
+    # window, so the empty and non-empty paths agree.
+    active_days_history = active_history_days()
 
     patterns = build_patterns(
         start=start,
@@ -773,7 +796,7 @@ def browser_report(
             )
             if session_minutes
             else 0,
-            "longest_session_minutes": max(session_minutes)
+            "longest_session_minutes": round(max(session_minutes))
             if session_minutes
             else 0,
             "session_count": len(sessions),
@@ -804,6 +827,7 @@ def browser_report(
                 "start": session.start.isoformat(),
                 "end": session.end.isoformat(),
                 "minutes": session.minutes,
+                "seconds": session.seconds,
                 "app_name": session.domain,
             }
             for session in recent

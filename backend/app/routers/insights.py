@@ -104,9 +104,13 @@ def _app_buckets(usage: list[AppUsage]) -> dict[str, dict]:
 
 
 def _late_apps(
-    sessions: list[AppSession], late_set: set[int]
+    sessions: list[AppSession],
+    late_set: set[int],
+    late_start: int = 22,
+    late_end: int = 6,
 ) -> list[dict]:
     buckets: dict[str, dict] = {}
+    wraps = late_end <= late_start
     for session in sessions:
         minutes = _late_session_minutes(session, late_set)
         if minutes <= 0:
@@ -121,10 +125,24 @@ def _late_apps(
             },
         )
         bucket["minutes"] += minutes
-        night_day = session.day
-        if session.start.hour < 6 and session.start.hour not in late_set:
-            night_day = session.day - timedelta(days=1)
-        bucket["nights"].add(night_day)
+        # Attribute the session to the night of its first late minute.
+        night_day = None
+        cursor = session.start
+        while cursor < session.end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(session.end, boundary)
+            if cursor.hour in late_set:
+                night_day = (
+                    cursor.date() - timedelta(days=1)
+                    if wraps and cursor.hour < late_end
+                    else cursor.date()
+                )
+                break
+            cursor = slice_end
+        bucket["nights"].add(night_day or session.day)
     rows = [
         {
             "package": bucket["package"],
@@ -531,7 +549,16 @@ def insights(
         "end": today.isoformat(),
         "previous_start": previous_start.isoformat(),
         "previous_end": previous_end.isoformat(),
-        "has_data": bool(stats or usage or sessions),
+        "has_data": bool(
+            usage
+            or sessions
+            or any(
+                (stat.raw_screen_minutes or 0) > 0
+                or (stat.screen_minutes or 0) > 0
+                or (stat.focus_app_minutes or 0) > 0
+                for stat in stats
+            )
+        ),
         "summary": {
             "score": score,
             "previous_score": previous_score,
@@ -599,7 +626,7 @@ def insights(
                 }
                 for hour in late_order
             ],
-            "apps": _late_apps(sessions, late_set),
+            "apps": _late_apps(sessions, late_set, late_start, late_end),
         },
         "habits": {
             "screen_budget": budget,

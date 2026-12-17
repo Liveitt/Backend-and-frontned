@@ -127,7 +127,6 @@ export function DayDetail({
             className="btn btn-icon day-modal-close"
             onClick={onClose}
             aria-label="Close day report"
-            autoFocus
           >
             <X size={16} />
           </button>

@@ -58,13 +58,16 @@ def _build(days: int) -> dict:
     start_day = today - timedelta(days=days - 1)
     # One calendar-day window for both the totals and the daily series.
     start_dt = datetime.combine(start_day, dt_time.min)
+    end_dt = datetime.combine(today + timedelta(days=1), dt_time.min)
 
     def totals(session: Session) -> dict:
         return {
             "users": _count(session, select(func.count(User.id))),
             "new_users": _count(
                 session,
-                select(func.count(User.id)).where(User.created_at >= start_dt),
+                select(func.count(User.id)).where(
+                    User.created_at >= start_dt, User.created_at < end_dt
+                ),
             ),
             "connected_users": _count(
                 session,
@@ -79,13 +82,15 @@ def _build(days: int) -> dict:
             "focus_sessions": _count(
                 session,
                 select(func.count(FocusSession.id)).where(
-                    FocusSession.started_at >= start_dt
+                    FocusSession.started_at >= start_dt,
+                    FocusSession.started_at < end_dt,
                 ),
             ),
             "focus_minutes": _count(
                 session,
                 select(func.coalesce(func.sum(FocusSession.minutes), 0)).where(
-                    FocusSession.started_at >= start_dt
+                    FocusSession.started_at >= start_dt,
+                    FocusSession.started_at < end_dt,
                 ),
             ),
             "screen_minutes": _count(
@@ -105,21 +110,26 @@ def _build(days: int) -> dict:
                         ),
                         0,
                     )
-                ).where(BrowserUsage.day >= start_day),
+                ).where(
+                    BrowserUsage.day >= start_day, BrowserUsage.day <= today
+                ),
             ),
         }
 
     def active_users(session: Session) -> int:
         statement = _union_user_ids(
-            select(User.id.label("uid")).where(User.last_login >= start_dt),
+            select(User.id.label("uid")).where(
+                User.last_login >= start_dt, User.last_login < end_dt
+            ),
             select(DailyStat.user_id.label("uid")).where(
-                DailyStat.day >= start_day
+                DailyStat.day >= start_day, DailyStat.day <= today
             ),
             select(BrowserUsage.user_id.label("uid")).where(
-                BrowserUsage.day >= start_day
+                BrowserUsage.day >= start_day, BrowserUsage.day <= today
             ),
             select(FocusSession.user_id.label("uid")).where(
-                FocusSession.started_at >= start_dt
+                FocusSession.started_at >= start_dt,
+                FocusSession.started_at < end_dt,
             ),
         )
         return _count(session, statement)
@@ -139,24 +149,27 @@ def _build(days: int) -> dict:
                 func.date(User.created_at).label("day"),
                 func.count().label("count"),
             )
-            .where(User.created_at >= start_dt)
+            .where(User.created_at >= start_dt, User.created_at < end_dt)
             .group_by(func.date(User.created_at))
         ).all()
 
         merged = union_all(
             select(
                 DailyStat.day.label("day"), DailyStat.user_id.label("uid")
-            ).where(DailyStat.day >= start_day),
+            ).where(DailyStat.day >= start_day, DailyStat.day <= today),
             select(
                 BrowserUsage.day.label("day"), BrowserUsage.user_id.label("uid")
-            ).where(BrowserUsage.day >= start_day),
+            ).where(BrowserUsage.day >= start_day, BrowserUsage.day <= today),
             select(
                 func.date(FocusSession.started_at).label("day"),
                 FocusSession.user_id.label("uid"),
-            ).where(FocusSession.started_at >= start_dt),
+            ).where(
+                FocusSession.started_at >= start_dt,
+                FocusSession.started_at < end_dt,
+            ),
             select(
                 func.date(User.last_login).label("day"), User.id.label("uid")
-            ).where(User.last_login >= start_dt),
+            ).where(User.last_login >= start_dt, User.last_login < end_dt),
         ).subquery()
         active_rows = session.execute(
             select(

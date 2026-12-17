@@ -207,13 +207,39 @@ function normalizeStoredSessions(sessions) {
 }
 
 function normalizeBackend(value) {
-  const raw = String(value || DEFAULT_BACKEND).trim();
-  const trimmed = raw.replace(/\/+$/, "") || DEFAULT_BACKEND;
-  // Only real web origins: a pasted javascript:/data: value must never
-  // become a link target in the extension's own pages (blocked.html
-  // builds its dashboard href by concatenating this string).
-  if (!/^https?:\/\//i.test(trimmed)) return DEFAULT_BACKEND;
-  return trimmed;
+  const raw = String(value || DEFAULT_BACKEND).trim() || DEFAULT_BACKEND;
+  // Only a real http(s) origin: a pasted javascript:/data: value must never
+  // become a link target in the extension's pages, and a path/query on the
+  // origin would corrupt every API URL and the blocked page's dashboard link.
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return DEFAULT_BACKEND;
+    }
+    if (!parsed.hostname) return DEFAULT_BACKEND;
+    return parsed.origin;
+  } catch {
+    return DEFAULT_BACKEND;
+  }
+}
+
+function parseDataOwner(value) {
+  if (!value) return null;
+  if (typeof value === "string") {
+    return { account: value.trim(), tokenTag: null, backendUrl: "" };
+  }
+  if (typeof value === "object") {
+    return {
+      account: String(value.account || "").trim(),
+      tokenTag: value.tokenTag ? String(value.tokenTag) : null,
+      backendUrl: String(value.backendUrl || "").trim(),
+    };
+  }
+  return null;
+}
+
+function tokenTag(token) {
+  return String(token || "").slice(-8);
 }
 
 function hostOf(url) {
@@ -347,12 +373,27 @@ function normalizeDomain(value) {
 function domainMatches(host, allowed) {
   const clean = normalizeDomain(allowed);
   if (!clean || !host) return false;
+  // A raw entry that still contains a path/query/fragment after the scheme
+  // ("github.com/other-user") is a malformed domain exemption. normalizeDomain
+  // has already collapsed it to "github.com", which would exempt the ENTIRE
+  // domain — a fail-open that exposes far more than the user intended. Refuse
+  // it instead of silently widening; a bare host (or *.host) still matches.
+  const withoutScheme = String(allowed || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "");
+  if (/[/?#]/.test(withoutScheme)) return false;
   return host === clean || host.endsWith(`.${clean}`);
 }
 
 function isDashboardHost(host, settings) {
   const backendHost = hostOf(settings.backendUrl);
-  return Boolean(backendHost && domainMatches(host, backendHost));
+  // Exact host, not a suffix match: the bridge treats other *.liveit.site
+  // subdomains as untrusted foreign tenants, so a suffix match here would let
+  // any of them slip past focus blocking and escape tracking. hostOf() already
+  // lowercases and strips a leading www and the scheme/port, so the dashboard
+  // itself still matches while evil.liveit.site does not.
+  return Boolean(backendHost && host === backendHost);
 }
 
 /**
@@ -669,6 +710,9 @@ function updateDay(day, mutate) {
  * way that cannot be proven to be the same account: the records must
  * never be uploaded under a token that belongs to someone else.
  */
+let trackingEpoch = 0;
+let credentialChanging = false;
+
 function clearLocalBrowsingRecords() {
   return chainDayWrites(async () => {
     const all = await ext.storage.local.get(null);
@@ -721,7 +765,10 @@ function liveSessionMinutes(current, now = Date.now()) {
   );
 }
 
-async function updateBadge(day = dayKey()) {
+async function updateBadge() {
+  // The toolbar badge always represents today, even when an old day is being
+  // synced or flushed after midnight.
+  const day = dayKey();
   const data = await readDay(day);
   const current = await readCurrent();
   // Sum milliseconds before rounding: adding rounded per-site minutes
@@ -735,7 +782,10 @@ async function updateBadge(day = dayKey()) {
     totalMs += Math.max(0, sessionEndMs(current) - current.start);
   }
   const total = Math.round(totalMs / 60_000);
-  const text = total >= 60 ? `${Math.round(total / 60)}h` : total > 0 ? `${total}m` : "";
+  // Floor, not round: rounding showed 90m as "2h" while the popup said "1h
+  // 30m", and a badge that overstates browsing time erodes trust. Truncating
+  // matches the popup and only ever understates.
+  const text = total >= 60 ? `${Math.floor(total / 60)}h` : total > 0 ? `${total}m` : "";
   await ext.action.setBadgeText({ text });
   await ext.action.setBadgeBackgroundColor({ color: "#30d158" });
   try {
@@ -776,6 +826,7 @@ async function activeTab() {
 }
 
 async function flush(endMs = Date.now()) {
+  const epoch = trackingEpoch;
   const current = await readCurrent();
   if (!current) return;
   const start = current.start;
@@ -787,6 +838,31 @@ async function flush(endMs = Date.now()) {
   }
   // A session that crosses midnight must be booked to both days: the old
   // single-day write credited the after-midnight minutes to yesterday.
+  //
+  // It must also be split at a DST offset change. Timestamps are serialized as
+  // local wall clock carrying their offset (localIso), but the backend
+  // normalises with local_naive — it STRIPS the offset before comparing
+  // start/end. Across a fall-back a single session's wall clock goes backwards
+  // (01:50 EDT → 01:20 EST), so end ≤ start and the row is silently dropped;
+  // across a spring-forward the wall-clock span is an hour longer than the real
+  // duration and every range derived from it double-counts. Cutting each
+  // segment so it stays inside one UTC offset makes the stripped wall clock
+  // monotone while leaving the millisecond total (sum of spans) untouched.
+  const offsetAt = (ms) => new Date(ms).getTimezoneOffset();
+  const firstOffsetChange = (from, to) => {
+    // First instant in (from, to] whose local offset differs from from's, or
+    // null when the window is a single offset. Transitions are >a month apart,
+    // so at most one falls inside a ≤1-day window: binary-search for it.
+    if (offsetAt(from) === offsetAt(to)) return null;
+    let lo = from;
+    let hi = to;
+    while (hi - lo > 1) {
+      const mid = lo + Math.floor((hi - lo) / 2);
+      if (offsetAt(mid) !== offsetAt(from)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  };
   const segments = [];
   let cursor = start;
   while (cursor < end) {
@@ -797,11 +873,20 @@ async function flush(endMs = Date.now()) {
       cursorDate.getMonth(),
       cursorDate.getDate() + 1,
     ).getTime();
-    const segmentEnd = Math.min(end, nextMidnight);
+    let segmentEnd = Math.min(end, nextMidnight);
+    let nextCursor = segmentEnd;
+    const change = firstOffsetChange(cursor, segmentEnd);
+    if (change != null) {
+      // Hand the transition instant to the next segment: its wall clock already
+      // carries the new offset, so ending this one at change-1 keeps it
+      // internally consistent after the backend strips the offset.
+      segmentEnd = change - 1;
+      nextCursor = change;
+    }
     const spanMs = Math.max(0, segmentEnd - cursor);
     if (spanMs > 0) segments.push({ day, cursor, segmentEnd, spanMs });
-    if (segmentEnd <= cursor) break; // safety against a zero span
-    cursor = segmentEnd;
+    if (nextCursor <= cursor) break; // safety against a zero span
+    cursor = nextCursor;
   }
   const touchedDays = new Set(segments.map((segment) => segment.day));
 
@@ -812,6 +897,9 @@ async function flush(endMs = Date.now()) {
     // A separate clear could be lost if the worker was killed in between, and
     // the next tick would then count the same span a second time.
     await chainDayWrites(async () => {
+      // Credential changed while this flush was pending: the visit belongs
+      // to the previous account and must not be written under the new one.
+      if (epoch !== trackingEpoch) return;
       const writes = {};
       const dayData = new Map();
       for (const segment of segments) {
@@ -840,7 +928,10 @@ async function flush(endMs = Date.now()) {
         site.minutes = Math.round(site.ms / 60_000);
         data.sites[current.domain] = site;
         // Persist every positive span: dropping sub-30s visits made them
-        // vanish from first/last-visit and hourly charts.
+        // vanish from first/last-visit and hourly charts. The exact
+        // seconds keep sub-minute visits from being reported as whole
+        // minutes in the server's duration histogram and averages.
+        const seconds = Math.max(1, Math.round(segment.spanMs / 1000));
         const minutes = Math.max(
           1,
           Math.round(segment.spanMs / 60_000),
@@ -851,9 +942,10 @@ async function flush(endMs = Date.now()) {
           start: localIso(segment.cursor),
           end: localIso(segment.segmentEnd),
           minutes,
+          seconds,
         });
-        if (data.sessions.length > 800) {
-          data.sessions = data.sessions.slice(-800);
+        if (data.sessions.length > 2000) {
+          data.sessions = data.sessions.slice(-2000);
         }
         data.changedAt = Date.now();
         writes[`${DAY_PREFIX}${segment.day}`] = data;
@@ -879,7 +971,9 @@ async function flush(endMs = Date.now()) {
 }
 
 async function start(host, label, category, now = Date.now(), options = {}) {
+  const epoch = trackingEpoch;
   await flush(now);
+  if (epoch !== trackingEpoch) return;
   const day = dayKey(new Date(now));
   await updateDay(day, (data) => {
     const site = data.sites[host] || {
@@ -898,8 +992,15 @@ async function start(host, label, category, now = Date.now(), options = {}) {
     data.sites[host] = site;
     data.changedAt = Date.now();
   });
-  await writeCurrent({ domain: host, label, category, start: now, lastSeen: now });
-  await updateBadge(day);
+  await writeCurrent({
+    domain: host,
+    label,
+    category,
+    start: now,
+    lastSeen: now,
+    countsOpen: options.countOpen !== false,
+  });
+  await updateBadge();
 }
 
 let queue = Promise.resolve();
@@ -1075,18 +1176,27 @@ function syncDay(day = dayKey()) {
 }
 
 async function performSync(day = dayKey()) {
+  if (credentialChanging) {
+    return { ok: false, reason: "credential-changing" };
+  }
+  const epoch = trackingEpoch;
   const settings = await getSettings();
   const storedOwner = await ext.storage.local.get(DATA_OWNER_KEY);
-  const owner = String(storedOwner[DATA_OWNER_KEY] || "").trim();
-  if (settings.token && owner && (!settings.account || owner !== settings.account)) {
-    // The local records name an owner the active credential cannot be
-    // proven to belong to (an account switch, or a token pasted on the
-    // options page before this guard existed). Drop them instead of
-    // uploading another account's browsing — and drop the stale owner
-    // too, so the next sync starts clean rather than refusing forever.
-    await clearLocalBrowsingRecords();
-    await ext.storage.local.remove(DATA_OWNER_KEY);
-    return { ok: false, reason: "account-mismatch" };
+  const owner = parseDataOwner(storedOwner[DATA_OWNER_KEY]);
+  if (settings.token && owner) {
+    const mismatch =
+      owner.account !== (settings.account || "") ||
+      !owner.tokenTag ||
+      owner.tokenTag !== tokenTag(settings.token) ||
+      (owner.backendUrl && owner.backendUrl !== settings.backendUrl);
+    if (mismatch) {
+      // Local records cannot be proven to belong to the active credential
+      // (account switch, pasted token, or a pre-1.0.10 unverified marker).
+      // Drop them rather than uploading another account's browsing.
+      await clearLocalBrowsingRecords();
+      await ext.storage.local.remove(DATA_OWNER_KEY);
+      return { ok: false, reason: "account-mismatch" };
+    }
   }
 
   const { data, current } = await readDaySnapshot(day);
@@ -1127,7 +1237,12 @@ async function performSync(day = dayKey()) {
     site.ms =
       (typeof site.ms === "number" ? site.ms : site.minutes * 60_000) + liveMs;
     site.minutes = Math.round(site.ms / 60_000);
-    site.opens = Math.max(1, site.opens || 0);
+    // A visit continuing across midnight already counted its open on the
+    // previous day; don't force a second one into the new day's payload.
+    site.opens =
+      live.countsOpen === false
+        ? Math.max(0, site.opens || 0)
+        : Math.max(1, site.opens || 0);
     siteMap.set(live.domain, site);
   }
 
@@ -1143,7 +1258,12 @@ async function performSync(day = dayKey()) {
   // Sync sites with real minutes, but also sites that were only opened
   // briefly: their visit counts still prove the tracker is alive.
   const sites = [...siteMap.values()]
-    .filter((site) => site.minutes > 0 || (site.opens || 0) > 0)
+    .filter(
+      (site) =>
+        site.minutes > 0 ||
+        (site.opens || 0) > 0 ||
+        (typeof site.ms === "number" && site.ms > 0),
+    )
     .map((site) => {
       const ms =
         typeof site.ms === "number" ? site.ms : site.minutes * 60_000;
@@ -1187,6 +1307,9 @@ async function performSync(day = dayKey()) {
 
   if (!settings.token) {
     return { ok: false, reason: "missing-token" };
+  }
+  if (credentialChanging || epoch !== trackingEpoch) {
+    return { ok: false, reason: "credential-changed" };
   }
 
   try {
@@ -1255,7 +1378,7 @@ async function performSync(day = dayKey()) {
         latest.lastSync = Date.now();
       }
     });
-    await updateBadge(day);
+    await updateBadge();
     return {
       ok: true,
       day,
@@ -1269,7 +1392,12 @@ async function performSync(day = dayKey()) {
 
 async function status() {
   const settings = await getSettings();
-  const focus = await getFocusLock();
+  // Never let the popup/options poll wait on the focus endpoint: a hanging
+  // fetch (captive portal, dead Wi-Fi) used to stall every number here for up
+  // to 10 s. Read the cached lock locally and kick a coalesced refresh so the
+  // next poll shows the fresh state.
+  const focus = await peekFocusLock();
+  void refreshFocusLock().catch(() => undefined);
   const current = await readCurrent();
   const day = dayKey();
   const data = await readDay(day);
@@ -1629,6 +1757,7 @@ if (ext.runtime.onUpdateAvailable?.addListener) {
 ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TICK_ALARM) scheduleTick();
   if (alarm.name === SYNC_ALARM) {
+    void updateBadge().catch(() => {});
     void scheduleSync().catch(() => {});
     void syncUnsyncedDays().catch(() => {});
     void pruneDays().catch(() => {});
@@ -1717,34 +1846,48 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     void (async () => {
       try {
         const account = String(payload.account || "").trim();
+        const backendUrl = normalizeBackend(payload.backendUrl || DEFAULT_BACKEND);
         const previous = await getSettings();
         const stored = await ext.storage.local.get(DATA_OWNER_KEY);
-        const owner = String(stored[DATA_OWNER_KEY] || "").trim();
-        const previousOwner = owner || previous.account || "";
-        // Never upload the previous account's local browsing to a new
-        // account: clear the day records when the owner changes. An empty
-        // previous owner means the records came from a token pasted on the
-        // options page (no account name) — they cannot be proven to belong
-        // to the account pairing now, so they go too.
-        if (account && previousOwner !== account) {
-          await clearLocalBrowsingRecords();
+        const owner = parseDataOwner(stored[DATA_OWNER_KEY]);
+        const previousOwner = owner?.account || previous.account || "";
+        // Clear existing records when a previous credential/owner exists and
+        // differs. Fresh pre-pair browsing (no prior pairing or token) is
+        // kept and attributed to this first account.
+        const hadCredential = Boolean(previous.token || owner);
+        const mustClear =
+          account && hadCredential && previousOwner !== account;
+        credentialChanging = true;
+        trackingEpoch += 1;
+        try {
+          if (mustClear) await clearLocalBrowsingRecords();
+          const settings = await setSettings({
+            backendUrl,
+            token,
+            account,
+          });
+          if (account) {
+            await ext.storage.local.set({
+              [DATA_OWNER_KEY]: {
+                account,
+                tokenTag: tokenTag(token),
+                backendUrl: settings.backendUrl,
+              },
+            });
+          }
+          sendResponse({
+            ok: true,
+            tokenSet: true,
+            account: settings.account,
+            backendUrl: settings.backendUrl,
+          });
+        } finally {
+          credentialChanging = false;
         }
-        if (account) {
-          await ext.storage.local.set({ [DATA_OWNER_KEY]: account });
-        }
-        const settings = await setSettings({
-          backendUrl: payload.backendUrl || DEFAULT_BACKEND,
-          token,
-          account,
-        });
-        sendResponse({
-          ok: true,
-          tokenSet: true,
-          account: settings.account,
-          backendUrl: settings.backendUrl,
-        });
         void (async () => {
-          invalidateFocusRefresh();
+          // Never inherit the previous account's cached focus lock, even
+          // when the backend is unreachable right now.
+          await clearFocusLock();
           await scheduleSync();
           await getFocusLock(true);
           const [tab] = await ext.tabs.query({
@@ -1756,12 +1899,14 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
         })().catch(() => undefined);
       } catch (error) {
+        credentialChanging = false;
         sendResponse({ ok: false, reason: String(error?.message || error) });
       }
     })();
     return true;
   }
   if (message?.type === "liveit-unpair") {
+    trackingEpoch += 1;
     setSettings({ token: "", account: "" })
       .then(async () => {
         // Write an inactive local lock before refreshing: an offline refresh
@@ -1837,9 +1982,6 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     void (async () => {
       const before = await getSettings();
       const payload = { ...(message.settings || {}) };
-      // Work out the credential from the payload itself so a stale account
-      // name is cleared in the SAME write as the new token: a sync reading
-      // settings in between must never see "token B, account A".
       const nextToken =
         "token" in payload ? String(payload.token || "").trim() : before.token;
       const nextBackend =
@@ -1851,14 +1993,35 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (credentialChanged && nextToken && !("account" in payload)) {
         payload.account = "";
       }
-      const next = await setSettings(payload);
-      // The options page sends a token with no account name, so a swap
-      // there cannot be proven to belong to whoever recorded the local
-      // day records. Drop them instead of uploading another account's
-      // browsing under the new credential.
-      if (credentialChanged && next.token) {
-        await clearLocalBrowsingRecords();
-        await ext.storage.local.remove(DATA_OWNER_KEY);
+      if (credentialChanged) {
+        credentialChanging = true;
+        trackingEpoch += 1;
+      }
+      let next;
+      try {
+        if (credentialChanged) {
+          // Clear old records BEFORE committing the new credential, with
+          // sync/flush aborted for this epoch, so nothing from another
+          // account can ever be uploaded under the new token.
+          await clearLocalBrowsingRecords();
+          await ext.storage.local.remove(DATA_OWNER_KEY);
+        }
+        next = await setSettings(payload);
+        if (
+          credentialChanged &&
+          next.token &&
+          (next.account || "").trim()
+        ) {
+          await ext.storage.local.set({
+            [DATA_OWNER_KEY]: {
+              account: next.account,
+              tokenTag: tokenTag(next.token),
+              backendUrl: next.backendUrl,
+            },
+          });
+        }
+      } finally {
+        if (credentialChanged) credentialChanging = false;
       }
       if (credentialChanged || !next.token) {
         await clearFocusLock();
@@ -1869,7 +2032,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         void applyPendingUpdate().catch(() => undefined);
       }
       sendResponse(next);
-    })().catch(() => sendResponse(null));
+    })().catch(() => {
+      credentialChanging = false;
+      sendResponse(null);
+    });
     return true;
   }
   if (message?.type === "liveit-focus") {

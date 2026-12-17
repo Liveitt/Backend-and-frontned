@@ -106,7 +106,6 @@ export function BrowserDayDetail({
             className="btn btn-icon day-modal-close"
             onClick={onClose}
             aria-label="Close day report"
-            autoFocus
           >
             <X size={16} />
           </button>
@@ -172,7 +171,11 @@ export function BrowserDayDetail({
                       First check-in to last close, in order ·{" "}
                       {formatMinutes(
                         sessions.reduce(
-                          (sum, session) => sum + session.minutes,
+                          (sum, session) =>
+                            sum +
+                            (session.seconds != null
+                              ? session.seconds / 60
+                              : session.minutes),
                           0,
                         ),
                       )}{" "}
@@ -188,7 +191,9 @@ export function BrowserDayDetail({
                         {clock(session.start)} → {clock(session.end)}
                       </span>
                       <span className="day-session-duration">
-                        {formatMinutes(session.minutes)}
+                        {session.seconds != null && session.seconds < 60
+                          ? `${session.seconds}s`
+                          : formatMinutes(session.minutes)}
                       </span>
                     </li>
                   ))}
