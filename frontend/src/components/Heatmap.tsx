@@ -1,4 +1,5 @@
 import { useState, type FocusEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import type { HeatCell, Heatmap as HeatmapData } from "../types";
 import { formatMinutes, formatNumber, pad, parseDay, shortDate } from "../utils";
 
@@ -17,6 +18,8 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 interface Tip {
   x: number;
   y: number;
+  /** Show under the cell when there is no room above it. */
+  below: boolean;
   cell: HeatCell;
 }
 
@@ -68,12 +71,14 @@ export function Heatmap({
     cell: HeatCell,
   ) => {
     const rect = event.currentTarget.getBoundingClientRect();
+    const below = rect.top < 150;
     setTip({
       x: Math.min(
         Math.max(rect.left + rect.width / 2, 120),
         window.innerWidth - 120,
       ),
-      y: rect.top,
+      y: below ? rect.bottom : rect.top,
+      below,
       cell,
     });
   };
@@ -328,31 +333,36 @@ export function Heatmap({
       {data.mode === "month" && renderMonth()}
       {data.mode === "week" && renderWeek()}
 
-      {tip && (
-        <div className="hm-tooltip" style={{ left: tip.x, top: tip.y }}>
-          <strong>{tooltipTitle(tip.cell)}</strong>
-          <span>
-            <i className="dot-green" /> {formatMinutes(tip.cell.value)} {noun}
-          </span>
-          {tip.cell.hour === undefined && remainder && (
+      {tip &&
+        createPortal(
+          <div
+            className={`hm-tooltip${tip.below ? " below" : ""}`}
+            style={{ left: tip.x, top: tip.y }}
+          >
+            <strong>{tooltipTitle(tip.cell)}</strong>
             <span>
-              <i className="dot-grey" /> {formatMinutes(tip.cell.screen)}{" "}
-              {remainder}
+              <i className="dot-green" /> {formatMinutes(tip.cell.value)} {noun}
             </span>
-          )}
-          {!!tip.cell.reels && (
-            <span>
-              <i className="dot-grey" /> {formatNumber(tip.cell.reels)} reels
-            </span>
-          )}
-          {!!tip.cell.opens && (
-            <span>
-              <i className="dot-grey" /> {formatNumber(tip.cell.opens)} opens
-            </span>
-          )}
-          {!tip.cell.future && onSelectDay && <em>Click for the full day</em>}
-        </div>
-      )}
+            {tip.cell.hour === undefined && remainder && (
+              <span>
+                <i className="dot-grey" /> {formatMinutes(tip.cell.screen)}{" "}
+                {remainder}
+              </span>
+            )}
+            {!!tip.cell.reels && (
+              <span>
+                <i className="dot-grey" /> {formatNumber(tip.cell.reels)} reels
+              </span>
+            )}
+            {!!tip.cell.opens && (
+              <span>
+                <i className="dot-grey" /> {formatNumber(tip.cell.opens)} opens
+              </span>
+            )}
+            {!tip.cell.future && onSelectDay && <em>Click for the full day</em>}
+          </div>,
+          document.body,
+        )}
 
       <table className="sr-only">
         <caption>
