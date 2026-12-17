@@ -812,6 +812,80 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   if (releaseHang) releaseHang();
   globalThis.fetch = savedFetch;
 
+  // 19. Sub-minute visits keep their exact seconds through the payload:
+  //     the one-minute floor must not inflate the server's duration
+  //     histogram and per-site averages.
+  await flush();
+  await settle();
+  const shortDay = dayKey();
+  await start("quick.example", "quick.example", "Browsing");
+  fakeNow += 5_000;
+  await flush();
+  await settle();
+  const quickData = await readDay(shortDay);
+  const quickSession = quickData.sessions[quickData.sessions.length - 1];
+  assert.strictEqual(
+    quickSession.seconds,
+    5,
+    "stored session keeps the exact seconds",
+  );
+  assert.strictEqual(
+    quickSession.minutes,
+    1,
+    "minutes keep the one-minute floor for older servers",
+  );
+  await performSync(shortDay);
+  const sentSession = ingests()
+    .pop()
+    .body.sessions.find((item) => item.domain === "quick.example");
+  assert.strictEqual(sentSession.seconds, 5, "payload carries exact seconds");
+
+  // 20. A heavy day keeps its full session list: the old 800-row cap
+  //     silently dropped the earliest sessions while the per-site totals
+  //     kept the time, so first-open and hourly opens disagreed with the
+  //     totals. The server accepts up to 2000 per day.
+  const capDay = "2099-06-12";
+  const seeded = [];
+  for (let index = 0; index < 850; index += 1) {
+    const startMs =
+      Date.parse("2099-06-12T00:00:00") + index * 60_000;
+    seeded.push({
+      domain: "heavy.example",
+      label: "heavy",
+      start: localIso(startMs),
+      end: localIso(startMs + 60_000),
+      minutes: 1,
+    });
+  }
+  await browser.storage.local.set({
+    [`liveit:day:${capDay}`]: {
+      day: capDay,
+      sites: {},
+      sessions: seeded,
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  fakeNow = Date.parse("2099-06-12T14:00:00");
+  idleStateValue = "active";
+  windowFocused = true;
+  activeUrl = "https://heavy.example/";
+  await start("heavy.example", "heavy.example", "Browsing");
+  fakeNow += 10_000;
+  await flush();
+  await settle();
+  const heavyData = await readDay(capDay);
+  assert.ok(
+    heavyData.sessions.length > 800,
+    "the day record no longer truncates at 800 sessions",
+  );
+  await performSync(capDay);
+  assert.strictEqual(
+    ingests().pop().body.sessions.length,
+    heavyData.sessions.length,
+    "the payload keeps every session of a heavy day",
+  );
+
   console.log("tracking tests passed");
 })().catch((error) => {
   console.error(error);

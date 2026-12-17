@@ -22,7 +22,6 @@ const DATA_OWNER_KEY = "liveit:dataOwner";
 const FOCUS_KEY = "liveit:focus";
 const FOCUS_CACHE_MS = 5_000;
 const DEFAULT_BACKEND = "https://liveit.site";
-const LOCAL_BACKEND = "http://localhost:8180";
 const SKIP_HOSTS = new Set([
   "localhost",
   "127.0.0.1",
@@ -1012,7 +1011,12 @@ function enqueue(task) {
 }
 
 function scheduleTick() {
-  return enqueue(tick);
+  const run = enqueue(tick);
+  // Every listener calls this fire-and-forget; a tick() rejection is already
+  // swallowed by the queue's internal chain, but the returned promise would
+  // otherwise surface as an unhandled rejection in the worker log.
+  run.catch(() => {});
+  return run;
 }
 
 // One sync per day at a time. Without this, a sync triggered while the
@@ -1294,6 +1298,10 @@ async function performSync(day = dayKey()) {
     start: session.start,
     end: session.end,
     minutes: Math.min(1440, Math.max(1, Math.round(session.minutes || 1))),
+    seconds:
+      typeof session.seconds === "number"
+        ? Math.min(172800, Math.max(1, Math.round(session.seconds)))
+        : null,
   }));
   if (live && liveMs > 0) {
     sessions.push({
@@ -1302,6 +1310,7 @@ async function performSync(day = dayKey()) {
       start: localIso(live.start),
       end: localIso(liveEnd),
       minutes: Math.min(1440, Math.max(1, liveMinutes)),
+      seconds: Math.min(172800, Math.max(1, Math.round(liveMs / 1000))),
     });
   }
 
@@ -1317,7 +1326,7 @@ async function performSync(day = dayKey()) {
     const payload = {
       day,
       sites,
-      sessions: sessions.slice(-800),
+      sessions: sessions.slice(-2000),
     };
     // The browser family name is technical data: only transmit it when the
     // optional technicalAndInteraction consent is granted.
