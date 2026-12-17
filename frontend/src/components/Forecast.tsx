@@ -6,12 +6,22 @@ export interface ForecastApp {
   predictedMinutes: number;
 }
 
-/** Average of the last few tracked days — an honest, explainable projection. */
-export function trailingAverage(
-  dailyMinutes: number[],
+/**
+ * Average of the last few completed tracked days — an honest, explainable
+ * projection. Today is always excluded: its minutes are still accumulating,
+ * so including them pulled "tomorrow" toward a partial day.
+ */
+export function trailingAverage<T extends { date: string }>(
+  daily: T[],
+  minutesOf: (day: T) => number,
+  today: string,
   lookback = 7,
 ): { basis: number; predicted: number } {
-  const tracked = dailyMinutes.filter((value) => value > 0).slice(-30);
+  const tracked = daily
+    .filter((day) => day.date !== today)
+    .map(minutesOf)
+    .filter((value) => value > 0)
+    .slice(-30);
   const window = tracked.slice(-lookback);
   if (window.length === 0) return { basis: 0, predicted: 0 };
   const sum = window.reduce((total, value) => total + value, 0);

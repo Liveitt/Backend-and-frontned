@@ -32,7 +32,12 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
 import type { BrowserReport, ReportResponse } from "../types";
-import { formatMinutes, formatMinutesWords, formatNumber } from "../utils";
+import {
+  formatMinutes,
+  formatMinutesWords,
+  formatNumber,
+  localTodayIso,
+} from "../utils";
 
 const axisTick = { fill: "#938a7d", fontSize: 11 };
 
@@ -97,13 +102,31 @@ export function DayPage() {
     />
   );
   const bdata = browserReport.data;
-  const bProjection = trailingAverage((browserTrend.data?.daily ?? []).map((d) => d.minutes));
+  const bTrend = browserTrend.data;
+  const bToday = bTrend?.today ?? localTodayIso();
+  const bProjection = trailingAverage(
+    bTrend?.daily ?? [],
+    (d) => d.minutes,
+    bToday,
+  );
+  const bTrendSummary = bTrend?.summary;
   const bTopSites = (bdata?.domains ?? []).slice(0, 5);
-  const bRows = (bdata?.domains ?? []).slice(0, 3).map((site) => ({
-    name: site.label || site.domain,
-    detail: `${site.active_days} active day${site.active_days === 1 ? "" : "s"}`,
-    predictedMinutes: site.avg_minutes,
-  }));
+  const bTodaySites = new Map(
+    (bdata?.domains ?? []).map((site) => [site.domain, site]),
+  );
+  const bRows = (bTrend?.domains ?? []).slice(0, 3).map((site) => {
+    const today = bTodaySites.get(site.domain);
+    const activeDays = Math.max(0, site.active_days - (today ? 1 : 0));
+    const pastMinutes = Math.max(0, site.minutes - (today?.minutes ?? 0));
+    return {
+      name: site.label || site.domain,
+      detail:
+        activeDays > 0
+          ? `used ${activeDays} of the last ${bTrend?.days ?? 30} days`
+          : "no completed days yet",
+      predictedMinutes: activeDays > 0 ? Math.round(pastMinutes / activeDays) : 0,
+    };
+  });
   const bSummary = bdata?.summary;
   const bPeakHour = (bdata?.hourly ?? []).reduce(
     (best, h) => (h.minutes > best.minutes ? h : best),
@@ -164,7 +187,14 @@ export function DayPage() {
     });
   }
 
-  const phoneProjection = trailingAverage((phoneTrend.data?.daily ?? []).map((d) => d.phone));
+  const pTrend = phoneTrend.data;
+  const pToday = pTrend?.end ?? localTodayIso();
+  const phoneProjection = trailingAverage(
+    pTrend?.daily ?? [],
+    (d) => d.phone,
+    pToday,
+  );
+  const pTrendSummary = pTrend?.summary;
   const phoneShareTotal = apps.reduce((sum, app) => sum + app.total_minutes, 0);
   const phoneShare = [
     ...apps.slice(0, 7).map((app) => ({
@@ -197,11 +227,22 @@ export function DayPage() {
       : []),
   ];
   const peakHourVal = Math.max(0, ...hours.map((h) => h.avg_minutes));
-  const phoneRows = apps.slice(0, 3).map((app) => ({
-    name: app.app_name,
-    detail: `used ${app.active_days} of the last ${data.days} days`,
-    predictedMinutes: app.avg_minutes,
-  }));
+  const phoneTodayApps = new Map(
+    (data.apps ?? []).map((app) => [app.package, app]),
+  );
+  const phoneRows = (pTrend?.apps ?? []).slice(0, 3).map((app) => {
+    const today = phoneTodayApps.get(app.package);
+    const activeDays = Math.max(0, app.active_days - (today ? 1 : 0));
+    const pastMinutes = Math.max(0, app.total_minutes - (today?.total_minutes ?? 0));
+    return {
+      name: app.app_name,
+      detail:
+        activeDays > 0
+          ? `used ${activeDays} of the last ${pTrend?.days ?? 30} days`
+          : "no completed days yet",
+      predictedMinutes: activeDays > 0 ? Math.round(pastMinutes / activeDays) : 0,
+    };
+  });
   const peakHourLabel =
     summary.peak_hour != null
       ? `${String(summary.peak_hour).padStart(2, "0")}:00`
@@ -433,24 +474,30 @@ export function DayPage() {
               />
             </section>
           )}
-          <ForecastCard
-            title="Tomorrow, probably"
-            total={<CountUp value={bProjection.predicted} format={formatMinutes} />}
-            totalSub="expected browser time"
-            rows={bRows}
-            chips={[
-              ...(bSummary?.avg_first_open
-                ? [`First visit ~${bSummary.avg_first_open}`]
-                : []),
-              ...(bSummary?.avg_last_close
-                ? [`Last ~${bSummary.avg_last_close}`]
-                : []),
-              ...(bSummary?.peak_hour != null
-                ? [`Busiest ~${String(bSummary.peak_hour).padStart(2, "0")}:00`]
-                : []),
-            ]}
-            note={`Based on your last ${bProjection.basis} tracked day${bProjection.basis === 1 ? "" : "s"}.`}
-          />
+          {bTrend && (
+            <ForecastCard
+              title="Tomorrow, probably"
+              total={
+                <CountUp value={bProjection.predicted} format={formatMinutes} />
+              }
+              totalSub="expected browser time"
+              rows={bRows}
+              chips={[
+                ...(bTrendSummary?.avg_first_open
+                  ? [`First visit ~${bTrendSummary.avg_first_open}`]
+                  : []),
+                ...(bTrendSummary?.avg_last_close
+                  ? [`Last ~${bTrendSummary.avg_last_close}`]
+                  : []),
+                ...(bTrendSummary?.peak_hour != null
+                  ? [
+                      `Busiest ~${String(bTrendSummary.peak_hour).padStart(2, "0")}:00`,
+                    ]
+                  : []),
+              ]}
+              note={`Based on your last ${bProjection.basis} tracked day${bProjection.basis === 1 ? "" : "s"} (today excluded).`}
+            />
+          )}
         </div>
       </motion.main>
     );
@@ -562,22 +609,30 @@ export function DayPage() {
           </section>
         )}
 
-        <ForecastCard
-          title="Tomorrow, probably"
-          total={<CountUp value={phoneProjection.predicted} format={formatMinutes} />}
-          totalSub="expected screen time"
-          rows={phoneRows}
-          chips={[
-            ...(summary.avg_first_open
-              ? [`First use ~${summary.avg_first_open}`]
-              : []),
-            ...(summary.avg_last_close
-              ? [`Last ~${summary.avg_last_close}`]
-              : []),
-            ...(peakHourLabel ? [`Busiest ~${peakHourLabel}`] : []),
-          ]}
-          note={`Based on your last ${phoneProjection.basis} tracked day${phoneProjection.basis === 1 ? "" : "s"}.`}
-        />
+        {pTrend && (
+          <ForecastCard
+            title="Tomorrow, probably"
+            total={
+              <CountUp value={phoneProjection.predicted} format={formatMinutes} />
+            }
+            totalSub="expected screen time"
+            rows={phoneRows}
+            chips={[
+              ...(pTrendSummary?.avg_first_open
+                ? [`First use ~${pTrendSummary.avg_first_open}`]
+                : []),
+              ...(pTrendSummary?.avg_last_close
+                ? [`Last ~${pTrendSummary.avg_last_close}`]
+                : []),
+              ...(pTrendSummary?.peak_hour != null
+                ? [
+                    `Busiest ~${String(pTrendSummary.peak_hour).padStart(2, "0")}:00`,
+                  ]
+                : []),
+            ]}
+            note={`Based on your last ${phoneProjection.basis} tracked day${phoneProjection.basis === 1 ? "" : "s"} (today excluded).`}
+          />
+        )}
 
           <motion.section
             className="card report-insights"

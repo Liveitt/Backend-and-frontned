@@ -28,6 +28,8 @@ import { NetworkStatus } from "./components/NetworkStatus";
 import { PageSkeleton } from "./components/States";
 import { ensureExtensionPaired } from "./extension";
 import { flushPendingFocus } from "./focusSession";
+import { clearApiCache } from "./hooks";
+import { localTodayIso } from "./utils";
 
 /**
  * Route-level code splitting.
@@ -276,6 +278,28 @@ function Shell() {
     void flushPendingFocus();
     const timer = window.setInterval(() => void flushPendingFocus(), 5_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Roll "today" over at local midnight without a manual refresh: bumping
+  // every useApi hook refetches with the new X-Liveit-Date header, so Home,
+  // Today, budgets and reports never stay stuck on yesterday's day.
+  useEffect(() => {
+    let day = localTodayIso();
+    const check = () => {
+      const current = localTodayIso();
+      if (current !== day) {
+        day = current;
+        clearApiCache();
+      }
+    };
+    const timer = window.setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
   }, []);
 
   return (
