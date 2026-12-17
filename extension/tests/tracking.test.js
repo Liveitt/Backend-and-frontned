@@ -39,6 +39,7 @@ const fetchLog = [];
 const tabUpdates = [];
 const reloadLog = [];
 let activeUrl = "https://ideaproof.io/article";
+let tabAudible = false;
 let windowFocused = true;
 let idleStateValue = "active";
 
@@ -86,10 +87,10 @@ globalThis.browser = {
     onUpdated: mkListener(),
     onRemoved: mkListener(),
     async query() {
-      return [{ id: 1, url: activeUrl, active: true }];
+      return [{ id: 1, url: activeUrl, active: true, audible: tabAudible }];
     },
     async get(id) {
-      return { id, url: activeUrl, active: true };
+      return { id, url: activeUrl, active: true, audible: tabAudible };
     },
     async update(id, props) {
       tabUpdates.push({ id, props });
@@ -329,6 +330,91 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   reloadLog.length = 0;
   await reloadOpenDashboardTabs();
   assert.deepStrictEqual(reloadLog, [], "other tabs are left alone");
+
+  // 10. Window/OS idle while a video or audio tab is playing must not stop
+  //     the timer; a locked screen still stops it.
+  idleStateValue = "idle";
+  tabAudible = true;
+  activeUrl = "https://video.example/";
+  fakeNow += 60_000;
+  await tick();
+  let videoCurrent = await readCurrent();
+  assert.ok(
+    videoCurrent && videoCurrent.domain === "video.example",
+    "audible tab keeps counting while the OS reports idle",
+  );
+  idleStateValue = "locked";
+  await tick();
+  assert.strictEqual(
+    await readCurrent(),
+    null,
+    "a locked screen closes the session even if the tab is audible",
+  );
+  idleStateValue = "active";
+  tabAudible = false;
+
+  // 11. Live-session end cap is shared by popup, badge and sync: a worker
+  //     that slept for over five minutes must not credit the gap.
+  const now = Date.now();
+  assert.strictEqual(
+    sessionEndMs({ start: now - 600_000, lastSeen: now - 120_000 }, now),
+    now,
+    "a recent lastSeen counts up to now",
+  );
+  assert.strictEqual(
+    sessionEndMs({ start: now - 600_000, lastSeen: now - 400_000 }, now),
+    now - 400_000,
+    "a >5 minute sleep stops at lastSeen",
+  );
+  assert.strictEqual(
+    liveSessionMinutes({ start: now - 120_000, lastSeen: now }, now),
+    2,
+    "live minutes match the shared cap",
+  );
+  assert.strictEqual(
+    liveSessionMinutes(
+      { start: now - 600_000, lastSeen: now - 400_000 },
+      now,
+    ),
+    3,
+    "sleep gap is not counted in live minutes (200s elapsed)",
+  );
+
+  // 12. Minutes flushed while another upload is in flight get their own
+  //     follow-up sync instead of waiting for the next alarm.
+  let releaseFetch;
+  let gated = false;
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    if (!gated && String(url).includes("/api/ingest/browser")) {
+      gated = true;
+      await new Promise((resolve) => {
+        releaseFetch = resolve;
+      });
+    }
+    return baseFetch(url, options);
+  };
+  activeUrl = "https://follow.example/";
+  await start("follow.example", "follow.example", "Browsing");
+  fakeNow += 60_000;
+  const firstSync = scheduleSync(day);
+  await settle();
+  activeUrl = "https://second.example/";
+  await tick();
+  fakeNow += 60_000;
+  activeUrl = "chrome://newtab";
+  await tick();
+  await settle();
+  releaseFetch();
+  await firstSync;
+  await settle();
+  await settle();
+  const followBody = ingests().pop().body;
+  assert.ok(
+    followBody.sites.some((site) => site.domain === "second.example"),
+    "follow-up sync carries minutes flushed during the first upload",
+  );
+  globalThis.fetch = baseFetch;
 
   console.log("tracking tests passed");
 })().catch((error) => {

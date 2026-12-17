@@ -600,15 +600,35 @@ async function pruneDays() {
   if (remove.length) await ext.storage.local.remove(remove);
 }
 
+/**
+ * End time to credit to the open session.
+ *
+ * Normally that is "now". If the worker slept for more than five minutes
+ * (browser closed, machine asleep) the extra gap was not browsing time and
+ * is dropped, matching flush(). The old live-session paths capped at
+ * lastSeen + 60s or + 300s, so popup/badge/dashboard disagreed with each
+ * other and a sleeping worker could add five phantom minutes.
+ */
+function sessionEndMs(current, now = Date.now()) {
+  if (!current) return now;
+  const lastSeen = current.lastSeen || current.start;
+  return now - lastSeen > 300_000 ? lastSeen : now;
+}
+
+function liveSessionMinutes(current, now = Date.now()) {
+  if (!current) return 0;
+  return Math.max(
+    0,
+    Math.round((sessionEndMs(current, now) - current.start) / 60_000),
+  );
+}
+
 async function updateBadge(day = dayKey()) {
   const data = await readDay(day);
   const current = await readCurrent();
   let total = Object.values(data.sites).reduce((sum, site) => sum + site.minutes, 0);
   if (current && dayKey(new Date(current.start)) === day) {
-    total += Math.max(
-      0,
-      Math.round((Math.min(Date.now(), current.lastSeen + 60_000) - current.start) / 60_000),
-    );
+    total += liveSessionMinutes(current);
   }
   const text = total >= 60 ? `${Math.round(total / 60)}h` : total > 0 ? `${total}m` : "";
   await ext.action.setBadgeText({ text });
@@ -642,7 +662,12 @@ async function activeTab() {
   if (!tab) return null;
   const host = hostOf(tab.url || tab.pendingUrl || "");
   if (!host || SKIP_HOSTS.has(host) || host.endsWith(".localhost")) return null;
-  return { host, label: labelFor(host), category: categoryFor(host) };
+  return {
+    host,
+    label: labelFor(host),
+    category: categoryFor(host),
+    audible: Boolean(tab.audible),
+  };
 }
 
 async function flush(endMs = Date.now()) {
@@ -789,20 +814,28 @@ const activeSyncs = new Map();
 const queuedSyncs = new Map();
 
 function scheduleSync(day = dayKey()) {
-  // Also coalesce requests that are still waiting in the queue, otherwise a
-  // page load, auto-pairing and a click can still perform three syncs in a row.
-  const existing = activeSyncs.get(day) || queuedSyncs.get(day);
-  if (existing) return existing;
+  const running = activeSyncs.get(day);
+  if (running) {
+    // A sync is already uploading an older snapshot. Chain exactly one
+    // follow-up so minutes flushed during that request are uploaded now
+    // instead of waiting for the next alarm or a manual dashboard refresh.
+    const followUp = queuedSyncs.get(day);
+    if (followUp) return followUp;
+    const next = running
+      .catch(() => undefined)
+      .then(() => {
+        queuedSyncs.delete(day);
+        return syncDay(day);
+      });
+    queuedSyncs.set(day, next);
+    return next;
+  }
 
   // Deliberately not routed through the tracking queue: a sync waits on
   // the network, and holding the queue would stall ticks, so a tab switch
   // during a slow sync got attributed to the previous site. Day-record
   // writes are serialised by updateDay instead.
-  const task = syncDay(day).finally(() => {
-    if (queuedSyncs.get(day) === task) queuedSyncs.delete(day);
-  });
-  queuedSyncs.set(day, task);
-  return task;
+  return syncDay(day);
 }
 
 async function tick() {
@@ -836,12 +869,20 @@ async function tick() {
     }
   }
 
-  if (!(await browserFocused()) || (await idleState()) !== "active") {
+  const focused = await browserFocused();
+  const idle = await idleState();
+  const active = await activeTab();
+  // A playing video or music keeps the tab audible while the OS sees no
+  // keyboard/mouse input. Stopping the timer there cut long videos down to
+  // the 15-minute idle window; only pause audible tabs when the screen locks.
+  if (
+    !focused ||
+    idle === "locked" ||
+    (idle !== "active" && !active?.audible)
+  ) {
     await flush();
     return;
   }
-
-  const active = await activeTab();
   if (!active) {
     await flush();
     return;
@@ -924,9 +965,7 @@ async function performSync(day = dayKey()) {
     return { ok: true, day, skipped: true };
   }
   const snapshotChangedAt = data.changedAt || 0;
-  const liveEnd = live
-    ? Math.min(now, (live.lastSeen || live.start) + 300_000)
-    : now;
+  const liveEnd = live ? sessionEndMs(live, now) : now;
   const liveMs = live ? Math.max(0, liveEnd - live.start) : 0;
   const liveMinutes = Math.round(liveMs / 60_000);
 
@@ -1122,13 +1161,7 @@ async function status() {
           domain: current.domain,
           label: current.label,
           category: current.category,
-          minutes: Math.max(
-            0,
-            Math.round(
-              (Math.min(Date.now(), current.lastSeen + 60_000) - current.start) /
-                60_000,
-            ),
-          ),
+          minutes: liveSessionMinutes(current),
         }
       : null,
     totalMinutes: total,
@@ -1258,7 +1291,14 @@ ext.runtime.onStartup.addListener(() => {
   getFocusLock(true);
   scheduleSync();
   void syncUnsyncedDays().catch(() => {});
-  scheduleTick();
+  // Browser launch: any stored open session ended when the previous browser
+  // closed. Close it at its last tick (not "now") so a restart within the
+  // five-minute sleep cap does not count the time the browser was closed.
+  enqueue(async () => {
+    const current = await readCurrent();
+    if (current) await flush(current.lastSeen || current.start);
+    await tick();
+  });
 });
 
 ext.alarms.onAlarm.addListener((alarm) => {
