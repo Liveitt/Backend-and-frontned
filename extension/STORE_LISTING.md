@@ -1,13 +1,16 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
-`extension/manifest.json` is now **1.0.8**: it includes all fixes from
-1.0.3–1.0.7 (liveit.site host/default, automatic pairing reload, tracking
-accuracy, exact seconds, offline sync window, update checks/auto-apply) plus
-account-data isolation, focus-lock release on expired sessions, versioned
-update-ready flag, sub-minute sessions, startup sync ordering, midnight
-badge, popup session range, immediate allowlist release on blocked pages and
-bounded response-body timeouts. Upload 1.0.8 to both stores; existing
+`extension/manifest.json` is now **1.0.9**: it includes all fixes from
+1.0.3–1.0.8 (liveit.site host/default, automatic pairing reload, tracking
+accuracy, exact seconds, offline sync window, update checks/auto-apply,
+account-data isolation, focus-lock release, versioned update flag,
+sub-minute sessions, startup ordering, midnight badge, popup range, prompt
+allowlist release, bounded response timeouts) plus the logout-safe unpair
+bridge path gate, blocked-page self-release when its timer ends, single
+midnight open count, backend-URL protocol validation, self-healing
+account-mismatch guard, and tests for the bridge, midnight rollover,
+account mismatch and URL validation. Upload 1.0.9 to both stores; existing
 installs keep syncing through the old host, which serves the same backend
 and data.
 
@@ -368,6 +371,61 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.9 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.9 — privacy and focus reliability
+
+- Signing out now always disconnects this browser from the extension, even when the dashboard navigates away at the same moment.
+- A blocked page releases itself as soon as the focus block's timer ends instead of waiting up to a minute.
+- A continuous visit that crosses midnight counts as one open, not two.
+- Hardened local data handling when a token is pasted or changed.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.9
+No permission or host changes. Small correctness/privacy fixes:
+- The content-script bridge still accepts pair/sync/focus only on /app
+  paths, but honours the protective unpair command from any path because
+  logout fires it just before the SPA navigates off /app. Trusted origins
+  are unchanged; the bridge never receives the device token.
+- blocked.js releases the tab the moment its target endsAtEpochMs passes,
+  matching background.js normalizeFocusLock, instead of waiting for the
+  30-second poll.
+- A visit continuing across midnight no longer increments opens a second
+  time.
+- Backend URL settings accept only http(s) origins; pasting/changing a
+  token clears local day records (and the self-healing sync guard drops
+  records it cannot attribute to the active account).
+- Test coverage added for bridge trust/path rules and tracking edge cases;
+  CI now runs every tests/*.test.js file.
+No new data is read or transmitted.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation enforces focus mode; storage, unlimitedStorage, alarms
+and idle work as before.
 ```
 
 ### Version 1.0.8 — submit form text

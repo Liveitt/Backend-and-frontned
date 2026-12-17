@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -25,6 +25,21 @@ router = APIRouter(prefix="/api", tags=["export"])
 
 def _iso(value: date | datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _iso_utc(value: datetime | None) -> str | None:
+    """Serialise a naive-UTC column with an explicit offset.
+
+    ``created_at`` is written with ``utcnow()`` (no tzinfo); emitted bare, a
+    dashboard importing the backup parses it as local wall time and shifts it
+    by the viewer's offset. Distinct from session timestamps, which are client
+    local wall clock by contract and must stay naive.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
 
 
 @router.get("/export")
@@ -190,7 +205,7 @@ def export_data(
                 "category": row.category,
                 "done": row.done,
                 "position": row.position,
-                "created_at": _iso(row.created_at),
+                "created_at": _iso_utc(row.created_at),
             }
             for row in goals
         ],

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
@@ -179,6 +180,12 @@ def ingest_browser(
                 not domain
                 or domain in PRIVATE_DOMAINS
                 or session.end <= session.start
+                # Sessions are stored under `day` and drive first/last-open and
+                # the hourly timeline; a timestamp from an unrelated era would
+                # report nonsense ("first opened 1999") while still returning
+                # 200. Allow only a one-day boundary (a session near midnight).
+                or abs((session.start.date() - day).days) > 1
+                or abs((session.end.date() - day).days) > 1
             ):
                 continue
             # Bound the stored span so a malformed client cannot make every
@@ -200,7 +207,19 @@ def ingest_browser(
             )
             session_count += 1
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two overlapping syncs for the same (user, day, device) — e.g. the
+        # extension retrying a request it thinks timed out — can both pass
+        # their DELETE then collide on the unique index at INSERT. Roll back
+        # and tell the caller to retry; a later sync carries the same
+        # aggregate and converges, instead of surfacing a 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Concurrent sync for the same day; retry",
+        )
     return {
         "ok": True,
         "day": day.isoformat(),

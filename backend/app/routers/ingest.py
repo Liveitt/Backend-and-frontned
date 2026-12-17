@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -161,10 +162,14 @@ def ingest_usage(
     raw_screen = payload.screen_minutes
     if raw_screen is None:
         raw_screen = sum(app.minutes for app in safe_apps)
-    raw_screen = max(raw_screen, focus_app_minutes)
+    # A single clock day cannot exceed 1440 minutes. Cap the derived totals so
+    # a buggy or malicious client (600 apps × 1440) cannot poison every later
+    # daily average, share percentage and score — per-field caps alone do not
+    # bound the sums.
+    raw_screen = min(1440, max(raw_screen, focus_app_minutes))
     screen = max(0, raw_screen - focus_app_minutes)
     manual = manual_focus_minutes(db, day, user_id)
-    focus = focus_app_minutes + manual
+    focus = min(1440, focus_app_minutes + manual)
 
     # The phone reports the full day's app list, so replace rather than merge.
     db.execute(delete(AppUsage).where(AppUsage.day == day, AppUsage.user_id == user_id))

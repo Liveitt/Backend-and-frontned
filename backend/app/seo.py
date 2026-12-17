@@ -29,6 +29,8 @@ from pathlib import Path
 
 from fastapi import Request
 
+from .core.settings import settings
+
 APP_NAME = "Liveit"
 ADDON_URL = "https://addons.mozilla.org/firefox/addon/liveit/"
 
@@ -353,6 +355,13 @@ def base_url(request: Request) -> str:
     # On the hosted app both hostnames answer; point both at the canonical
     # home so search engines index one copy.
     if origin in HOSTED_ORIGINS:
+        return HOSTED_CANONICAL
+    # In production, an unrecognised Host must not be echoed into the
+    # canonical link, Open Graph URLs, robots Sitemap and sitemap <loc>: a
+    # forgotten CNAME or an attacker A record pointed at the app's IP would
+    # otherwise get the whole public site to vouch for that host. Only the
+    # request origin is trusted when nothing is configured in development.
+    if settings.is_prod:
         return HOSTED_CANONICAL
     return origin
 
