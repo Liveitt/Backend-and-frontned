@@ -221,6 +221,61 @@ class StatsConsistencyTest(unittest.TestCase):
         )
         self.assertLessEqual(abs(summary["daily_avg_minutes"] * 7 - 180), 7)
 
+    def test_browser_seconds_prevent_site_rounding_drift(self) -> None:
+        today = date.today().isoformat()
+        # Two 40-second sites: summing rounded per-site minutes would say 2m,
+        # but the exact time is 80s -> 1m once rounded for the headline.
+        self.ingest_browser_day(
+            today,
+            [
+                {"domain": "a.example", "label": "A", "category": "Work",
+                 "minutes": 1, "seconds": 40, "opens": 1},
+                {"domain": "b.example", "label": "B", "category": "Work",
+                 "minutes": 1, "seconds": 40, "opens": 1},
+            ],
+        )
+        browser = self.client.get("/api/browser?days=1").json()
+        self.assertEqual(browser["summary"]["total_minutes"], 1)
+        self.assertEqual(browser["daily"][0]["minutes"], 1)
+        self.assertEqual(
+            browser["weekdays"][date.today().weekday()]["minutes"], 1
+        )
+        # Older clients that only send rounded minutes still work.
+        self.ingest_browser_day(
+            (date.today() - timedelta(days=1)).isoformat(),
+            [{"domain": "c.example", "label": "C", "minutes": 5, "opens": 1}],
+        )
+        browser = self.client.get("/api/browser?days=7").json()
+        self.assertEqual(browser["summary"]["total_minutes"], 6)
+
+    def test_offline_days_inside_the_sync_window_are_accepted(self) -> None:
+        old_day = (date.today() - timedelta(days=30)).isoformat()
+        response = self.client.post(
+            "/api/ingest/browser",
+            json={
+                "day": old_day,
+                "browser": "Chrome",
+                "sites": [{"domain": "old.example", "label": "Old",
+                           "minutes": 10, "opens": 1}],
+                "sessions": [],
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        too_old = (date.today() - timedelta(days=91)).isoformat()
+        response = self.client.post(
+            "/api/ingest/browser",
+            json={
+                "day": too_old,
+                "browser": "Chrome",
+                "sites": [{"domain": "ancient.example", "label": "Ancient",
+                           "minutes": 10, "opens": 1}],
+                "sessions": [],
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 400, response.text)
+
     def test_focus_blocks_reconcile(self) -> None:
         self.assertEqual(
             self.client.post(

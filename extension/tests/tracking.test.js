@@ -180,6 +180,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     .pop()
     .body.sites.find((s) => s.domain === "ideaproof.io");
   assert.strictEqual(sentSite.minutes, 1, "payload carries the minute");
+  assert.strictEqual(sentSite.seconds, 75, "payload carries exact seconds");
 
   // 3. Nothing changed → the next sync is skipped, not re-uploaded.
   const before = ingests().length;
@@ -330,6 +331,19 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   reloadLog.length = 0;
   await reloadOpenDashboardTabs();
   assert.deepStrictEqual(reloadLog, [], "other tabs are left alone");
+
+  // 9b. The popup's site list includes the live session, not only flushed
+  //     sites, so its total and rows agree while a visit is still open.
+  activeUrl = "https://live.example/";
+  await start("live.example", "live.example", "Browsing");
+  fakeNow += 90_000;
+  const liveStatus = await status();
+  const liveRow = liveStatus.sites.find((site) => site.domain === "live.example");
+  assert.ok(
+    liveRow && liveRow.minutes === 2,
+    "live session is merged into the popup site list",
+  );
+  await flush();
 
   // 10. Window/OS idle while a video or audio tab is playing must not stop
   //     the timer; a locked screen still stops it.

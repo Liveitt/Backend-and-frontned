@@ -28,6 +28,8 @@ class BrowserSitePayload(BaseModel):
     label: str = Field(default="", max_length=180)
     category: str = Field(default="Browsing", max_length=60)
     minutes: int = Field(default=0, ge=0, le=1440)
+    # Exact time (optional; older extension builds only send rounded minutes).
+    seconds: int | None = Field(default=None, ge=0, le=86_400)
     opens: int = Field(default=0, ge=0, le=1_000_000)
 
 
@@ -66,6 +68,18 @@ def _label_text(value: str, fallback: str) -> str:
     return (value or fallback).strip()[:120] or fallback[:120]
 
 
+def _usage_seconds(row: BrowserUsage) -> int:
+    """Exact recorded seconds for one usage row.
+
+    Rows from clients that only sent rounded minutes (or from before this
+    column existed) fall back to minutes * 60.
+    """
+    value = getattr(row, "seconds", None)
+    if value is None:
+        return max(0, row.minutes) * 60
+    return max(0, value)
+
+
 def _label(site: BrowserSitePayload) -> str:
     return _label_text(site.label or site.domain, _clean_domain(site.domain))
 
@@ -84,7 +98,9 @@ def ingest_browser(
     user = require_device_user(request, db)
     user_id = user.id
     day = payload.day or client_today()
-    if abs((day - client_today()).days) > 2:
+    if day > client_today() + timedelta(days=2) or day < client_today() - timedelta(
+        days=90
+    ):
         raise HTTPException(
             status_code=400,
             detail="Day is outside the allowed sync window",
@@ -97,16 +113,23 @@ def ingest_browser(
     # Normalize first: www.example.com and example.com collapse to one row,
     # and a duplicate domain in one payload would otherwise break the unique
     # index with a 500.
-    site_map: dict[str, tuple[str, str, str, int, int]] = {}
+    site_map: dict[str, tuple[str, str, str, int, int, int]] = {}
     for site in payload.sites:
         domain = _clean_domain(site.domain)
         if not domain or domain in PRIVATE_DOMAINS:
             continue
+        minutes = min(1440, site.minutes)
+        seconds = (
+            min(86_400, site.seconds)
+            if site.seconds is not None
+            else minutes * 60
+        )
         site_map[domain] = (
             domain,
             _label(site),
             (site.category or "Browsing")[:60],
-            min(1440, site.minutes),
+            minutes,
+            seconds,
             max(0, site.opens),
         )
     sites = list(site_map.values())
@@ -122,7 +145,7 @@ def ingest_browser(
         )
     )
     db.flush()
-    for domain, label, category, minutes, opens in sites:
+    for domain, label, category, minutes, seconds, opens in sites:
         db.add(
             BrowserUsage(
                 user_id=user_id,
@@ -133,6 +156,7 @@ def ingest_browser(
                 label=label,
                 category=category,
                 minutes=minutes,
+                seconds=seconds,
                 opens=opens,
             )
         )
@@ -321,9 +345,9 @@ def browser_report(
             row for row in previous_usage if row.domain == only_domain
         ]
 
-    usage_by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "opens": 0})
+    usage_by_day: dict[date, dict] = defaultdict(lambda: {"seconds": 0, "opens": 0})
     for row in usage:
-        usage_by_day[row.day]["minutes"] += row.minutes
+        usage_by_day[row.day]["seconds"] += _usage_seconds(row)
         usage_by_day[row.day]["opens"] += row.opens
 
     sessions_by_day: dict[date, list[BrowserSession]] = defaultdict(list)
@@ -341,7 +365,7 @@ def browser_report(
             {
                 "date": day.isoformat(),
                 "label": day.strftime("%b %d"),
-                "minutes": row["minutes"] if row else 0,
+                "minutes": round(row["seconds"] / 60) if row else 0,
                 "opens": row["opens"] if row else 0,
                 "first_open": first_open.isoformat() if first_open else None,
                 "last_close": last_close.isoformat() if last_close else None,
@@ -376,16 +400,16 @@ def browser_report(
         for hour in range(24)
     ]
 
-    weekday_minutes = [0] * 7
+    weekday_seconds = [0] * 7
     weekday_opens = [0] * 7
     for row in usage:
-        weekday_minutes[row.day.weekday()] += row.minutes
+        weekday_seconds[row.day.weekday()] += _usage_seconds(row)
         weekday_opens[row.day.weekday()] += row.opens
 
     weekdays = [
         {
             "day": WEEKDAYS[index],
-            "minutes": weekday_minutes[index],
+            "minutes": round(weekday_seconds[index] / 60),
             "opens": weekday_opens[index],
         }
         for index in range(7)
@@ -421,12 +445,12 @@ def browser_report(
                 "domain": row.domain,
                 "label": row.label,
                 "category": row.category,
-                "minutes": 0,
+                "seconds": 0,
                 "opens": 0,
                 "days": set(),
             },
         )
-        bucket["minutes"] += row.minutes
+        bucket["seconds"] += _usage_seconds(row)
         bucket["opens"] += row.opens
         bucket["days"].add(row.day)
         bucket["label"] = row.label
@@ -434,7 +458,7 @@ def browser_report(
 
     previous_domains: dict[str, int] = defaultdict(int)
     for row in previous_usage:
-        previous_domains[row.domain] += row.minutes
+        previous_domains[row.domain] += _usage_seconds(row)
 
     sessions_by_domain: dict[str, list[BrowserSession]] = defaultdict(list)
     for session in sessions:
@@ -442,36 +466,41 @@ def browser_report(
 
     active_days = len({row.day for row in usage} | {row.day for row in sessions})
     day_denom = max(1, active_days)
-    total_minutes = sum(row.minutes for row in usage)
+    total_seconds = sum(_usage_seconds(row) for row in usage)
+    total_minutes = round(total_seconds / 60)
     total_opens = sum(row.opens for row in usage)
 
     domains = []
+    domain_seconds: dict[str, int] = {}
     for bucket in domains_map.values():
         days_used = len(bucket["days"])
         domain_sessions = sessions_by_domain.get(bucket["domain"], [])
         session_minutes = [item.minutes for item in domain_sessions]
-        previous_minutes = previous_domains.get(bucket["domain"], 0)
+        previous_seconds = previous_domains.get(bucket["domain"], 0)
+        previous_minutes = round(previous_seconds / 60)
         last_used = max(bucket["days"]) if bucket["days"] else None
+        bucket_seconds = bucket["seconds"]
+        domain_seconds[bucket["domain"]] = bucket_seconds
         domains.append(
             {
                 "domain": bucket["domain"],
                 "label": bucket["label"],
                 "category": bucket["category"],
-                "minutes": bucket["minutes"],
+                "minutes": round(bucket_seconds / 60),
                 "previous_minutes": previous_minutes,
                 "change_pct": round(
-                    (bucket["minutes"] - previous_minutes)
-                    / max(1, previous_minutes)
+                    (bucket_seconds - previous_seconds)
+                    / max(1, previous_seconds)
                     * 100
                 )
-                if previous_minutes > 0
+                if previous_seconds > 0
                 else None,
-                "avg_minutes": round(bucket["minutes"] / day_denom),
+                "avg_minutes": round(bucket_seconds / (60 * day_denom)),
                 "opens": bucket["opens"],
                 "avg_opens": round(bucket["opens"] / day_denom),
                 "active_days": days_used,
                 "share_pct": round(
-                    bucket["minutes"] / max(1, total_minutes) * 100
+                    bucket_seconds / max(1, total_seconds) * 100
                 ),
                 "last_used": last_used.isoformat() if last_used else None,
                 "days_since_last": (today - last_used).days if last_used else None,
@@ -500,12 +529,12 @@ def browser_report(
             category,
             {
                 "category": category,
-                "total_minutes": 0,
+                "seconds": 0,
                 "total_opens": 0,
                 "domains": [],
             },
         )
-        bucket["total_minutes"] += domain["minutes"]
+        bucket["seconds"] += domain_seconds.get(domain["domain"], 0)
         bucket["total_opens"] += domain["opens"]
         bucket["domains"].append(domain)
 
@@ -514,10 +543,10 @@ def browser_report(
         categories.append(
             {
                 "category": bucket["category"],
-                "total_minutes": bucket["total_minutes"],
-                "avg_minutes": round(bucket["total_minutes"] / day_denom),
+                "total_minutes": round(bucket["seconds"] / 60),
+                "avg_minutes": round(bucket["seconds"] / (60 * day_denom)),
                 "share_pct": round(
-                    bucket["total_minutes"] / max(1, total_minutes) * 100
+                    bucket["seconds"] / max(1, total_seconds) * 100
                 ),
                 "total_opens": bucket["total_opens"],
                 "avg_opens": round(bucket["total_opens"] / day_denom),
@@ -556,9 +585,10 @@ def browser_report(
         else None
     )
 
-    previous_total = sum(row.minutes for row in previous_usage)
-    current_daily_avg = total_minutes / days if days else 0
-    previous_daily_avg = previous_total / days if days else 0
+    previous_seconds = sum(_usage_seconds(row) for row in previous_usage)
+    previous_total = round(previous_seconds / 60)
+    current_daily_avg = total_seconds / days if days else 0
+    previous_daily_avg = previous_seconds / days if days else 0
     change_pct = (
         round((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
         if previous_daily_avg > 0
@@ -646,11 +676,19 @@ def browser_report(
             "sessions_total_minutes": sum(
                 session.minutes for session in sessions
             ),
-            "daily_avg_minutes": round(total_minutes / days) if days else 0,
-            "active_daily_avg_minutes": round(total_minutes / day_denom),
+            "daily_avg_minutes": round(total_seconds / (60 * days))
+            if days
+            else 0,
+            "active_daily_avg_minutes": round(
+                total_seconds / (60 * day_denom)
+            ),
             "share_of_screen_pct": 100,
             "previous_total_minutes": previous_total,
-            "previous_daily_avg_minutes": round(previous_daily_avg),
+            "previous_daily_avg_minutes": round(
+                previous_seconds / (60 * days)
+            )
+            if days
+            else 0,
             "change_pct": change_pct,
             "best_day": {
                 "date": best_day["date"],

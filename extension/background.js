@@ -626,10 +626,17 @@ function liveSessionMinutes(current, now = Date.now()) {
 async function updateBadge(day = dayKey()) {
   const data = await readDay(day);
   const current = await readCurrent();
-  let total = Object.values(data.sites).reduce((sum, site) => sum + site.minutes, 0);
+  // Sum milliseconds before rounding: adding rounded per-site minutes
+  // over-counted short visits (five 40-second sites became 5m, not 3m).
+  let totalMs = Object.values(data.sites).reduce(
+    (sum, site) =>
+      sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
+    0,
+  );
   if (current && dayKey(new Date(current.start)) === day) {
-    total += liveSessionMinutes(current);
+    totalMs += Math.max(0, sessionEndMs(current) - current.start);
   }
+  const total = Math.round(totalMs / 60_000);
   const text = total >= 60 ? `${Math.round(total / 60)}h` : total > 0 ? `${total}m` : "";
   await ext.action.setBadgeText({ text });
   await ext.action.setBadgeBackgroundColor({ color: "#30d158" });
@@ -849,9 +856,15 @@ async function tick() {
     void syncDay(dayKey(new Date(current.start))).catch(() => {});
     await writeCurrent(null);
   } else if (current && Date.now() - current.lastSeen > 120_000) {
-    // The worker slept or an alarm was missed, not a new visit.
+    // The worker slept or an alarm was missed, not a new visit. If the
+    // machine is locked, the gap was screen-locked time and must not count.
     resumedHost = current.domain;
-    await flush(Date.now());
+    const gapIdle = await idleState();
+    await flush(
+      gapIdle === "locked"
+        ? current.lastSeen || current.start
+        : Date.now(),
+    );
   }
 
   // Focus mode applies even when tracking is paused: a blocked site should
@@ -1002,21 +1015,30 @@ async function performSync(day = dayKey()) {
   const clampLabel = (value) => String(value || "").slice(0, 120);
   const clampMinutes = (value) =>
     Math.min(1440, Math.max(0, Math.round(Number(value) || 0)));
+  const clampSeconds = (value) =>
+    Math.min(86_400, Math.max(0, Math.round(Number(value) || 0)));
 
   // Sync sites with real minutes, but also sites that were only opened
   // briefly: their visit counts still prove the tracker is alive.
   const sites = [...siteMap.values()]
     .filter((site) => site.minutes > 0 || (site.opens || 0) > 0)
-    .map((site) => ({
-      domain: clampDomain(site.domain),
-      label: clampLabel(site.label || site.domain),
-      category: String(site.category || "Browsing").slice(0, 60),
-      minutes: clampMinutes(site.minutes),
-      opens: Math.min(
-        1_000_000,
-        Math.max(0, Math.round(Number(site.opens) || 0)),
-      ),
-    }))
+    .map((site) => {
+      const ms =
+        typeof site.ms === "number" ? site.ms : site.minutes * 60_000;
+      return {
+        domain: clampDomain(site.domain),
+        label: clampLabel(site.label || site.domain),
+        category: String(site.category || "Browsing").slice(0, 60),
+        minutes: clampMinutes(site.minutes),
+        // Exact seconds let the server add sites without per-site rounding
+        // drift; older servers ignore the extra field.
+        seconds: clampSeconds(ms / 1000),
+        opens: Math.min(
+          1_000_000,
+          Math.max(0, Math.round(Number(site.opens) || 0)),
+        ),
+      };
+    })
     .sort((left, right) => right.minutes - left.minutes)
     .slice(0, 1000);
 
@@ -1126,16 +1148,37 @@ async function status() {
   const current = await readCurrent();
   const day = dayKey();
   const data = await readDay(day);
-  const sites = Object.values(data.sites).sort((a, b) => b.minutes - a.minutes);
+  const siteMap = new Map(
+    Object.values(data.sites).map((site) => [
+      site.domain,
+      {
+        ...site,
+        ms: typeof site.ms === "number" ? site.ms : site.minutes * 60_000,
+      },
+    ]),
+  );
+  if (current && dayKey(new Date(current.start)) === day) {
+    const liveMs = Math.max(0, sessionEndMs(current) - current.start);
+    const row = siteMap.get(current.domain) || {
+      domain: current.domain,
+      label: current.label,
+      category: current.category,
+      minutes: 0,
+      ms: 0,
+      opens: 0,
+    };
+    row.label = current.label;
+    row.category = current.category;
+    row.ms += liveMs;
+    row.minutes = Math.round(row.ms / 60_000);
+    siteMap.set(current.domain, row);
+  }
+  const sites = [...siteMap.values()].sort((a, b) => b.ms - a.ms);
   // Sum the millisecond carry (falling back to whole minutes for records
-  // stored by older builds) so the popup matches the stored aggregate
-  // instead of re-adding already-rounded minutes.
-  let total = Math.round(
-    sites.reduce(
-      (sum, site) =>
-        sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
-      0,
-    ) / 60_000,
+  // stored by older builds) once, so the popup total matches the stored
+  // aggregate and includes the live session in its per-site list.
+  const total = Math.round(
+    sites.reduce((sum, site) => sum + site.ms, 0) / 60_000,
   );
   const totalOpens = sites.reduce((sum, site) => sum + (site.opens || 0), 0);
   const todaySessions = (data.sessions || []).filter(
@@ -1147,12 +1190,6 @@ async function status() {
   const lastClose = todaySessions.length
     ? todaySessions.reduce((max, session) => (session.end > max ? session.end : max), todaySessions[0].end)
     : null;
-  if (current && dayKey(new Date(current.start)) === day) {
-    total += Math.max(
-      0,
-      Math.round((Math.min(Date.now(), current.lastSeen + 60_000) - current.start) / 60_000),
-    );
-  }
   return {
     backendUrl: settings.backendUrl,
     tokenSet: Boolean(settings.token),
@@ -1205,7 +1242,7 @@ async function ensureAlarms() {
   }
 }
 
-const SYNC_RETRY_DAYS = 2;
+const SYNC_RETRY_DAYS = 90;
 
 /**
  * Retry recent days that still have unsynced changes.

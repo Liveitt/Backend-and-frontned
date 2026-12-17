@@ -208,6 +208,10 @@ class BrowserUsage(UserOwned, Base):
     label: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(60), default="Browsing")
     minutes: Mapped[int] = mapped_column(Integer, default=0)
+    # Exact recorded time for the day, so a total does not drift by up to
+    # half a minute per site when rounded minutes are summed. Nullable for
+    # rows written by older clients; those fall back to minutes * 60.
+    seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     opens: Mapped[int] = mapped_column(Integer, default=0)
 
 

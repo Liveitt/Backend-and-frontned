@@ -1,12 +1,13 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (version 1.0.2, approved 2026-12-16).
-`extension/manifest.json` is now **1.0.5**: it builds on 1.0.3 (adds
+`extension/manifest.json` is now **1.0.6**: it builds on 1.0.3 (adds
 `liveit.site` as a host and default backend), 1.0.4 (reloads already-open
 dashboard tabs once after install/update so pairing starts without a manual
-refresh) and adds time-tracking accuracy fixes. Upload 1.0.5 to both stores;
-existing installs keep syncing through the old host, which serves the same
-backend and data.
+refresh), 1.0.5 (live-session/restart/idle accuracy fixes) and 1.0.6 (exact
+seconds per site, popup/badge totals and offline sync window). Upload 1.0.6
+to both stores; existing installs keep syncing through the old host, which
+serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -363,6 +364,54 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.6 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.6 — accurate totals everywhere
+
+- Time is recorded to the second, so the dashboard total, the popup total and the badge no longer drift apart when many sites are visited for short periods.
+- The popup's site list now includes the visit that is currently open.
+- Minutes from days spent offline are uploaded later instead of being dropped.
+- Time while the screen is locked is no longer counted.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.6
+No permission or host changes. Accuracy fixes only:
+- Each site row now carries exact seconds alongside rounded minutes so the
+  server adds sites without per-site rounding drift (older clients still work
+  via the minutes fallback).
+- Popup site list includes the open session; badge sums milliseconds once.
+- Sleep/lock gaps: a locked machine closes the stored session at lastSeen.
+- Unsynced days from the last 90 days are retried when a connection returns
+  (previously only 2 days), matching the local 90-day retention.
+No new data is read, stored or transmitted.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation closes a session on navigation and enforces focus mode;
+storage, alarms and idle work as before.
 ```
 
 ### Version 1.0.5 — submit form text

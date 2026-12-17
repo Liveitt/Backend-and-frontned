@@ -417,6 +417,20 @@ def _rebuild_sqlite_table(connection, name: str) -> None:
     connection.exec_driver_sql(f'ALTER TABLE "{temp}" RENAME TO "{name}"')
 
 
+def _ensure_browser_seconds() -> None:
+    """Add the exact-seconds column for the browser day rows."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "browser_usage" not in tables:
+        return
+    columns = {column["name"] for column in inspector.get_columns("browser_usage")}
+    if "seconds" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE browser_usage ADD COLUMN seconds INTEGER")
+            )
+
+
 def _ensure_browser_device() -> None:
     """Bucket browser rows per paired device, not just per browser family.
 
@@ -857,6 +871,7 @@ async def lifespan(_: FastAPI):
     # Device columns must exist before user isolation creates the per-device
     # unique index, or that index cannot be built on a legacy database.
     _run_once("browser_device_v1", _ensure_browser_device)
+    _run_once("browser_seconds_v1", _ensure_browser_seconds)
     isolation_ran, isolation_owner = _run_once(
         "user_isolation_v1", _ensure_user_isolation
     )
