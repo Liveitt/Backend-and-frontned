@@ -12,7 +12,7 @@ import hashlib
 import secrets
 import time
 from contextvars import ContextVar, Token
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, event, select, update
@@ -165,6 +165,14 @@ def device_from_token(
         # No IP: binding uses the random device id; storing addresses
         # would keep personal data nothing ever reads.
         db.commit()
+        # First-bind is when a stolen unbound token (within its short grace
+        # window) becomes permanently bound — audit it so operators can see
+        # which device id claimed each token and when.
+        audit(
+            "device.bound",
+            user_id=device.user_id,
+            device=device.public_id,
+        )
         return db.get(User, device.user_id), device, "ok"
 
     if device.device_id != device_id:

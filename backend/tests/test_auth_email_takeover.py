@@ -13,7 +13,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 _TMP = tempfile.mkdtemp(prefix="liveit-auth-takeover-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/auth.db"

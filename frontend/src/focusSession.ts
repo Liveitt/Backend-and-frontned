@@ -2,6 +2,7 @@ import { api } from "./api";
 import { localDateTimeIso } from "./utils";
 
 const PENDING_KEY = "liveit.focus.pending";
+const PAUSED_KEY = "liveit.focus.paused";
 const MAX_ATTEMPTS = 3;
 
 export interface PendingFocus {
@@ -11,6 +12,11 @@ export interface PendingFocus {
   minutes: number;
   /** Technique name, used as the session label. */
   label: string;
+  /**
+   * Epoch ms when the block originally started. Pauses freeze the remaining
+   * countdown but must not move the session's start forward on every resume.
+   */
+  startedAt?: number;
   /** Failed POST attempts, so a permanently bad request stops retrying. */
   attempts?: number;
   /**
@@ -20,6 +26,61 @@ export interface PendingFocus {
    * an early stop and silently drops the block.
    */
   completed?: boolean;
+}
+
+export interface PausedFocus {
+  techniqueId: string;
+  phase: "focus" | "break";
+  secondsLeft: number;
+  /** Original start of the paused focus block, preserved across reloads. */
+  startedAt?: number;
+}
+
+/** Remember the paused countdown so a reload or offline stop cannot lose it. */
+export function rememberPausedFocus(paused: PausedFocus): boolean {
+  try {
+    window.localStorage.setItem(PAUSED_KEY, JSON.stringify(paused));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPausedFocus(): void {
+  try {
+    window.localStorage.removeItem(PAUSED_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function readPausedFocus(): PausedFocus | null {
+  try {
+    const raw = window.localStorage.getItem(PAUSED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PausedFocus>;
+    if (
+      typeof parsed.secondsLeft !== "number" ||
+      !Number.isFinite(parsed.secondsLeft) ||
+      parsed.secondsLeft <= 0 ||
+      typeof parsed.techniqueId !== "string" ||
+      (parsed.phase !== "focus" && parsed.phase !== "break") ||
+      (parsed.startedAt !== undefined &&
+        (typeof parsed.startedAt !== "number" ||
+          !Number.isFinite(parsed.startedAt)))
+    ) {
+      window.localStorage.removeItem(PAUSED_KEY);
+      return null;
+    }
+    return {
+      techniqueId: parsed.techniqueId,
+      phase: parsed.phase,
+      secondsLeft: Math.floor(parsed.secondsLeft),
+      startedAt: parsed.startedAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -54,12 +115,18 @@ export function takePendingFocus(): PendingFocus | null {
   return pending;
 }
 
-function readPendingFocus(): PendingFocus | null {
+export function readPendingFocus(): PendingFocus | null {
   try {
     const raw = window.localStorage.getItem(PENDING_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PendingFocus>;
-    if (typeof parsed.endAt !== "number" || typeof parsed.minutes !== "number") {
+    if (
+      typeof parsed.endAt !== "number" ||
+      typeof parsed.minutes !== "number" ||
+      (parsed.startedAt !== undefined &&
+        (typeof parsed.startedAt !== "number" ||
+          !Number.isFinite(parsed.startedAt)))
+    ) {
       window.localStorage.removeItem(PENDING_KEY);
       return null;
     }
@@ -67,6 +134,7 @@ function readPendingFocus(): PendingFocus | null {
       endAt: parsed.endAt,
       minutes: parsed.minutes,
       label: typeof parsed.label === "string" ? parsed.label : "Focus",
+      startedAt: parsed.startedAt,
       attempts: typeof parsed.attempts === "number" ? parsed.attempts : 0,
       completed: parsed.completed === true,
     };
@@ -131,7 +199,7 @@ export async function flushPendingFocus(): Promise<void> {
         minutes: pending.minutes,
         label: pending.label,
         started_at: localDateTimeIso(
-          pending.endAt - pending.minutes * 60_000,
+          pending.startedAt ?? pending.endAt - pending.minutes * 60_000,
         ),
       }),
     });

@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import gather, get_db
+from ..focus_split import focus_session_hourly
 from ..models import AppUsage, DailyStat, FocusSession, HourlyStat
 from ..timeutil import client_today
 
@@ -32,7 +34,7 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
         HourlyStat.day >= start, HourlyStat.day <= today
     )
     focus_stmt = select(FocusSession).where(
-        FocusSession.started_at >= datetime.combine(start, time.min),
+        FocusSession.started_at >= datetime.combine(start, time.min) - timedelta(days=1),
         FocusSession.started_at
         < datetime.combine(today + timedelta(days=1), time.min),
     )
@@ -65,17 +67,17 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
 
     total_focus = sum(row.focus_minutes for row in rows)
     total_screen = sum(row.screen_minutes for row in rows)
-    avg_focus = round(total_focus / days)
+    avg_focus = round_half_up(total_focus / days)
     # Same denominator as avg_focus: scoring only rows that had data made a
     # 30-day summary report one recorded day as the period average.
-    avg_score = round(sum(row.score for row in rows) / max(1, days))
+    avg_score = round_half_up(sum(row.score for row in rows) / max(1, days))
     prev_focus = sum(row.focus_minutes for row in previous)
     prev_avg = prev_focus / days if days else 0
     # Same rule as insights._pct: no previous focus means there is nothing
     # to compare against. Dividing by max(1, prev_avg) turned a single
     # 900-minute day into "+90000%".
     if prev_focus > 0:
-        focus_delta: int | None = round((avg_focus - prev_avg) / prev_avg * 100)
+        focus_delta: int | None = round_half_up((avg_focus - prev_avg) / prev_avg * 100)
     else:
         focus_delta = 0 if avg_focus <= 0 else None
 
@@ -113,7 +115,7 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
         # `minutes` stays the period total (so a sum over the list is
         # still correct); the per-day figure is exposed alongside it
         # instead of silently replacing the total.
-        app["daily_avg_minutes"] = round(app["minutes"] / days)
+        app["daily_avg_minutes"] = round_half_up(app["minutes"] / days)
 
     weekday_focus: dict[int, list[int]] = defaultdict(list)
     weekday_screen: dict[int, list[int]] = defaultdict(list)
@@ -123,8 +125,8 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     weekdays = [
         {
             "day": (date(2024, 1, 1) + timedelta(days=index)).strftime("%a"),
-            "focus": round(sum(weekday_focus[index]) / max(1, len(weekday_focus[index]))),
-            "screen": round(sum(weekday_screen[index]) / max(1, len(weekday_screen[index]))),
+            "focus": round_half_up(sum(weekday_focus[index]) / max(1, len(weekday_focus[index]))),
+            "screen": round_half_up(sum(weekday_screen[index]) / max(1, len(weekday_screen[index]))),
         }
         for index in range(7)
     ]
@@ -136,22 +138,15 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     # same hourly buckets so this endpoint agrees with /report and /day.
     manual_hour = [0] * 24
     for session in focus_sessions:
-        cursor = session.started_at
-        end = cursor + timedelta(minutes=session.minutes)
-        while cursor < end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(end, boundary)
-            manual_hour[cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for (session_day, hour), minutes in focus_session_hourly(
+            session.started_at, session.minutes, start, today
+        ).items():
+            if start <= session_day <= today:
+                manual_hour[hour] += minutes
     hours = [
         {
             "hour": hour,
-            "focus": round(
+            "focus": round_half_up(
                 (sum(hour_focus[hour]) + manual_hour[hour]) / days
             ),
         }
@@ -199,7 +194,7 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
             "focus_delta_pct": focus_delta,
             "total_screen_minutes": total_screen,
             "total_reels": reels,
-            "focus_ratio": round(
+            "focus_ratio": round_half_up(
                 min(
                     100,
                     total_focus

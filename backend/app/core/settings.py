@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -35,6 +36,56 @@ def _default_audit_path() -> str:
     if Path("/data").is_dir():
         return "/data/audit.jsonl"
     return "data/audit.jsonl"
+
+
+def _trusted_hosts(
+    frontend_url: str, env: str, cors_origins: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Host allow-list used by TrustedHostMiddleware.
+
+    Setting TRUSTED_HOSTS explicitly always wins, including an explicit empty
+    value (which disables the check). Outside production the check stays
+    disabled so local dev and self-hosters work without configuring it. In
+    production/staging we derive safe defaults from the already-configured
+    public origins when the variable is unset, so requests carrying an
+    arbitrary spoofed Host are rejected without forcing every self-hoster to
+    set a new variable. Loopback names stay allowed for container/platform
+    health probes; host-sensitive login and canonical links are already
+    allowlist-guarded. If no public origin was configured at all, leave the
+    check disabled rather than guessing.
+    """
+    if "TRUSTED_HOSTS" in os.environ:
+        return _env_list("TRUSTED_HOSTS")
+    if env not in {"prod", "staging"}:
+        return ()
+
+    hosts: set[str] = set()
+    candidates: list[str] = []
+    public_base = os.getenv("PUBLIC_BASE_URL", "").strip()
+    if public_base:
+        candidates.append(public_base)
+    if os.getenv("FRONTEND_URL", "").strip():
+        candidates.append(frontend_url)
+    candidates.extend(cors_origins)
+    for candidate in candidates:
+        host = (urlparse(candidate).hostname or "").strip().lower()
+        if not host or host in {"localhost", "127.0.0.1", "::1"}:
+            continue
+        hosts.add(host)
+        if host.startswith("www."):
+            hosts.add(host[4:])
+        else:
+            hosts.add(f"www.{host}")
+    if not hosts:
+        return ()
+    # Loopback probes are not public origins, but a container/platform health
+    # check commonly requests http://127.0.0.1:8000 or http://localhost:8000.
+    hosts.update({"localhost", "127.0.0.1", "[::1]", "0.0.0.0"})
+    if "liveit.site" in hosts:
+        # Legacy alias + platform-internal probes for this deployment.
+        hosts.add("liveit.fastapicloud.dev")
+        hosts.add("*.fastapicloud.dev")
+    return tuple(sorted(hosts))
 
 
 def _cors_origins(frontend_url: str, env: str) -> tuple[str, ...]:
@@ -130,6 +181,7 @@ def _load() -> Settings:
     env = os.getenv("APP_ENV", os.getenv("ENV", "dev")).strip().lower()
     env = _APP_ENV_ALIASES.get(env, env)
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
+    cors_origins = _cors_origins(frontend_url, env)
     return Settings(
         APP_NAME=os.getenv("APP_NAME", "Liveit"),
         APP_VERSION=os.getenv("APP_VERSION", "1.0.0"),
@@ -138,9 +190,9 @@ def _load() -> Settings:
         LOG_LEVEL=os.getenv("LOG_LEVEL", "INFO").upper(),
         LOG_JSON=_env_bool("LOG_JSON", env in {"prod", "staging"}),
         LOG_SLOW_MS=_env_int("LOG_SLOW_MS", 800, 0),
-        TRUSTED_HOSTS=_env_list("TRUSTED_HOSTS"),
+        TRUSTED_HOSTS=_trusted_hosts(frontend_url, env, cors_origins),
         TRUST_PROXY_HEADERS=_env_bool("TRUST_PROXY_HEADERS", False),
-        CORS_ORIGINS=_cors_origins(frontend_url, env),
+        CORS_ORIGINS=cors_origins,
         CORS_ALLOW_HEADERS=(
             "Content-Type",
             "Authorization",

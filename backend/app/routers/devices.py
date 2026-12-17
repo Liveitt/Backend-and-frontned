@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
@@ -12,6 +12,11 @@ from ..scope import current_user_id, issue_device_token
 from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["devices"])
+
+# Cap active (non-revoked) device tokens per account. Minting is a normal
+# session-auth action, so a dashboard XSS (or a user with many installs) could
+# otherwise create unbounded unbound-token footholds and bloat /api/devices.
+MAX_DEVICES_PER_USER = 25
 
 # A freshly minted token is unbound until the first sync claims it from
 # one install id. Leaving it valid for the full inactivity window would
@@ -66,6 +71,19 @@ def create_device(
     db: Session = Depends(get_db),
 ) -> dict:
     user_id = current_user_id()
+    active_devices = (
+        db.scalar(
+            select(func.count())
+            .select_from(Device)
+            .where(Device.user_id == user_id, Device.revoked.is_(False))
+        )
+        or 0
+    )
+    if active_devices >= MAX_DEVICES_PER_USER:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many devices. Revoke one before connecting another.",
+        )
     device, raw = issue_device_token(db, user_id, payload.name)
     # Narrow the unbound window: see UNBOUND_TOKEN_GRACE.
     device.expires_at = utcnow() + UNBOUND_TOKEN_GRACE

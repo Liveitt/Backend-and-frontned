@@ -1,4 +1,5 @@
 from collections import defaultdict
+from .rounding import round_half_up
 from datetime import date, datetime, timedelta
 from statistics import median
 
@@ -115,13 +116,13 @@ def build_patterns(
                 weekend_values.append(value)
 
     weekday_avg = [
-        round(sum(weekday_values[index]) / len(weekday_values[index]))
+        round_half_up(sum(weekday_values[index]) / len(weekday_values[index]))
         if weekday_values[index]
         else 0
         for index in range(7)
     ]
     weekend_avg = (
-        round(sum(weekend_values) / len(weekend_values)) if weekend_values else 0
+        round_half_up(sum(weekend_values) / len(weekend_values)) if weekend_values else 0
     )
     weekday_active = sum(
         len(weekday_values[index]) for index in range(5)
@@ -133,7 +134,7 @@ def build_patterns(
         value for day, value in zip(period, values) if day.weekday() < 5 and value > 0
     ]
     weekday_only_avg = (
-        round(sum(weekday_only) / len(weekday_only)) if weekday_only else 0
+        round_half_up(sum(weekday_only) / len(weekday_only)) if weekday_only else 0
     )
     peak_weekday_index = max(range(7), key=lambda index: weekday_avg[index])
     peak_weekday = (
@@ -150,7 +151,7 @@ def build_patterns(
         variance = sum((value - mean) ** 2 for value in values) / len(values)
         deviation = variance**0.5
         consistency = max(
-            0, min(100, round(100 - (deviation / mean) * 100))
+            0, min(100, round_half_up(100 - (deviation / mean) * 100))
         ) if mean else 0
 
     grid: list[list[int]] = [[0 for _ in range(24)] for _ in range(7)]
@@ -159,7 +160,7 @@ def build_patterns(
             grid[day.weekday()][hour] += minutes
     weekday_hours = [
         [
-            round(grid[index][hour] / max(1, weekday_counts[index]))
+            round_half_up(grid[index][hour] / max(1, weekday_counts[index]))
             for hour in range(24)
         ]
         for index in range(7)
@@ -172,7 +173,7 @@ def build_patterns(
         {
             "hour": hour,
             "minutes": hour_totals[hour],
-            "avg_minutes": round(hour_totals[hour] / max(1, days)),
+            "avg_minutes": round_half_up(hour_totals[hour] / max(1, days)),
         }
         for hour in peaks
         if hour_totals[hour] > 0
@@ -189,7 +190,7 @@ def build_patterns(
             {
                 "hour": hour,
                 "minutes": hour_totals[hour],
-                "avg_minutes": round(hour_totals[hour] / max(1, days)),
+                "avg_minutes": round_half_up(hour_totals[hour] / max(1, days)),
             }
             for hour in waking
             if hour_totals[hour] < max(1, busiest * 0.15)
@@ -268,11 +269,11 @@ def build_patterns(
     return {
         "period_days": days,
         "active_days": active_count,
-        "daily_avg_minutes": round(total / days) if days else 0,
-        "active_daily_avg_minutes": round(total / phone_active_count)
+        "daily_avg_minutes": round_half_up(total / days) if days else 0,
+        "active_daily_avg_minutes": round_half_up(total / phone_active_count)
         if phone_active_count
         else 0,
-        "daily_median_minutes": round(median(active_values)) if active_values else 0,
+        "daily_median_minutes": round_half_up(median(active_values)) if active_values else 0,
         "weekday_avg_minutes": weekday_only_avg,
         "weekend_avg_minutes": weekend_avg,
         "weekday_active_days": weekday_active,
@@ -304,14 +305,14 @@ def build_patterns(
         ),
         "peak_hours": peak_hours,
         "quiet_hours": quiet_hours,
-        "avg_first_open": _clock(round(sum(firsts) / len(firsts))) if firsts else None,
-        "avg_last_close": _clock(round(sum(lasts) / len(lasts))) if lasts else None,
-        "sessions_per_active_day": round(
+        "avg_first_open": _clock(round_half_up(sum(firsts) / len(firsts))) if firsts else None,
+        "avg_last_close": _clock(round_half_up(sum(lasts) / len(lasts))) if lasts else None,
+        "sessions_per_active_day": round_half_up(
             len(sessions or []) / max(1, phone_active_count), 1
         )
         if phone_active_count
         else 0,
-        "avg_gap_minutes": round(sum(gaps) / len(gaps)) if gaps else 0,
+        "avg_gap_minutes": round_half_up(sum(gaps) / len(gaps)) if gaps else 0,
         "longest_gap_minutes": max(gaps) if gaps else 0,
         "late_night_minutes": late_minutes,
         "late_night_nights": len(late_days),

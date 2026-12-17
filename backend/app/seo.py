@@ -24,7 +24,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Request
@@ -641,10 +641,12 @@ def _last_modified() -> str:
     if _dist_dir is not None:
         try:
             stamp = (_dist_dir / "index.html").stat().st_mtime
-            return date.fromtimestamp(stamp).isoformat()
+            # UTC: the calendar day must not flip based on the web process's
+            # local timezone.
+            return datetime.fromtimestamp(stamp, tz=timezone.utc).date().isoformat()
         except OSError:
             pass
-    return date.today().isoformat()
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def sitemap_xml(request: Request) -> str:

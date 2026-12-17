@@ -4,9 +4,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import get_db
 from ..focus_split import (
     focus_package_set,
+    focus_session_hourly,
+    hour_slices,
     is_focus_app,
     manual_focus_minutes,
 )
@@ -56,7 +59,7 @@ def _category_rows(apps: list[dict], total_app_minutes: int) -> list[dict]:
                 "category": bucket["category"],
                 "total_minutes": bucket["total_minutes"],
                 "avg_minutes": bucket["total_minutes"],
-                "share_pct": round(
+                "share_pct": round_half_up(
                     bucket["total_minutes"] / max(1, total_app_minutes) * 100
                 ),
                 "total_opens": bucket["total_opens"],
@@ -121,7 +124,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             "opens": app.opens,
             "touches": app.touches,
             "reels": app.reels,
-            "share_pct": round(
+            "share_pct": round_half_up(
                 app.minutes / max(1, total_app_minutes) * 100
             ),
             "focus": is_focus_app(app.package, app.category, allowed),
@@ -155,20 +158,14 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             category = category_by_package.get(session.package, "Other")
             if not is_focus_app(session.package, category, allowed):
                 continue
-            cursor = session.start
-            while cursor < session.end:
-                boundary = (
-                    cursor.replace(minute=0, second=0, microsecond=0)
-                    + timedelta(hours=1)
-                )
-                slice_end = min(session.end, boundary)
-                overlap_start = max(cursor, day_start)
-                overlap_end = min(slice_end, day_end)
-                if overlap_end > overlap_start:
-                    hour_focus[cursor.hour] += int(
-                        (overlap_end - overlap_start).total_seconds() // 60
-                    )
-                cursor = slice_end
+            clipped_start = max(session.start, day_start)
+            clipped_end = min(session.end, day_end)
+            if clipped_end <= clipped_start:
+                continue
+            for _slice_day, hour, minutes in hour_slices(
+                clipped_start, clipped_end
+            ):
+                hour_focus[hour] += minutes
     else:
         # No app sessions to reclassify: keep the phone's hourly focus rows
         # instead of wiping them to zero.
@@ -189,24 +186,14 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
     ).all()
     manual_for_day = 0
     for session in manual_rows:
-        cursor = session.started_at
-        end = cursor + timedelta(minutes=session.minutes)
-        overlap_start = max(cursor, day_start)
-        overlap_end = min(end, day_end)
-        if overlap_end <= overlap_start:
+        parts = focus_session_hourly(
+            session.started_at, session.minutes, day, day
+        )
+        if not parts:
             continue
-        manual_for_day += int((overlap_end - overlap_start).total_seconds() // 60)
-        cursor = overlap_start
-        while cursor < overlap_end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(overlap_end, boundary)
-            hour_focus[cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for (_session_day, hour), minutes in parts.items():
+            hour_focus[hour] += minutes
+            manual_for_day += minutes
     if session_rows or manual_for_day > 0:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly

@@ -5,8 +5,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import gather, get_db
-from ..focus_split import focus_package_set, is_focus_app
+from ..focus_split import (
+    focus_package_set,
+    focus_session_hourly,
+    is_focus_app,
+)
 from ..models import (
     AppSession,
     AppUsage,
@@ -124,16 +129,16 @@ def daily_report(
     )
     total_app_minutes = sum(row.minutes for row in usage)
 
-    avg_phone = round(total_phone / day_denom)
-    avg_screen = round(total_screen / day_denom)
+    avg_phone = round_half_up(total_phone / day_denom)
+    avg_screen = round_half_up(total_screen / day_denom)
     # One denominator for the whole "average day" block: focus divided by
     # days-with-focus sat next to focus-app divided by days-with-phone, so
     # the Day page could claim "100m focus including 6m in focus apps".
-    avg_focus = round(total_focus / day_denom)
-    avg_focus_app = round(total_focus_app / day_denom)
-    avg_reels = round(total_reels / day_denom)
-    avg_opens = round(total_opens / day_denom)
-    avg_touches = round(total_touches / day_denom)
+    avg_focus = round_half_up(total_focus / day_denom)
+    avg_focus_app = round_half_up(total_focus_app / day_denom)
+    avg_reels = round_half_up(total_reels / day_denom)
+    avg_opens = round_half_up(total_opens / day_denom)
+    avg_touches = round_half_up(total_touches / day_denom)
 
     app_buckets: dict[str, dict] = {}
     for row in usage:
@@ -170,17 +175,17 @@ def daily_report(
                 "app_name": bucket["app_name"],
                 "category": bucket["category"],
                 "total_minutes": bucket["minutes"],
-                "avg_minutes": round(bucket["minutes"] / day_denom),
-                "share_pct": round(
+                "avg_minutes": round_half_up(bucket["minutes"] / day_denom),
+                "share_pct": round_half_up(
                     bucket["minutes"] / max(1, total_app_minutes) * 100
                 ),
                 "total_opens": bucket["opens"],
-                "avg_opens": round(bucket["opens"] / day_denom),
+                "avg_opens": round_half_up(bucket["opens"] / day_denom),
                 "total_reels": bucket["reels"],
-                "avg_reels": round(bucket["reels"] / day_denom),
+                "avg_reels": round_half_up(bucket["reels"] / day_denom),
                 "total_touches": bucket["touches"],
                 "active_days": len(bucket["days"]),
-                "avg_session_minutes": round(
+                "avg_session_minutes": round_half_up(
                     sum(package_sessions) / len(package_sessions)
                 )
                 if package_sessions
@@ -223,14 +228,14 @@ def daily_report(
             {
                 "category": bucket["category"],
                 "total_minutes": bucket["total_minutes"],
-                "avg_minutes": round(bucket["total_minutes"] / day_denom),
-                "share_pct": round(
+                "avg_minutes": round_half_up(bucket["total_minutes"] / day_denom),
+                "share_pct": round_half_up(
                     bucket["total_minutes"] / max(1, total_app_minutes) * 100
                 ),
                 "total_opens": bucket["total_opens"],
-                "avg_opens": round(bucket["total_opens"] / day_denom),
+                "avg_opens": round_half_up(bucket["total_opens"] / day_denom),
                 "total_reels": bucket["total_reels"],
-                "avg_reels": round(bucket["total_reels"] / day_denom),
+                "avg_reels": round_half_up(bucket["total_reels"] / day_denom),
                 "apps": sorted(
                     bucket["apps"],
                     key=lambda item: item["avg_minutes"],
@@ -260,9 +265,9 @@ def daily_report(
         weekdays.append(
             {
                 "day": label,
-                "avg_phone": round(sum(phones) / len(phones)) if phones else 0,
-                "avg_screen": round(sum(screens) / len(screens)) if screens else 0,
-                "avg_focus": round(sum(focuses) / len(focuses)) if focuses else 0,
+                "avg_phone": round_half_up(sum(phones) / len(phones)) if phones else 0,
+                "avg_screen": round_half_up(sum(screens) / len(screens)) if screens else 0,
+                "avg_focus": round_half_up(sum(focuses) / len(focuses)) if focuses else 0,
             }
         )
 
@@ -275,41 +280,42 @@ def daily_report(
     hour_other = [0] * 24
     for bucket in hourly:
         hour_screen[bucket.hour] += bucket.screen_minutes
-        focus_minutes = max(0, min(bucket.focus_minutes, bucket.screen_minutes))
+        # Focus minutes can legitimately exceed that hour's phone-screen
+        # bucket: ingest carries a cross-midnight focus session into the next
+        # day's hour with screen_minutes=0. Clamping it to screen_minutes
+        # silently dropped those minutes from the hourly focus series.
+        focus_minutes = max(0, bucket.focus_minutes)
         hour_focus[bucket.hour] += focus_minutes
-        hour_other[bucket.hour] += max(0, bucket.screen_minutes - focus_minutes)
+        hour_other[bucket.hour] += max(
+            0, bucket.screen_minutes - min(focus_minutes, bucket.screen_minutes)
+        )
     # Manual focus-timer minutes are part of the focus total but never phone
     # screen time, so they lift the hourly focus series without touching the
-    # phone/other split.
+    # phone/other split. Include a session that started the day before the
+    # range and crossed midnight into it, and preserve whole-minute totals
+    # when a block crosses hour boundaries on a non-zero second offset.
     hour_manual = [0] * 24
     manual_sessions = db.scalars(
         select(FocusSession).where(
-            FocusSession.started_at >= datetime.combine(start, time.min),
+            FocusSession.started_at >= datetime.combine(start, time.min) - timedelta(days=1),
             FocusSession.started_at
             < datetime.combine(today + timedelta(days=1), time.min),
         )
     ).all()
     for session in manual_sessions:
-        cursor = session.started_at
-        end = cursor + timedelta(minutes=session.minutes)
-        while cursor < end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(end, boundary)
-            hour_manual[cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for (session_day, hour), minutes in focus_session_hourly(
+            session.started_at, session.minutes, start, today
+        ).items():
+            if start <= session_day <= today:
+                hour_manual[hour] += minutes
     hours = [
         {
             "hour": hour,
-            "avg_minutes": round(hour_screen[hour] / day_denom),
-            "avg_focus": round(
+            "avg_minutes": round_half_up(hour_screen[hour] / day_denom),
+            "avg_focus": round_half_up(
                 (hour_focus[hour] + hour_manual[hour]) / day_denom
             ),
-            "avg_other": round(hour_other[hour] / day_denom),
+            "avg_other": round_half_up(hour_other[hour] / day_denom),
             "total_minutes": hour_screen[hour],
         }
         for hour in range(24)
@@ -320,7 +326,7 @@ def daily_report(
         else None
     )
     peak_minutes = (
-        round(hour_screen[peak_hour] / day_denom) if peak_hour is not None else 0
+        round_half_up(hour_screen[peak_hour] / day_denom) if peak_hour is not None else 0
     )
 
     daily = [
@@ -378,21 +384,21 @@ def daily_report(
         if rows
     ]
     avg_first_open_minute = (
-        round(sum(first_open_minutes) / len(first_open_minutes))
+        round_half_up(sum(first_open_minutes) / len(first_open_minutes))
         if first_open_minutes
         else None
     )
     avg_last_close_minute = (
-        round(sum(last_close_minutes) / len(last_close_minutes))
+        round_half_up(sum(last_close_minutes) / len(last_close_minutes))
         if last_close_minutes
         else None
     )
-    avg_sessions = round(len(sessions) / day_denom)
+    avg_sessions = round_half_up(len(sessions) / day_denom)
 
     packages_by_day: dict[date, set[str]] = defaultdict(set)
     for row in usage:
         packages_by_day[row.day].add(row.package)
-    avg_apps_per_day = round(
+    avg_apps_per_day = round_half_up(
         sum(len(packages) for packages in packages_by_day.values()) / day_denom
     )
 
@@ -413,7 +419,7 @@ def daily_report(
         "avg_phone_minutes": avg_phone,
         "total_phone_minutes": total_phone,
         "phone_share_pct": min(
-            100, round(avg_phone / MINUTES_PER_DAY * 100)
+            100, round_half_up(avg_phone / MINUTES_PER_DAY * 100)
         ),
         "avg_screen_minutes": avg_screen,
         "total_screen_minutes": total_screen,
@@ -428,7 +434,7 @@ def daily_report(
         "total_opens": total_opens,
         "avg_touches": avg_touches,
         "total_touches": total_touches,
-        "avg_session_minutes": round(sum(session_minutes) / len(session_minutes))
+        "avg_session_minutes": round_half_up(sum(session_minutes) / len(session_minutes))
         if session_minutes
         else 0,
         "longest_session_minutes": max(session_minutes) if session_minutes else 0,

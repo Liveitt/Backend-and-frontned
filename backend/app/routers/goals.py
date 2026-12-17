@@ -256,11 +256,15 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
             detail="Session start is outside the allowed window",
         )
     user_id = current_user_id()
-    stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
-    if stat is None:
-        stat = DailyStat(
+    minutes = int(payload.minutes or 0)
+
+    def get_or_create_stat(day: date) -> DailyStat:
+        existing = db.scalar(select(DailyStat).where(DailyStat.day == day))
+        if existing is not None:
+            return existing
+        created = DailyStat(
             user_id=user_id,
-            day=today,
+            day=day,
             focus_minutes=0,
             screen_minutes=0,
             focus_app_minutes=0,
@@ -270,34 +274,63 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
             touches=0,
             opens=0,
         )
-        db.add(stat)
+        db.add(created)
         try:
             db.commit()
         except IntegrityError:
-            # The phone's first sync of the day can create this row at the same
-            # time as the focus timer.
+            # The phone's first sync of the day can create this row concurrently.
             db.rollback()
-            stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
-            if stat is None:
+            existing = db.scalar(select(DailyStat).where(DailyStat.day == day))
+            if existing is None:
                 raise
+            return existing
+        db.refresh(created)
+        return created
 
-    # Atomic increment: two focus blocks finishing together must not lose one.
-    db.execute(
-        update(DailyStat)
-        .where(DailyStat.id == stat.id)
-        .values(focus_minutes=DailyStat.focus_minutes + payload.minutes)
-    )
+    # A block that runs past local midnight belongs to BOTH days. The
+    # authoritative manual_focus_minutes splits on exactly this boundary, so the
+    # write must too — otherwise the number shown right after finishing (whole
+    # block on the start day) silently drops on the next recompute, and the
+    # after-midnight minutes appear in no day's stat until then.
+    block_end = started_at + timedelta(minutes=minutes)
+    midnight = datetime.combine(today + timedelta(days=1), datetime.min.time())
+
+    def whole_minutes(a: datetime, b: datetime) -> int:
+        return int(max(0.0, (b - a).total_seconds()) // 60)
+
+    pre = whole_minutes(started_at, min(block_end, midnight))
+    post = whole_minutes(midnight, block_end) if block_end > midnight else 0
+
+    stat = get_or_create_stat(today)
+    if pre > 0:
+        db.execute(
+            update(DailyStat)
+            .where(DailyStat.id == stat.id)
+            .values(focus_minutes=DailyStat.focus_minutes + pre)
+        )
+    next_stat = None
+    if post > 0:
+        next_day = (midnight).date()
+        next_stat = get_or_create_stat(next_day)
+        db.execute(
+            update(DailyStat)
+            .where(DailyStat.id == next_stat.id)
+            .values(focus_minutes=DailyStat.focus_minutes + post)
+        )
     db.flush()
-    db.refresh(stat)
-    stat.score = focus_score(
-        stat.focus_minutes,
-        stat.screen_minutes or 0,
-        stat.distractions or 0,
-    )
+    for row in (stat, next_stat):
+        if row is None:
+            continue
+        db.refresh(row)
+        row.score = focus_score(
+            row.focus_minutes or 0,
+            row.screen_minutes or 0,
+            row.distractions or 0,
+        )
     session = FocusSession(
         user_id=user_id,
         label=payload.label,
-        minutes=payload.minutes,
+        minutes=minutes,
         started_at=started_at,
     )
     db.add(session)

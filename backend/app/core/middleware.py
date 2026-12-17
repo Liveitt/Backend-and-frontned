@@ -11,6 +11,7 @@ import uuid
 from collections import deque
 from typing import Any
 
+from ..rounding import round_half_up
 from fastapi import FastAPI
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -287,7 +288,7 @@ class RequestContextMiddleware:
                     "method": scope.get("method"),
                     "path": path,
                     "status": status["code"] or None,
-                    "duration_ms": round(duration_ms, 1),
+                    "duration_ms": round_half_up(duration_ms, 1),
                     "slow": duration_ms >= settings.LOG_SLOW_MS,
                 },
             )

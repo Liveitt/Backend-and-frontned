@@ -1,0 +1,116 @@
+Liveit — Fixing www.liveit.site on the Free Plan
+================================================
+
+Goal: stop www.liveit.site from pointing at FastAPI Cloud's edge without
+being registered there. Keep the main site (https://liveit.site) working.
+Do NOT upgrade to FastAPI Cloud Pro just for www.
+
+Current setup
+-------------
+- FastAPI Cloud app: 4977cfbf-92dc-4c45-aabd-fa56f4d5ef1f
+- FastAPI Cloud custom domain: liveit.site (Live, 1/1 used on the Hobby plan)
+- DNS provider: IONOS (nameservers ns*.ui-dns.*)
+- Problem: www.liveit.site also has A records pointing at FastAPI Cloud's
+  edge (104.18.22.184 / 104.18.23.184), but www is not a registered custom
+  domain in FastAPI Cloud. Visitors get a TLS handshake failure / HTTP 409.
+- https://liveit.site is the canonical site. Every page, OAuth callback and
+  extension host uses the apex, so www is optional.
+
+What NOT to do
+--------------
+1. Do NOT click "Remove Domain" on liveit.site in FastAPI Cloud. That would
+   take the main site off FastAPI Cloud.
+2. Do NOT click "Continue to checkout" / upgrade to Pro. It is unnecessary.
+3. Do NOT delete or change the apex (@) records at IONOS.
+4. Do NOT delete the TXT verification records (for example names containing
+   _fc-custom-hostname, _fc-dcv, or _cf-custom-hostname). Leave them as-is.
+5. Do NOT touch the apex A records:
+     104.18.22.184
+     104.18.23.184
+
+Step 1 — Log in to IONOS
+------------------------
+1. Open https://www.ionos.com/ (or your local IONOS site) and sign in.
+2. Go to Domains & SSL (may be labelled "Domains" or "Domains & DNS").
+3. Select the domain: liveit.site.
+4. Open the DNS settings (tab/link "DNS", "Manage DNS", or "DNS records").
+
+Step 2 — Delete only the www records
+------------------------------------
+In the DNS record list, find every record whose host/name is:
+
+   www
+   www.liveit.site
+
+Delete these records:
+- A record for www with value 104.18.22.184
+- A record for www with value 104.18.23.184
+- Any AAAA record for www (if one exists)
+- Any CNAME record for www (if one exists)
+
+Important: only delete records with the host/name "www" (or
+"www.liveit.site"). Do NOT delete records whose host/name is "@", blank,
+"liveit.site", or any TXT verification record.
+
+Save / confirm the change if IONOS shows a Save or Apply button.
+
+Step 3 — Optional: redirect www to the apex (free)
+--------------------------------------------------
+If IONOS offers a "Redirect" / "Domain forwarding" / "Forwarding" feature
+for subdomains in your account:
+
+1. Open that feature for liveit.site / www.
+2. Create a redirect:
+     from: www.liveit.site
+     to:   https://liveit.site
+   Prefer a permanent (301) redirect and HTTPS.
+3. Save it.
+
+If IONOS does not offer a free redirect/forwarding option for www in your
+account, skip this step. Leaving www unconfigured is fine — the main site
+continues to work at https://liveit.site.
+
+Step 4 — Verify from your computer
+----------------------------------
+DNS usually updates within a few minutes to a few hours (sometimes up to
+24-48 hours depending on TTL/cache).
+
+Run these commands in a terminal:
+
+  # www should no longer resolve to FastAPI Cloud's edge IPs.
+  # Expected: empty output (or NXDOMAIN), NOT 104.18.22.184/104.18.23.184.
+  dig +short www.liveit.site A
+
+  # Apex must still resolve to the FastAPI Cloud edge.
+  # Expected: 104.18.22.184 and 104.18.23.184
+  dig +short liveit.site A
+
+  # Main site must still work.
+  curl -sI https://liveit.site/ | head -5
+  # Expected: HTTP/2 200
+
+  # www should now fail to resolve (if you did not set up a redirect),
+  # or redirect to https://liveit.site (if you did).
+  curl -sI https://www.liveit.site/ | head -5
+
+Step 5 — Confirm FastAPI Cloud is unchanged
+-------------------------------------------
+In FastAPI Cloud -> your app -> Domains:
+- liveit.site should still show "Live" and "Verified".
+- There should be no need to add or remove any domain.
+- A "custom domain limit" popup is expected if you click "Add Custom
+  Domain" on the free plan; just close it (Cancel).
+
+Expected result
+---------------
+- https://liveit.site and all its pages keep working normally.
+- www.liveit.site no longer points at an unregistered FastAPI Cloud host.
+  It either redirects cleanly to https://liveit.site (if IONOS forwarding
+  was configured) or simply does not resolve.
+- No FastAPI Cloud upgrade is needed.
+
+Note
+----
+If you later want www.liveit.site served directly by FastAPI Cloud, that
+requires a plan with more than 1 custom domain (or a separate free redirect
+setup). It is not required for launch.

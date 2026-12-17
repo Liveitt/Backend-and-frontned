@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import gather, get_db
 from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
@@ -405,9 +406,9 @@ def browser_report(
         empty["today"] = actual_today.isoformat()
         empty["end"] = today.isoformat()
         prev_seconds = sum(_usage_seconds(row) for row in previous_usage)
-        empty["summary"]["previous_total_minutes"] = round(prev_seconds / 60)
+        empty["summary"]["previous_total_minutes"] = round_half_up(prev_seconds / 60)
         empty["summary"]["previous_daily_avg_minutes"] = (
-            round(prev_seconds / (60 * days)) if days else 0
+            round_half_up(prev_seconds / (60 * days)) if days else 0
         )
         if prev_seconds > 0:
             empty["summary"]["change_pct"] = -100
@@ -448,7 +449,7 @@ def browser_report(
             {
                 "date": day.isoformat(),
                 "label": day.strftime("%b %d"),
-                "minutes": round(row["seconds"] / 60) if row else 0,
+                "minutes": round_half_up(row["seconds"] / 60) if row else 0,
                 "opens": row["opens"] if row else 0,
                 "first_open": first_open.isoformat() if first_open else None,
                 "last_close": last_close.isoformat() if last_close else None,
@@ -492,7 +493,7 @@ def browser_report(
     weekdays = [
         {
             "day": WEEKDAYS[index],
-            "minutes": round(weekday_seconds[index] / 60),
+            "minutes": round_half_up(weekday_seconds[index] / 60),
             "opens": weekday_opens[index],
         }
         for index in range(7)
@@ -550,7 +551,7 @@ def browser_report(
     active_days = len({row.day for row in usage} | {row.day for row in sessions})
     day_denom = max(1, active_days)
     total_seconds = sum(_usage_seconds(row) for row in usage)
-    total_minutes = round(total_seconds / 60)
+    total_minutes = round_half_up(total_seconds / 60)
     total_opens = sum(row.opens for row in usage)
 
     domains = []
@@ -562,7 +563,7 @@ def browser_report(
             _session_minutes(item) for item in domain_sessions
         ]
         previous_seconds = previous_domains.get(bucket["domain"], 0)
-        previous_minutes = round(previous_seconds / 60)
+        previous_minutes = round_half_up(previous_seconds / 60)
         last_used = max(bucket["days"]) if bucket["days"] else None
         bucket_seconds = bucket["seconds"]
         domain_seconds[bucket["domain"]] = bucket_seconds
@@ -571,20 +572,20 @@ def browser_report(
                 "domain": bucket["domain"],
                 "label": bucket["label"],
                 "category": bucket["category"],
-                "minutes": round(bucket_seconds / 60),
+                "minutes": round_half_up(bucket_seconds / 60),
                 "previous_minutes": previous_minutes,
-                "change_pct": round(
+                "change_pct": round_half_up(
                     (bucket_seconds - previous_seconds)
                     / max(1, previous_seconds)
                     * 100
                 )
                 if previous_seconds > 0
                 else None,
-                "avg_minutes": round(bucket_seconds / (60 * day_denom)),
+                "avg_minutes": round_half_up(bucket_seconds / (60 * day_denom)),
                 "opens": bucket["opens"],
-                "avg_opens": round(bucket["opens"] / day_denom),
+                "avg_opens": round_half_up(bucket["opens"] / day_denom),
                 "active_days": days_used,
-                "share_pct": round(
+                "share_pct": round_half_up(
                     bucket_seconds / max(1, total_seconds) * 100
                 ),
                 "last_used": last_used.isoformat() if last_used else None,
@@ -592,15 +593,15 @@ def browser_report(
                 "active_streak": current_streak(bucket["days"], today),
                 "longest_streak": longest_streak(bucket["days"]),
                 "session_count": len(domain_sessions),
-                "avg_session_minutes": round(
+                "avg_session_minutes": round_half_up(
                     sum(session_minutes) / len(session_minutes)
                 )
                 if session_minutes
                 else 0,
-                "longest_session_minutes": round(max(session_minutes))
+                "longest_session_minutes": round_half_up(max(session_minutes))
                 if session_minutes
                 else 0,
-                "sessions_per_active_day": round(
+                "sessions_per_active_day": round_half_up(
                     len(domain_sessions) / max(1, days_used), 1
                 ),
             }
@@ -628,13 +629,13 @@ def browser_report(
         categories.append(
             {
                 "category": bucket["category"],
-                "total_minutes": round(bucket["seconds"] / 60),
-                "avg_minutes": round(bucket["seconds"] / (60 * day_denom)),
-                "share_pct": round(
+                "total_minutes": round_half_up(bucket["seconds"] / 60),
+                "avg_minutes": round_half_up(bucket["seconds"] / (60 * day_denom)),
+                "share_pct": round_half_up(
                     bucket["seconds"] / max(1, total_seconds) * 100
                 ),
                 "total_opens": bucket["total_opens"],
-                "avg_opens": round(bucket["total_opens"] / day_denom),
+                "avg_opens": round_half_up(bucket["total_opens"] / day_denom),
                 "domains": bucket["domains"],
             }
         )
@@ -664,22 +665,22 @@ def browser_report(
         if rows
     ]
     avg_first_open = (
-        round(sum(day_first_opens) / len(day_first_opens))
+        round_half_up(sum(day_first_opens) / len(day_first_opens))
         if day_first_opens
         else None
     )
     avg_last_close = (
-        round(sum(day_last_closes) / len(day_last_closes))
+        round_half_up(sum(day_last_closes) / len(day_last_closes))
         if day_last_closes
         else None
     )
 
     previous_seconds = sum(_usage_seconds(row) for row in previous_usage)
-    previous_total = round(previous_seconds / 60)
+    previous_total = round_half_up(previous_seconds / 60)
     current_daily_avg = total_seconds / days if days else 0
     previous_daily_avg = previous_seconds / days if days else 0
     change_pct = (
-        round((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
+        round_half_up((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
         if previous_daily_avg > 0
         else None
     )
@@ -701,7 +702,7 @@ def browser_report(
                 "date": cursor.isoformat(),
                 "label": cursor.strftime("%b %d"),
                 "weekday": cursor.strftime("%a"),
-                "total_minutes": round(
+                "total_minutes": round_half_up(
                     sum(_session_minutes(item) for item in day_sessions)
                 ),
                 "sessions": [
@@ -767,15 +768,15 @@ def browser_report(
             "sessions_total_minutes": sum(
                 session.minutes for session in sessions
             ),
-            "daily_avg_minutes": round(total_seconds / (60 * days))
+            "daily_avg_minutes": round_half_up(total_seconds / (60 * days))
             if days
             else 0,
-            "active_daily_avg_minutes": round(
+            "active_daily_avg_minutes": round_half_up(
                 total_seconds / (60 * day_denom)
             ),
             "share_of_screen_pct": 100,
             "previous_total_minutes": previous_total,
-            "previous_daily_avg_minutes": round(
+            "previous_daily_avg_minutes": round_half_up(
                 previous_seconds / (60 * days)
             )
             if days
@@ -791,19 +792,19 @@ def browser_report(
             "opens": total_opens,
             "touches": 0,
             "reels": 0,
-            "avg_session_minutes": round(
+            "avg_session_minutes": round_half_up(
                 sum(session_minutes) / len(session_minutes)
             )
             if session_minutes
             else 0,
-            "longest_session_minutes": round(max(session_minutes))
+            "longest_session_minutes": round_half_up(max(session_minutes))
             if session_minutes
             else 0,
             "session_count": len(sessions),
             "last_closed": last_closed.isoformat() if last_closed else None,
             "first_opened": first_opened.isoformat() if first_opened else None,
             "active_days": active_days,
-            "sessions_per_day": round(len(sessions) / day_denom, 1),
+            "sessions_per_day": round_half_up(len(sessions) / day_denom, 1),
             "avg_first_open": _clock(avg_first_open)
             if avg_first_open is not None
             else None,

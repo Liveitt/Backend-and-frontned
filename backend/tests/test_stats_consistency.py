@@ -370,6 +370,148 @@ class StatsConsistencyTest(unittest.TestCase):
         self.assertLessEqual(abs(hour_sum - 90), 1)
         self.assertLessEqual(hour_sum, 90)
 
+    def test_exact_half_minute_rounds_up_like_the_extension(self) -> None:
+        # 30 seconds is exactly 0.5 minutes. The extension uses Math.round
+        # (half up) for its badge/popup, so the server must report 1m here
+        # instead of Python's banker's rounding 0m.
+        today = date.today().isoformat()
+        self.ingest_browser_day(
+            today,
+            [{"domain": "half.example", "label": "Half",
+              "minutes": 1, "seconds": 30, "opens": 1}],
+        )
+        body = self.client.get("/api/browser?days=1").json()
+        self.assertEqual(body["summary"]["total_minutes"], 1)
+        self.assertEqual(body["daily"][0]["minutes"], 1)
+        self.assertEqual(body["domains"][0]["minutes"], 1)
+        self.assertEqual(
+            body["weekdays"][date.today().weekday()]["minutes"], 1
+        )
+
+    def test_phone_cross_midnight_spillover_is_adjusted_and_removed(self) -> None:
+        yesterday = date.today() - timedelta(days=1)
+        today = date.today()
+        payload = {
+            "day": yesterday.isoformat(),
+            "screen_minutes": 60,
+            "apps": [
+                {
+                    "package": "com.example.work",
+                    "app_name": "Work App",
+                    "category": "Productivity",
+                    "minutes": 60,
+                    "opens": 1,
+                }
+            ],
+            "hourly": [
+                {"hour": 23, "focus_minutes": 30, "screen_minutes": 30}
+            ],
+            "sessions": [
+                {
+                    "package": "com.example.work",
+                    "app_name": "Work App",
+                    "start": f"{yesterday.isoformat()}T23:30:00",
+                    "end": f"{today.isoformat()}T00:30:00",
+                    "minutes": 60,
+                }
+            ],
+        }
+        r = self.client.post("/api/ingest/usage", json=payload, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        day = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(
+            day["hourly"][0]["focus"], 30,
+            "cross-midnight session spills 30m into the next day's hour 0",
+        )
+
+        # Report hourly must include that spillover focus even though its
+        # HourlyStat row has screen_minutes=0 (the screen time was booked on
+        # the previous day).
+        report = self.client.get("/api/report?days=2").json()
+        self.assertGreater(
+            report["hours"][0]["avg_focus"], 0,
+            "spillover focus is not dropped by min(focus, screen)",
+        )
+
+        # Re-syncing the day with an explicitly empty session list removes the
+        # old spillover instead of leaving stale focus on the next day.
+        payload["sessions"] = []
+        payload["hourly"] = [
+            {"hour": 23, "focus_minutes": 0, "screen_minutes": 30}
+        ]
+        r = self.client.post("/api/ingest/usage", json=payload, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        day = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day["hourly"][0]["focus"], 0)
+
+        # A session-only sync (no hourly array) also maintains the spillover.
+        payload["sessions"] = [
+            {
+                "package": "com.example.work",
+                "app_name": "Work App",
+                "start": f"{yesterday.isoformat()}T23:30:00",
+                "end": f"{today.isoformat()}T00:30:00",
+                "minutes": 60,
+            }
+        ]
+        payload.pop("hourly")
+        r = self.client.post("/api/ingest/usage", json=payload, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        day = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day["hourly"][0]["focus"], 30)
+        payload["sessions"] = []
+        r = self.client.post("/api/ingest/usage", json=payload, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        day = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day["hourly"][0]["focus"], 0)
+
+    def test_report_hourly_counts_cross_midnight_manual_focus(self) -> None:
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        r = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 60,
+                "label": "Late",
+                "started_at": f"{yesterday.isoformat()}T23:30:00",
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        report = self.client.get("/api/report?days=1").json()
+        self.assertEqual(
+            report["hours"][0]["avg_focus"], 30,
+            "the after-midnight half of a session started before the range "
+            "still appears in the range's hourly focus",
+        )
+        analytics = self.client.get("/api/analytics?days=1").json()
+        self.assertEqual(analytics["hours"][0]["focus"], 30)
+
+    def test_manual_focus_hourly_slices_preserve_minutes(self) -> None:
+        today = date.today().isoformat()
+        r = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 25,
+                "label": "Offset",
+                "started_at": f"{today}T10:45:30",
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        report = self.client.get("/api/report?days=1").json()
+        self.assertEqual(
+            report["hours"][10]["avg_focus"] + report["hours"][11]["avg_focus"],
+            25,
+        )
+        day = self.client.get(f"/api/day/{today}").json()
+        self.assertEqual(
+            day["hourly"][10]["focus"] + day["hourly"][11]["focus"], 25
+        )
+        analytics = self.client.get("/api/analytics?days=1").json()
+        self.assertEqual(
+            analytics["hours"][10]["focus"] + analytics["hours"][11]["focus"],
+            25,
+        )
+
     def test_deltas_without_a_baseline_are_null(self) -> None:
         """No previous period → null, never a fabricated percentage."""
         today = date.today().isoformat()

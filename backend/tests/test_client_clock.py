@@ -141,6 +141,43 @@ class ClientClockTest(unittest.TestCase):
     def test_client_today_without_header(self) -> None:
         self.assertEqual(client_today(), date.today())
 
+    def test_device_minting_is_capped(self) -> None:
+        # setUp already created one active device; minting past the per-user cap
+        # must be rejected (blunts a dashboard XSS flooding unbound tokens).
+        from app.routers.devices import MAX_DEVICES_PER_USER
+
+        codes = [
+            self.client.post("/api/devices", json={"name": f"d{i}"}).status_code
+            for i in range(MAX_DEVICES_PER_USER + 5)
+        ]
+        created = codes.count(201)
+        rejected = codes.count(429)
+        # One device exists from setUp, so exactly MAX-1 more may be minted.
+        self.assertEqual(created, MAX_DEVICES_PER_USER - 1, codes)
+        self.assertGreaterEqual(rejected, 1, "over-cap mints must be refused")
+
+    def test_focus_block_across_midnight_splits(self) -> None:
+        # A 60-minute block starting 23:30 must credit 30 to each day at write
+        # time (matching manual_focus_minutes), not 60 to the start day only, so
+        # the shown number never changes on recompute.
+        today = client_today()
+        tomorrow = today + timedelta(days=1)
+        r = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 60,
+                "label": "Late",
+                "started_at": f"{today.isoformat()}T23:30:00",
+            },
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        day_today = self.client.get(f"/api/day/{today.isoformat()}").json()
+        day_tomorrow = self.client.get(f"/api/day/{tomorrow.isoformat()}").json()
+        self.assertEqual(day_today["summary"]["manual_focus_minutes"], 30)
+        self.assertEqual(day_tomorrow["summary"]["manual_focus_minutes"], 30)
+        self.assertEqual(day_today["summary"]["focus_minutes"], 30)
+        self.assertEqual(day_tomorrow["summary"]["focus_minutes"], 30)
+
     def test_browser_session_outside_day_bucket_is_skipped(self) -> None:
         # A malformed client must not be able to stamp sessions from another
         # era under today's bucket and corrupt first/last-open and the

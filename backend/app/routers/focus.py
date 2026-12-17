@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..core.audit import audit
 from ..database import get_db
 from ..models import DailyStat, FocusSession, Profile
@@ -224,11 +225,11 @@ def focus_stats(
             "total_minutes": total_minutes,
             "sessions": len(sessions),
             "active_days": active_days,
-            "avg_session_minutes": round(total_minutes / len(sessions))
+            "avg_session_minutes": round_half_up(total_minutes / len(sessions))
             if sessions
             else 0,
-            "avg_daily_minutes": round(total_minutes / days) if days else 0,
-            "avg_active_day_minutes": round(total_minutes / active_days)
+            "avg_daily_minutes": round_half_up(total_minutes / days) if days else 0,
+            "avg_active_day_minutes": round_half_up(total_minutes / active_days)
             if active_days
             else 0,
             "longest_session_minutes": max(
@@ -245,7 +246,7 @@ def focus_stats(
             "longest_streak": longest_streak(focus_days),
             "goal_minutes": goal,
             "goal_days": len(goal_days),
-            "goal_completion_pct": round(len(goal_days) / days * 100)
+            "goal_completion_pct": round_half_up(len(goal_days) / days * 100)
             if days
             else 0,
         },
@@ -255,7 +256,7 @@ def focus_stats(
                 "label": label,
                 "sessions": value["sessions"],
                 "minutes": value["minutes"],
-                "share_pct": round(
+                "share_pct": round_half_up(
                     value["minutes"] / max(1, total_minutes) * 100
                 ),
             }

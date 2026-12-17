@@ -152,7 +152,8 @@ export function PrivacyPage() {
           </li>
           <li>
             <code>liveit.focus.pending</code> holds a focus block that is
-            waiting to be logged.
+            waiting to be logged, and <code>liveit.focus.paused</code> remembers
+            the remaining time of a paused timer so a reload does not lose it.
           </li>
           <li>
             <code>liveit.pair.backoff</code> remembers when to retry connecting
@@ -602,7 +603,8 @@ export function CookiePolicyPage() {
           </li>
           <li>
             <code>liveit.focus.pending</code> holds a focus block that is
-            waiting to be logged.
+            waiting to be logged, and <code>liveit.focus.paused</code> remembers
+            the remaining time of a paused timer so a reload does not lose it.
           </li>
           <li>
             <code>liveit.pair.backoff</code> remembers when to retry connecting

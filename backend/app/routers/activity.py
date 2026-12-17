@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import (
@@ -87,20 +88,20 @@ def _range_stats(
     # No previous focus at all means there is nothing to compare against;
     # dividing by max(1, prev) turned one good day into "+90000%".
     if prev_week > 0:
-        delta: int | None = round((this_week - prev_week) / prev_week * 100)
+        delta: int | None = round_half_up((this_week - prev_week) / prev_week * 100)
     else:
         delta = 0 if this_week <= 0 else None
     streak, longest = _streaks(db, today, goal)
 
     return {
         "focus_minutes": focus,
-        "focus_hours": round(focus / 60, 1),
+        "focus_hours": round_half_up(focus / 60, 1),
         "focus_app_minutes": focus_app,
         "screen_minutes": screen,
-        "screen_hours": round(screen / 60, 1),
+        "screen_hours": round_half_up(screen / 60, 1),
         "phone_minutes": phone,
-        "phone_hours": round(phone / 60, 1),
-        "score": round(sum(scored) / len(scored)) if scored else 0,
+        "phone_hours": round_half_up(phone / 60, 1),
+        "score": round_half_up(sum(scored) / len(scored)) if scored else 0,
         "peak_day": (
             {"date": peak.day.isoformat(), "minutes": peak.focus_minutes}
             if peak and peak.focus_minutes > 0
@@ -112,7 +113,7 @@ def _range_stats(
         "reels": reels,
         "touches": touches,
         "opens": opens,
-        "focus_ratio": round(
+        "focus_ratio": round_half_up(
             min(100, focus / max(1, focus + screen) * 100)
         ),
     }

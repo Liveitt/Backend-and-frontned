@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from fastapi import APIRouter, Query
 
+from ..rounding import round_half_up
 from ..database import gather
 from ..models import BrowserUsage, DailyStat, Device, FocusSession, User
 from ..scope import clear_user_scope, reset_user_scope
@@ -54,7 +55,10 @@ def _union_user_ids(*statements) -> object:
 
 
 def _build(days: int) -> dict:
-    today = date.today()
+    # Server-local `date.today()` would shift the window by the host offset
+    # while every stored timestamp is naive UTC — days would be double-counted
+    # or dropped around midnight on any non-UTC deployment.
+    today = utcnow().date()
     start_day = today - timedelta(days=days - 1)
     # One calendar-day window for both the totals and the daily series.
     start_dt = datetime.combine(start_day, dt_time.min)
@@ -198,12 +202,12 @@ def _build(days: int) -> dict:
     )
 
     total_users = totals_row["users"]
-    totals_row["browser_minutes"] = round(
+    totals_row["browser_minutes"] = round_half_up(
         totals_row.pop("browser_seconds", 0) / 60
     )
     totals_row["active_users"] = active
     totals_row["activation_rate_pct"] = (
-        round(activated / total_users * 100) if total_users else 0
+        round_half_up(activated / total_users * 100) if total_users else 0
     )
 
     return {

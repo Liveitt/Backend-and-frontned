@@ -12,7 +12,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 _TMP = tempfile.mkdtemp(prefix="liveit-seo-")
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{_TMP}/seo.db")
@@ -32,6 +32,7 @@ from app.models import (  # noqa: E402
     User,
 )
 from app.scope import hash_token  # noqa: E402
+from app.timeutil import utcnow  # noqa: E402
 
 
 class SeoAndMetricsTest(unittest.TestCase):
@@ -63,13 +64,13 @@ class SeoAndMetricsTest(unittest.TestCase):
                     ),
                     DailyStat(
                         user_id=self.user_id,
-                        day=date.today(),
+                        day=utcnow().date(),
                         screen_minutes=120,
                         focus_minutes=25,
                     ),
                     BrowserUsage(
                         user_id=self.user_id,
-                        day=date.today(),
+                        day=utcnow().date(),
                         domain="example.com",
                         label="Example",
                         minutes=45,
@@ -238,7 +239,7 @@ class SeoAndMetricsTest(unittest.TestCase):
         self.assertGreaterEqual(totals["screen_minutes"], 120)
         self.assertGreaterEqual(totals["paired_devices"], 1)
         self.assertEqual(len(payload["daily"]), 30)
-        self.assertEqual(payload["daily"][-1]["date"], date.today().isoformat())
+        self.assertEqual(payload["daily"][-1]["date"], utcnow().date().isoformat())
 
         # Nothing personal may cross this boundary.
         body = response.text
@@ -265,7 +266,7 @@ class SeoAndMetricsTest(unittest.TestCase):
                 [
                     DailyStat(
                         user_id=other.id,
-                        day=date.today(),
+                        day=utcnow().date(),
                         screen_minutes=500,
                         focus_minutes=0,
                     ),

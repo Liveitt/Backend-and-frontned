@@ -453,7 +453,7 @@ Configuration knobs are in `.env.example`:
 | `APP_ENV` | `dev` | `dev`, `staging`, `prod` or `test` |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `LOG_JSON` | `false` | JSON logs instead of plain lines |
-| `TRUSTED_HOSTS` | empty | Comma-separated host allowlist; empty disables the check |
+| `TRUSTED_HOSTS` | derived in prod | Comma-separated Host allowlist; explicitly setting it (including empty) overrides the production default derived from `FRONTEND_URL`/`PUBLIC_BASE_URL`/`CORS_ORIGINS` |
 | `SECURITY_HEADERS` | `true` | Add hardening headers |
 | `HSTS_ENABLED` | `true` in prod | Send HSTS; enable only behind HTTPS |
 | `RATE_LIMIT_ENABLED` | `true` | Enable the in-process limiter |
@@ -529,7 +529,8 @@ place that shows whether Google has actually indexed the pages.
   the Google redirect. Both are HttpOnly and SameSite=Lax. There are no analytics, advertising or
   cross-site tracking cookies. Interface preferences use local storage only:
   `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.recent-pages`, `liveit.cookies.ack`,
-  `liveit.focus.pending`, `liveit.pair.backoff`, `liveit.extension.skip`, `liveit.donated` and `liveit.feedback.*`
+  `liveit.focus.pending`, `liveit.focus.paused`, `liveit.pair.backoff`,
+  `liveit.extension.skip`, `liveit.donated` and `liveit.feedback.*`
   (plus sessionStorage `liveit.chunk-retry`). API responses are cached in memory only, not localStorage.
 - **Google sign-in gates the web app.** Sessions are HttpOnly cookies; CORS is limited to the
   configured frontend origins. Set `SESSION_COOKIE_SECURE=true` before exposing a real deployment

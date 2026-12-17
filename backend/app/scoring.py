@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from .rounding import round_half_up
 
 def focus_score(focus_minutes: int, screen_minutes: int, distractions: int) -> int:
     """A 0-100 signal for how intentional a day felt.
@@ -8,7 +9,7 @@ def focus_score(focus_minutes: int, screen_minutes: int, distractions: int) -> i
     The number is deliberately forgiving: a bad hour does not erase a good day.
     """
     score = 32 + focus_minutes / 3.1 - max(0, screen_minutes - 220) / 14 - distractions / 5
-    return int(max(4, min(99, round(score))))
+    return int(max(4, min(99, round_half_up(score))))
 
 
 def level_for(value: int, thresholds: tuple[int, int, int, int, int]) -> int:

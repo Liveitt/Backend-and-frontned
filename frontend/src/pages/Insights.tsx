@@ -659,7 +659,7 @@ export function InsightsPage() {
                   tick={axisTick}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(value) => `${Math.round(Number(value) / 60)}h`}
+                  tickFormatter={axisTime}
                 />
                 <Tooltip content={<InsightsTip />} cursor={{ fill: "#24211c" }} />
                 <Bar
@@ -850,9 +850,7 @@ export function InsightsPage() {
                     tickLine={false}
                     axisLine={false}
                     width={34}
-                    tickFormatter={(value) =>
-                      `${Math.round(Number(value) / 60)}h`
-                    }
+                    tickFormatter={axisTime}
                   />
                   <Tooltip content={<LateTip />} cursor={{ fill: "#24211c" }} />
                   <Bar

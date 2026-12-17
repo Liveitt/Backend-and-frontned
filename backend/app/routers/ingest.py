@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..focus_split import (
     focus_package_set,
+    hour_slices,
     is_focus_app,
     manual_focus_minutes,
 )
@@ -67,17 +68,8 @@ def _derived_hourly_focus(
             return None
         if not is_focus_app(session.package, category or "Other", allowed):
             continue
-        cursor = session.start
-        while cursor < session.end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(session.end, boundary)
-            hourly[(cursor.date(), cursor.hour)] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for slice_day, hour, minutes in hour_slices(session.start, session.end):
+            hourly[(slice_day, hour)] += minutes
     return hourly
 
 
@@ -177,17 +169,31 @@ def ingest_usage(
     manual = manual_focus_minutes(db, day, user_id)
     focus = min(1440, focus_app_minutes + manual)
 
-    # Snapshot previous sessions before replacing them so a cross-midnight
-    # spillover into the following day can be adjusted by the delta instead
-    # of overwriting that day's own recorded focus.
+    # Snapshot previous sessions (and the categories that classified them)
+    # before replacing them so a cross-midnight spillover into the following
+    # day can be adjusted by the delta instead of overwriting that day's own
+    # recorded focus — including when the new payload removes all sessions.
+    sessions_mode = payload.sessions is not None
     old_session_rows = (
         db.scalars(
             select(AppSession).where(
                 AppSession.day == day, AppSession.user_id == user_id
             )
         ).all()
-        if payload.sessions is not None
+        if sessions_mode
         else []
+    )
+    old_category_by_package = (
+        {
+            row.package: row.category
+            for row in db.scalars(
+                select(AppUsage).where(
+                    AppUsage.day == day, AppUsage.user_id == user_id
+                )
+            ).all()
+        }
+        if sessions_mode
+        else {}
     )
 
     # The phone reports the full day's app list, so replace rather than merge.
@@ -232,6 +238,41 @@ def ingest_usage(
     )
     stat.score = focus_score(stat.focus_minutes, stat.screen_minutes, stat.distractions)
 
+    category_by_package = {app.package: app.category for app in safe_apps}
+    # Re-derive hourly focus from the day's sessions with this account's
+    # allowlist whenever the categories are known; the phone's own split stays
+    # only as a fallback. An explicitly empty session list still means "no
+    # session-derived focus", which removes any old cross-midnight spillover.
+    derived = (
+        _derived_hourly_focus(valid_sessions, allowed, category_by_package)
+        if valid_sessions
+        else None
+    )
+    if derived is not None:
+        derived = {key: min(60, value) for key, value in derived.items()}
+
+    def _spillover(session_rows, categories):
+        spill: dict[tuple[date, int], int] = defaultdict(int)
+        for row in session_rows:
+            category = categories.get(row.package, "Other")
+            if not is_focus_app(row.package, category, allowed):
+                continue
+            for slice_day, hour, minutes in hour_slices(row.start, row.end):
+                if slice_day != day and abs((slice_day - day).days) <= 1:
+                    spill[(slice_day, hour)] += minutes
+        return {key: min(60, value) for key, value in spill.items()}
+
+    old_spill = (
+        _spillover(old_session_rows, old_category_by_package)
+        if sessions_mode
+        else {}
+    )
+    new_spill = (
+        _spillover(valid_sessions, category_by_package)
+        if sessions_mode and valid_sessions
+        else {}
+    )
+
     if payload.hourly is not None:
         # Replace the day's hour buckets with the phone's event-derived view.
         db.execute(
@@ -243,45 +284,6 @@ def ingest_usage(
         db.flush()
         # One bucket per hour: duplicate hours would break the unique index.
         buckets = {bucket.hour: bucket for bucket in payload.hourly}
-        # Re-derive hourly focus from the day's sessions with this
-        # account's allowlist whenever the categories are known; the
-        # phone's own split stays only as a fallback.
-        category_by_package = {app.package: app.category for app in safe_apps}
-        derived = (
-            _derived_hourly_focus(
-                valid_sessions,
-                allowed,
-                category_by_package,
-            )
-            if valid_sessions
-            else None
-        )
-        if derived:
-            derived = {key: min(60, value) for key, value in derived.items()}
-
-        def _spillover(session_rows):
-            spill: dict[tuple[date, int], int] = defaultdict(int)
-            for row in session_rows:
-                category = category_by_package.get(row.package, "Other")
-                if not is_focus_app(row.package, category, allowed):
-                    continue
-                cursor = row.start
-                while cursor < row.end:
-                    boundary = (
-                        cursor.replace(minute=0, second=0, microsecond=0)
-                        + timedelta(hours=1)
-                    )
-                    slice_end = min(row.end, boundary)
-                    spanned = int((slice_end - cursor).total_seconds() // 60)
-                    if (
-                        cursor.date() != day
-                        and abs((cursor.date() - day).days) <= 1
-                    ):
-                        spill[(cursor.date(), cursor.hour)] += spanned
-                    cursor = slice_end
-            return {key: min(60, value) for key, value in spill.items()}
-
-        old_spill = _spillover(old_session_rows) if payload.sessions is not None else {}
         for hour in sorted(buckets):
             bucket = buckets[hour]
             focus_minutes = (
@@ -298,40 +300,44 @@ def ingest_usage(
                     screen_minutes=bucket.screen_minutes,
                 )
             )
-        # A session crossing midnight contributes focus to the following
-        # day's clock hours too; apply only the delta against the previous
-        # spillover so that day's own synced focus is preserved.
-        if derived:
-            spill_keys = set(derived) | set(old_spill)
-            for other_day, other_hour in spill_keys:
-                if other_day == day:
-                    continue
-                delta = derived.get((other_day, other_hour), 0) - old_spill.get(
-                    (other_day, other_hour), 0
+
+    # A session crossing midnight contributes focus to the following day's
+    # clock hours too; apply only the delta against the previous spillover so
+    # that day's own synced focus is preserved. This runs whenever sessions
+    # were submitted, not only when an hourly array accompanied them, so a
+    # session-only sync cannot leave a stale spillover behind.
+    if sessions_mode:
+        spill_keys = set(new_spill) | set(old_spill)
+        for other_day, other_hour in spill_keys:
+            if other_day == day:
+                continue
+            delta = new_spill.get((other_day, other_hour), 0) - old_spill.get(
+                (other_day, other_hour), 0
+            )
+            if delta == 0:
+                continue
+            existing = db.scalar(
+                select(HourlyStat).where(
+                    HourlyStat.day == other_day,
+                    HourlyStat.hour == other_hour,
+                    HourlyStat.user_id == user_id,
                 )
-                if delta == 0:
-                    continue
-                existing = db.scalar(
-                    select(HourlyStat).where(
-                        HourlyStat.day == other_day,
-                        HourlyStat.hour == other_hour,
-                        HourlyStat.user_id == user_id,
-                    )
-                )
-                if existing is None:
+            )
+            if existing is None:
+                if delta > 0:
                     db.add(
                         HourlyStat(
                             user_id=user_id,
                             day=other_day,
                             hour=other_hour,
-                            focus_minutes=max(0, delta),
+                            focus_minutes=min(60, delta),
                             screen_minutes=0,
                         )
                     )
-                else:
-                    existing.focus_minutes = max(
-                        0, (existing.focus_minutes or 0) + delta
-                    )
+            else:
+                existing.focus_minutes = max(
+                    0, (existing.focus_minutes or 0) + delta
+                )
 
     if payload.sessions is not None:
         # Real open/close sessions replace any previous sessions for the day.

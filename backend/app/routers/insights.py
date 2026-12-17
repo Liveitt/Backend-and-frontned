@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import gather, get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
@@ -23,7 +24,7 @@ def _phone_minutes(stat: DailyStat) -> int:
 def _pct(current: int, previous: int) -> int | None:
     if previous <= 0:
         return 0 if current <= 0 else None
-    return round((current - previous) / previous * 100)
+    return round_half_up((current - previous) / previous * 100)
 
 
 def _delta(current: int, previous: int) -> int:
@@ -36,7 +37,7 @@ def _clock(minutes: int) -> str:
 
 
 def _duration(minutes: int) -> str:
-    value = max(0, round(minutes))
+    value = max(0, round_half_up(minutes))
     hours, rest = divmod(value, 60)
     if hours == 0:
         return f"{rest}m"
@@ -76,8 +77,8 @@ def _first_last_open(sessions: list[AppSession]) -> tuple[int | None, int | None
         )
         for rows in by_day.values()
     ]
-    avg_first = round(sum(firsts) / len(firsts)) if firsts else None
-    avg_last = round(sum(lasts) / len(lasts)) if lasts else None
+    avg_first = round_half_up(sum(firsts) / len(firsts)) if firsts else None
+    avg_last = round_half_up(sum(lasts) / len(lasts)) if lasts else None
     return avg_first, avg_last
 
 
@@ -296,17 +297,17 @@ def insights(
                 "previous_minutes": previous_minutes,
                 "delta_minutes": _delta(current_minutes, previous_minutes),
                 "delta_pct": _pct(current_minutes, previous_minutes),
-                "daily_avg_minutes": round(current_minutes / days),
-                "previous_daily_avg_minutes": round(previous_minutes / days),
+                "daily_avg_minutes": round_half_up(current_minutes / days),
+                "previous_daily_avg_minutes": round_half_up(previous_minutes / days),
                 "opens": current["opens"] if current else 0,
                 "previous_opens": previous["opens"] if previous else 0,
                 "reels": current["reels"] if current else 0,
                 "previous_reels": previous["reels"] if previous else 0,
                 "active_days": len(current["days"]) if current else 0,
-                "share_pct": round(
+                "share_pct": round_half_up(
                     current_minutes / max(1, current_total) * 100
                 ),
-                "avg_session_minutes": round(
+                "avg_session_minutes": round_half_up(
                     sum(package_minutes) / len(package_minutes)
                 )
                 if package_minutes
@@ -338,7 +339,7 @@ def insights(
                     bucket["minutes"], bucket["previous_minutes"]
                 ),
                 "delta_pct": _pct(bucket["minutes"], bucket["previous_minutes"]),
-                "share_pct": round(
+                "share_pct": round_half_up(
                     bucket["minutes"] / max(1, current_total) * 100
                 ),
             }
@@ -389,9 +390,9 @@ def insights(
     previous_opens = sum(stat.opens for stat in previous_stats)
     scores = [stat.score for stat in stats if stat.score > 0]
     previous_scores = [stat.score for stat in previous_stats if stat.score > 0]
-    score = round(sum(scores) / len(scores)) if scores else 0
+    score = round_half_up(sum(scores) / len(scores)) if scores else 0
     previous_score = (
-        round(sum(previous_scores) / len(previous_scores))
+        round_half_up(sum(previous_scores) / len(previous_scores))
         if previous_scores
         else 0
     )
@@ -428,7 +429,7 @@ def insights(
                 "kind": "warning",
                 "title": f"{top_riser['app_name']} is climbing",
                 "detail": (
-                    f"Up {round(top_riser['delta_minutes'] / days, 1)} "
+                    f"Up {round_half_up(top_riser['delta_minutes'] / days, 1)} "
                     f"min/day vs the previous {days} days."
                 ),
             }
@@ -439,7 +440,7 @@ def insights(
                 "kind": "win",
                 "title": f"{top_faller['app_name']} is cooling down",
                 "detail": (
-                    f"You are spending {round(abs(top_faller['delta_minutes']) / days, 1)} "
+                    f"You are spending {round_half_up(abs(top_faller['delta_minutes']) / days, 1)} "
                     "min/day less than last period."
                 ),
             }
@@ -452,7 +453,7 @@ def insights(
                 "detail": (
                     f"You used your phone between {late_label} on "
                     f"{len(late_night_days)} of {days} nights — "
-                    f"{round(late_total / 60, 1)}h in total."
+                    f"{round_half_up(late_total / 60, 1)}h in total."
                 ),
             }
         )
@@ -474,7 +475,7 @@ def insights(
         )
     if previous_phone and phone != previous_phone:
         lower = phone < previous_phone
-        change_hours = round(abs(phone - previous_phone) / 60, 1)
+        change_hours = round_half_up(abs(phone - previous_phone) / 60, 1)
         if change_hours >= 0.1:
             insights_list.append(
                 {
@@ -506,7 +507,7 @@ def insights(
             {
                 "kind": "info",
                 "title": f"{best_day.day.strftime('%A')} was your focus peak",
-                "detail": f"{round(best_day.focus_minutes / 60, 1)}h of focus on {best_day.day.strftime('%b %d')}.",
+                "detail": f"{round_half_up(best_day.focus_minutes / 60, 1)}h of focus on {best_day.day.strftime('%b %d')}.",
             }
         )
 
@@ -568,18 +569,18 @@ def insights(
             "previous_phone_minutes": previous_phone,
             "phone_delta_minutes": _delta(phone, previous_phone),
             "phone_delta_pct": _pct(phone, previous_phone),
-            "phone_daily_avg": round(phone / days),
-            "previous_phone_daily_avg": round(previous_phone / days),
+            "phone_daily_avg": round_half_up(phone / days),
+            "previous_phone_daily_avg": round_half_up(previous_phone / days),
             "focus_minutes": focus,
             "previous_focus_minutes": previous_focus,
             "focus_delta_minutes": _delta(focus, previous_focus),
             "focus_delta_pct": _pct(focus, previous_focus),
             "focus_ratio_pct": min(
-                100, round(focus / max(1, focus + screen) * 100)
+                100, round_half_up(focus / max(1, focus + screen) * 100)
             ),
             "previous_focus_ratio_pct": min(
                 100,
-                round(
+                round_half_up(
                     previous_focus
                     / max(1, previous_focus + previous_screen)
                     * 100

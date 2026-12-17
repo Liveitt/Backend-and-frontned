@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..rounding import round_half_up
 from ..database import get_db
 from ..focus_split import focus_package_set, is_focus_app
 from ..models import AppSession, AppUsage, Profile
@@ -28,7 +29,7 @@ def _session_summary(sessions: list[AppSession]) -> dict:
         }
     minutes = [session.minutes for session in sessions]
     return {
-        "avg_session_minutes": round(sum(minutes) / len(minutes)),
+        "avg_session_minutes": round_half_up(sum(minutes) / len(minutes)),
         "longest_session_minutes": max(minutes),
         "session_count": len(minutes),
         "last_closed": max(session.end for session in sessions).isoformat(),
@@ -64,7 +65,7 @@ def _popular(
         "app_name": source.app_name,
         "category": source.category,
         "minutes": minutes,
-        "share": round(minutes / max(1, total) * 100),
+        "share": round_half_up(minutes / max(1, total) * 100),
         "avg_session_minutes": summary["avg_session_minutes"],
         "opens": sum(
             row.opens for row in usage if row.package == package and row.day >= cutoff
@@ -148,7 +149,7 @@ def apps_overview(
         bucket["avg_session_minutes"] = summary["avg_session_minutes"]
         bucket["last_closed"] = summary["last_closed"]
         bucket["session_count"] = summary["session_count"]
-        bucket["daily_avg_minutes"] = round(bucket["minutes"] / days)
+        bucket["daily_avg_minutes"] = round_half_up(bucket["minutes"] / days)
         bucket["active_days"] = bucket["days_used"]
 
     range_rows = sorted(
@@ -331,14 +332,14 @@ def _build_analysis(
     current_daily_avg = total_minutes / days if days else 0
     previous_daily_avg = previous_total / days if days else 0
     change_pct = (
-        round((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
+        round_half_up((current_daily_avg - previous_daily_avg) / previous_daily_avg * 100)
         if previous_daily_avg > 0
         else None
     )
     share_of_screen_pct = (
         100
         if package is None
-        else round(total_minutes / max(1, period_screen_minutes) * 100)
+        else round_half_up(total_minutes / max(1, period_screen_minutes) * 100)
     )
     best_day = max(daily, key=lambda item: item["minutes"], default=None)
     if best_day is not None and best_day["minutes"] <= 0:
@@ -363,12 +364,12 @@ def _build_analysis(
         if rows
     ]
     avg_first_open = (
-        round(sum(day_first_opens) / len(day_first_opens))
+        round_half_up(sum(day_first_opens) / len(day_first_opens))
         if day_first_opens
         else None
     )
     avg_last_close = (
-        round(sum(day_last_closes) / len(day_last_closes))
+        round_half_up(sum(day_last_closes) / len(day_last_closes))
         if day_last_closes
         else None
     )
@@ -450,13 +451,13 @@ def _build_analysis(
         "end": today.isoformat(),
         "summary": {
             "total_minutes": total_minutes,
-            "daily_avg_minutes": round(total_minutes / days),
-            "active_daily_avg_minutes": round(total_minutes / active_days)
+            "daily_avg_minutes": round_half_up(total_minutes / days),
+            "active_daily_avg_minutes": round_half_up(total_minutes / active_days)
             if active_days
             else 0,
             "share_of_screen_pct": share_of_screen_pct,
             "previous_total_minutes": previous_total,
-            "previous_daily_avg_minutes": round(previous_daily_avg),
+            "previous_daily_avg_minutes": round_half_up(previous_daily_avg),
             "change_pct": change_pct,
             "best_day": {
                 "date": best_day["date"],
@@ -468,7 +469,7 @@ def _build_analysis(
             "opens": sum(row.opens for row in usage),
             "touches": sum(row.touches for row in usage),
             "reels": sum(row.reels for row in usage),
-            "avg_session_minutes": round(sum(session_minutes) / len(session_minutes))
+            "avg_session_minutes": round_half_up(sum(session_minutes) / len(session_minutes))
             if session_minutes
             else 0,
             "longest_session_minutes": max(session_minutes) if session_minutes else 0,
@@ -476,7 +477,7 @@ def _build_analysis(
             "last_closed": last_closed.isoformat() if last_closed else None,
             "first_opened": first_opened.isoformat() if first_opened else None,
             "active_days": active_days,
-            "sessions_per_day": round(len(sessions) / active_days, 1)
+            "sessions_per_day": round_half_up(len(sessions) / active_days, 1)
             if active_days
             else 0,
             "avg_first_open": clock(avg_first_open)

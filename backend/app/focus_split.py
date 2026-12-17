@@ -34,6 +34,67 @@ def focus_package_set(profile: Profile | None) -> set[str]:
     return set(allowed_packages(profile))
 
 
+def hour_slices(start: datetime, end: datetime) -> list[tuple[date, int, int]]:
+    """Split [start, end) into whole clock-hour buckets without dropping time.
+
+    Slicing each hour with ``floor(seconds / 60)`` loses a minute whenever a
+    session crosses an hour boundary on a non-zero second offset (e.g.
+    10:59:30-11:01:30 gives 0 + 1 instead of 2). Floored slices plus the
+    leftover minute on the final slice preserve the exact whole-minute total.
+    """
+    total_seconds = (end - start).total_seconds()
+    if total_seconds <= 0:
+        return []
+    total_minutes = int(total_seconds // 60)
+    slices: list[list] = []
+    cursor = start
+    while cursor < end:
+        boundary = (
+            cursor.replace(minute=0, second=0, microsecond=0)
+            + timedelta(hours=1)
+        )
+        slice_end = min(end, boundary)
+        slices.append(
+            [cursor.date(), cursor.hour, int((slice_end - cursor).total_seconds() // 60)]
+        )
+        cursor = slice_end
+    remainder = total_minutes - sum(item[2] for item in slices)
+    if remainder and slices:
+        slices[-1][2] += remainder
+    return [(d, h, m) for d, h, m in slices if m > 0]
+
+
+def focus_session_hourly(
+    started_at: datetime,
+    minutes: int,
+    first_day: date | None = None,
+    last_day: date | None = None,
+) -> dict[tuple[date, int], int]:
+    """Split a manual focus session into per-day/hour whole minutes.
+
+    Each day's total matches ``manual_focus_minutes`` (floored overlap with
+    that calendar day), and each day's hourly slices sum to that same total.
+    Boundary days can be filtered with ``first_day``/``last_day`` inclusive.
+    """
+    end = started_at + timedelta(minutes=int(minutes or 0))
+    result: dict[tuple[date, int], int] = defaultdict(int)
+    day = started_at.date()
+    last = end.date()
+    while day <= last:
+        day_start = datetime.combine(day, time.min)
+        day_end = day_start + timedelta(days=1)
+        overlap_start = max(started_at, day_start)
+        overlap_end = min(end, day_end)
+        if overlap_end > overlap_start and (
+            (first_day is None or day >= first_day)
+            and (last_day is None or day <= last_day)
+        ):
+            for slice_day, hour, value in hour_slices(overlap_start, overlap_end):
+                result[(slice_day, hour)] += value
+        day += timedelta(days=1)
+    return dict(result)
+
+
 def is_focus_app(package: str, category: str, allowed: set[str]) -> bool:
     if allowed:
         return package in allowed

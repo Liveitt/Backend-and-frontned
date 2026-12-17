@@ -31,8 +31,12 @@ import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
 import {
+  clearPausedFocus,
   clearPendingFocus,
   notifyFocusComplete,
+  readPausedFocus,
+  readPendingFocus,
+  rememberPausedFocus,
   rememberPendingFocus,
   takePendingFocus,
   type PendingFocus,
@@ -115,9 +119,29 @@ export function FocusPage() {
   // start until that extension is actually present in this browser.
   const extensionBlocked = platform.isDesktop && extension.status !== "installed";
 
-  const [techniqueId, setTechniqueId] = useState("pomodoro");
-  const [phase, setPhase] = useState<"focus" | "break">("focus");
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
+  const [initialPaused] = useState(readPausedFocus);
+  const [techniqueId, setTechniqueId] = useState(() =>
+    initialPaused &&
+    TECHNIQUES.some((item) => item.id === initialPaused.techniqueId)
+      ? initialPaused.techniqueId
+      : "pomodoro",
+  );
+  const [phase, setPhase] = useState<"focus" | "break">(() =>
+    initialPaused?.phase === "break" ? "break" : "focus",
+  );
+  const initialTechnique =
+    TECHNIQUES.find((item) => item.id === techniqueId) ?? TECHNIQUES[0];
+  const [secondsLeft, setSecondsLeft] = useState(() => {
+    if (initialPaused?.secondsLeft) return initialPaused.secondsLeft;
+    return (
+      (phase === "focus" ? initialTechnique.focus : initialTechnique.break) *
+      60
+    );
+  });
+  const [paused, setPaused] = useState(() => Boolean(initialPaused));
+  // Original start of the current focus block, kept across pauses and
+  // reloads so a resumed block is logged where it began, not where it resumed.
+  const startedAt = useRef<number | null>(initialPaused?.startedAt ?? null);
   const [running, setRunning] = useState(false);
   const [rounds, setRounds] = useState(0);
   const completing = useRef(false);
@@ -147,9 +171,10 @@ export function FocusPage() {
             minutes,
             label: pending?.label ?? technique.name,
             started_at: localDateTimeIso(
-              pending?.endAt != null
-                ? pending.endAt - minutes * 60_000
-                : Date.now() - minutes * 60_000,
+              pending?.startedAt ??
+                (pending?.endAt != null
+                  ? pending.endAt - minutes * 60_000
+                  : Date.now() - minutes * 60_000),
             ),
           }),
         });
@@ -217,6 +242,14 @@ export function FocusPage() {
   // If the server still has an active lock, resume the timer from it.
   useEffect(() => {
     if (resumeChecked.current || !lock.data) return;
+    if (paused) {
+      // A paused timer is local state, never a reason to resume an old server
+      // deadline. If the stop request failed offline, release that lock now
+      // instead of letting the page log the original full block later.
+      resumeChecked.current = true;
+      if (lock.data.active) void setFocusLock(false);
+      return;
+    }
     if (!lock.data.active) return;
     const endsAt = lock.data.ends_at_epoch_ms ?? 0;
     if (endsAt <= Date.now()) return;
@@ -230,6 +263,19 @@ export function FocusPage() {
     setPhase("focus");
     // Recompute from the absolute end; the cached remaining_seconds may be
     // minutes old by the time this page reloads.
+    const resumedMinutes = resumed ? resumed.focus : technique.focus;
+    const stored = readPendingFocus();
+    // Keep the original start from the pending record (it survives pauses and
+    // reloads). The server rounds lock minutes up and network latency shifts
+    // deadlines by a few seconds, so treat nearby deadlines as the same block.
+    const storedMatches =
+      stored !== null &&
+      stored.startedAt !== undefined &&
+      stored.minutes === resumedMinutes &&
+      Math.abs(stored.endAt - endsAt) <= 120_000;
+    startedAt.current = storedMatches
+      ? stored.startedAt!
+      : endsAt - resumedMinutes * 60_000;
     endAt.current = endsAt;
     setSecondsLeft(Math.max(1, Math.ceil((endsAt - Date.now()) / 1000)));
     setRunning(true);
@@ -237,10 +283,11 @@ export function FocusPage() {
     // countdown ends, the shell still logs it when the deadline passes.
     pendingStored.current = rememberPendingFocus({
       endAt: endsAt,
-      minutes: resumed ? resumed.focus : technique.focus,
+      minutes: resumedMinutes,
       label: resumed ? resumed.name : technique.name,
+      startedAt: startedAt.current,
     });
-  }, [lock.data, technique.focus, technique.name]);
+  }, [lock.data, paused, setFocusLock, technique.focus, technique.name]);
 
   // Warn user before leaving page during active focus session
   useEffect(() => {
@@ -314,6 +361,9 @@ export function FocusPage() {
     // from history, streaks and goal days. setRunning(false) already stops the
     // clock, and every start/resume path overwrites endAt.
     setRunning(false);
+    clearPausedFocus();
+    setPaused(false);
+    startedAt.current = null;
 
     if (phase === "focus") {
       const pending = takePendingFocus();
@@ -348,7 +398,10 @@ export function FocusPage() {
     lockWasActive.current = false;
     endAt.current = null;
     clearPendingFocus();
+    clearPausedFocus();
     pendingStored.current = false;
+    startedAt.current = null;
+    setPaused(false);
     setTechniqueId(id);
     setPhase("focus");
     setSecondsLeft(next.focus * 60);
@@ -358,12 +411,38 @@ export function FocusPage() {
 
   const toggle = async () => {
     if (running) {
+      const deadline = endAt.current;
+      const remaining =
+        deadline !== null
+          ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+          : secondsLeft;
+      // Let the completion effect handle a click at exactly zero instead of
+      // freezing the timer at 00:00.
+      if (remaining <= 0) return;
+      setSecondsLeft(remaining);
+      if (phase === "focus") {
+        if (startedAt.current === null) {
+          startedAt.current =
+            deadline !== null
+              ? deadline - technique.focus * 60_000
+              : Date.now() - (technique.focus * 60_000 - remaining * 1000);
+        }
+        rememberPausedFocus({
+          techniqueId,
+          phase,
+          secondsLeft: remaining,
+          startedAt: startedAt.current,
+        });
+      } else {
+        rememberPausedFocus({ techniqueId, phase, secondsLeft: remaining });
+      }
       lockWasActive.current = false;
       endAt.current = null;
       clearPendingFocus();
       pendingStored.current = false;
       void setFocusLock(false);
       setRunning(false);
+      setPaused(true);
       return;
     }
     if (phase === "focus" && platform.isDesktop) {
@@ -397,6 +476,18 @@ export function FocusPage() {
         ? (phase === "focus" ? technique.focus : technique.break) * 60
         : secondsLeft;
     if (secondsLeft <= 0) setSecondsLeft(remaining);
+    const resuming = paused;
+    if (phase === "focus") {
+      if (!resuming || startedAt.current === null) {
+        startedAt.current = resuming
+          ? Date.now() - (technique.focus * 60_000 - remaining * 1000)
+          : Date.now();
+      }
+    } else {
+      startedAt.current = null;
+    }
+    clearPausedFocus();
+    setPaused(false);
     lockWasActive.current = false;
     endAt.current = Date.now() + remaining * 1000;
     if (phase === "focus") {
@@ -405,6 +496,7 @@ export function FocusPage() {
         endAt: endAt.current,
         minutes: technique.focus,
         label: technique.name,
+        startedAt: startedAt.current ?? Date.now(),
       });
       // Ask while the user is clicking Start — a real gesture, so the
       // browser shows its prompt instead of silently blocking us. If the
@@ -428,7 +520,10 @@ export function FocusPage() {
     lockWasActive.current = false;
     endAt.current = null;
     clearPendingFocus();
+    clearPausedFocus();
     pendingStored.current = false;
+    startedAt.current = null;
+    setPaused(false);
     setRunning(false);
     setPhase("focus");
     setSecondsLeft(technique.focus * 60);
@@ -494,9 +589,11 @@ export function FocusPage() {
                 ? phase === "focus"
                   ? "stay with it"
                   : "step away"
-                : phase === "focus"
-                  ? "ready"
-                  : "break"}
+                : paused
+                  ? "paused"
+                  : phase === "focus"
+                    ? "ready"
+                    : "break"}
             </div>
           </Ring>
 

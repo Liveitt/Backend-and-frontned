@@ -929,7 +929,7 @@ integer ids never leave the server.
 | `CORS_ORIGINS` | empty | extra allowed origins |
 | `APP_ENV` | `dev` | `dev`, `staging`, `prod`, `test` |
 | `LOG_LEVEL` / `LOG_JSON` / `LOG_SLOW_MS` | `INFO` / prod JSON / 800 | logging |
-| `TRUSTED_HOSTS` | empty | Host allow-list |
+| `TRUSTED_HOSTS` | derived in prod | Host allow-list. Unset outside prod disables it; unset in prod derives hosts from configured public origins (plus loopback for health probes). Setting it explicitly, including empty, overrides that default. |
 | `TRUST_PROXY_HEADERS` | `false` | trust proxy XFF/CF headers |
 | `SECURITY_HEADERS` / `HSTS_ENABLED` | `true` / prod | headers |
 | `RATE_LIMIT_ENABLED` / `_PER_MINUTE` / `_SENSITIVE_PER_MINUTE` / `_WINDOW_SECONDS` | `true` / 600 / 120 / 60 | limits |
@@ -940,7 +940,9 @@ integer ids never leave the server.
 | `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` | empty | search-console meta tags |
 
 Production checklist: `APP_ENV=prod`, `SESSION_COOKIE_SECURE=true`,
-`PUBLIC_BASE_URL=https://your.domain`, `TRUSTED_HOSTS=your.domain`,
+`PUBLIC_BASE_URL=https://your.domain` (an explicit `TRUSTED_HOSTS=your.domain`
+is recommended; leaving it unset derives it from the configured public
+origins),
 `TRUST_PROXY_HEADERS=true` **only behind a proxy**, and a strong
 `DATABASE_URL`.
 
