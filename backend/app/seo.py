@@ -304,6 +304,35 @@ def _index_html() -> str:
     return content
 
 
+def app_shell_html() -> str:
+    """The SPA shell for /app/* with account-gated pages marked noindex.
+
+    The shared index.html carries index,follow plus a canonical link for the
+    public landing page; serving that unchanged for /app contradicted the
+    X-Robots-Tag header.
+    """
+    document = _index_html()
+    document = re.sub(
+        r'<meta\s+name="robots"\s+content="[^"]*"\s*/?>',
+        '<meta name="robots" content="noindex,nofollow,noarchive" />',
+        document,
+        count=1,
+    )
+    document = re.sub(
+        r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>',
+        "",
+        document,
+        count=1,
+    )
+    document = re.sub(
+        r'<meta\s+property="og:url"\s+content="[^"]*"\s*/?>',
+        "",
+        document,
+        count=1,
+    )
+    return document
+
+
 def base_url(request: Request) -> str:
     """Public origin for canonical URLs.
 
@@ -576,7 +605,7 @@ def security_txt(request: Request) -> str:
         "Expires: 2027-12-31T23:59:59.000Z\n"
         "Preferred-Languages: en\n"
         f"Canonical: {base}/.well-known/security.txt\n"
-        f"Policy: {base}/about\n"
+        f"Policy: {base}/contact\n"
     )
 
 
@@ -585,6 +614,7 @@ def robots_txt(request: Request) -> str:
     return (
         "User-agent: *\n"
         "Allow: /\n"
+        "Disallow: /app\n"
         "Disallow: /app/\n"
         "Disallow: /api/\n"
         "Disallow: /ready\n"

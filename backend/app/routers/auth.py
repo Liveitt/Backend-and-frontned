@@ -437,23 +437,33 @@ def logout_all(
     """Revoke every browser session and device token for this account."""
     token = request.cookies.get(COOKIE)
     user = session_user(db, token)
-    if user is not None:
-        db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-        db.execute(
-            update(Device)
-            .where(Device.user_id == user.id, Device.revoked.is_(False))
-            .values(revoked=True, revoked_reason="logout_all")
+    if user is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    profile = db.scalar(select(Profile).where(Profile.user_id == user.id))
+    if (
+        profile is not None
+        and profile.focus_lock_until is not None
+        and profile.focus_lock_until > utcnow()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Focus mode is active. Finish focus mode before signing out.",
         )
-        db.commit()
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    db.execute(
+        update(Device)
+        .where(Device.user_id == user.id, Device.revoked.is_(False))
+        .values(revoked=True, revoked_reason="logout_all")
+    )
+    db.commit()
     forget_all_sessions()
     response.delete_cookie(COOKIE, path="/")
-    if user is not None:
-        audit(
-            "auth.logout_all",
-            actor=user.email,
-            user_id=user.id,
-            client=request.client.host if request.client else None,
-        )
+    audit(
+        "auth.logout_all",
+        actor=user.email,
+        user_id=user.id,
+        client=request.client.host if request.client else None,
+    )
     return {"ok": True}
 
 

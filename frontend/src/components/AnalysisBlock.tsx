@@ -357,7 +357,8 @@ export function AnalysisBlock({
           { length: Math.floor(timeDomainMax / 60 / hourStep) + 1 },
           (_, index) => index * hourStep * 60,
         );
-  const peak = data.hourly[summary.peak_hour] ?? data.hourly[0];
+  const peakHour = summary.peak_hour ?? 0;
+  const peak = data.hourly[peakHour] ?? data.hourly[0];
   const busiestWeekday = [...data.weekdays].sort(
     (left, right) => right.minutes - left.minutes,
   )[0];
@@ -561,7 +562,7 @@ export function AnalysisBlock({
         </div>
         <div>
           <span>Peak hour</span>
-          <strong>{hasSessions ? `${hourLabel(summary.peak_hour)}:00` : "—"}</strong>
+          <strong>{hasSessions ? `${hourLabel(peakHour)}:00` : "—"}</strong>
           <em>{hasSessions ? `${formatNumber(peak?.opens ?? 0)} check-ins` : "no visits"}</em>
         </div>
         <div>
@@ -765,7 +766,7 @@ export function AnalysisBlock({
             hasSessions ? (
               <>
                 Most check-ins happen around{" "}
-                <strong>{hourLabel(summary.peak_hour)}:00</strong> —{" "}
+                <strong>{hourLabel(peakHour)}:00</strong> —{" "}
                 {formatNumber(peak?.opens ?? 0)} in this range.
               </>
             ) : null
@@ -812,7 +813,7 @@ export function AnalysisBlock({
             hasSessions ? (
               <>
                 Your heaviest hour is{" "}
-                <strong>{hourLabel(summary.peak_hour)}:00</strong> —{" "}
+                <strong>{hourLabel(peakHour)}:00</strong> —{" "}
                 {formatMinutes(peak?.minutes ?? 0)} across the range.
               </>
             ) : null

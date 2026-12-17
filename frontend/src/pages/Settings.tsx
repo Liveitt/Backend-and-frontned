@@ -10,7 +10,7 @@ import { hasDonated, markDonated } from "../donate";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
-import { API_BASE, api } from "../api";
+import { api, downloadExport } from "../api";
 import type {
   DeviceCreateResponse,
   DeviceListResponse,
@@ -194,19 +194,7 @@ export function SettingsPage() {
   const exportData = async () => {
     setExporting(true);
     try {
-      const response = await fetch(`${API_BASE}/api/export?days=365`, {
-        credentials: "include",
-      });
-      if (!response.ok) throw new Error("Export failed");
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `liveit-export-${new Date()
-        .toISOString()
-        .slice(0, 10)}.json`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      await downloadExport(365);
       toast("Export downloaded");
     } catch {
       toast("Could not export data");
@@ -521,7 +509,7 @@ export function SettingsPage() {
                   <option value={6}>Sunday</option>
                 </select>
               </div>
-              <small>Sets the boundary for weekly rhythm and review views.</small>
+              <small>Sets the first day of the week in weekly rhythm grids.</small>
             </label>
           </div>
           <div className="settings-goal-foot">

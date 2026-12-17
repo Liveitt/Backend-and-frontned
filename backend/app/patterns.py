@@ -85,8 +85,20 @@ def build_patterns(
     """
     period = [start + timedelta(days=offset) for offset in range(days)]
     values = [max(0, daily_minutes.get(day, 0)) for day in period]
+    focus_map = daily_focus or {}
     active = [day for day in period if daily_minutes.get(day, 0) > 0]
-    active_count = len(active)
+    focus_active = [day for day in period if focus_map.get(day, 0) > 0]
+    # A day with only focus-timer time still counts as an active habit day
+    # (and keeps streaks/goal days in step with the focus stats); phone
+    # averages still divide by phone-active days only.
+    habit_active = [
+        day
+        for day in period
+        if day in set(active) | set(focus_active)
+        or (all_active_days is not None and day in all_active_days)
+    ]
+    active_count = len(habit_active)
+    phone_active_count = len(active)
     total = sum(values)
     hourly = hourly_minutes or {}
     if not hourly and sessions:
@@ -216,11 +228,16 @@ def build_patterns(
                     gaps.append(gap)
 
     late_set = set(late_hours(late_start, late_end))
+    wraps = late_end <= late_start
     late_minutes = sum(
         minutes for (day, hour), minutes in hourly.items() if day in period and hour in late_set
     )
+    # One night spans midnight: after-midnight hours belong to the evening
+    # that started the night, so a single 23:30–00:30 session is 1 night.
     late_days = {
-        day for (day, hour), minutes in hourly.items() if day in period and hour in late_set and minutes > 0
+        (day - timedelta(days=1) if wraps and hour < late_end else day)
+        for (day, hour), minutes in hourly.items()
+        if day in period and hour in late_set and minutes > 0
     }
 
     under_budget = (
@@ -236,14 +253,14 @@ def build_patterns(
     focus_goal_days = (
         sum(
             1
-            for day in active
-            if (daily_focus or {}).get(day, 0) >= focus_goal_minutes
+            for day in focus_active
+            if focus_map.get(day, 0) >= focus_goal_minutes
         )
         if focus_goal_minutes > 0
         else 0
     )
 
-    active_set = set(active)
+    active_set = set(habit_active)
     # Streaks describe the person's habit, not the selected window, so a
     # caller with full history passes it in; otherwise fall back to the
     # window (the previous, range-capped behaviour).
@@ -252,7 +269,9 @@ def build_patterns(
         "period_days": days,
         "active_days": active_count,
         "daily_avg_minutes": round(total / days) if days else 0,
-        "active_daily_avg_minutes": round(total / active_count) if active_count else 0,
+        "active_daily_avg_minutes": round(total / phone_active_count)
+        if phone_active_count
+        else 0,
         "daily_median_minutes": round(median(active_values)) if active_values else 0,
         "weekday_avg_minutes": weekday_only_avg,
         "weekend_avg_minutes": weekend_avg,
@@ -287,8 +306,10 @@ def build_patterns(
         "quiet_hours": quiet_hours,
         "avg_first_open": _clock(round(sum(firsts) / len(firsts))) if firsts else None,
         "avg_last_close": _clock(round(sum(lasts) / len(lasts))) if lasts else None,
-        "sessions_per_active_day": round(len(sessions or []) / active_count, 1)
-        if active_count
+        "sessions_per_active_day": round(
+            len(sessions or []) / max(1, phone_active_count), 1
+        )
+        if phone_active_count
         else 0,
         "avg_gap_minutes": round(sum(gaps) / len(gaps)) if gaps else 0,
         "longest_gap_minutes": max(gaps) if gaps else 0,

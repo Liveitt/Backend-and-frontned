@@ -72,6 +72,9 @@ if [ -n "$(git status --porcelain 2>/dev/null || true)" ]; then
 fi
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
+  step "Building extension packages"
+  bash extension/build.sh >/dev/null
+
   step "Installing UI dependencies (only when node_modules is missing)"
   if [ ! -d frontend/node_modules ]; then
     (cd frontend && npm ci --no-audit --no-fund)

@@ -53,7 +53,12 @@ def _popular(
     package, minutes = max(totals.items(), key=lambda item: item[1])
     total = sum(totals.values())
     source = meta[package]
-    summary = _session_summary(sessions.get(package, []))
+    # Average session length must use only the sessions inside this window;
+    # the dict was built over the full requested range.
+    package_sessions = [
+        item for item in sessions.get(package, []) if item.day >= cutoff
+    ]
+    summary = _session_summary(package_sessions)
     return {
         "package": package,
         "app_name": source.app_name,
@@ -401,7 +406,9 @@ def _build_analysis(
         )
         cursor -= timedelta(days=1)
 
-    active_stmt = select(AppUsage.day).where(AppUsage.minutes > 0)
+    active_stmt = select(AppUsage.day).where(
+        AppUsage.minutes > 0, AppUsage.day <= today
+    )
     if package:
         active_stmt = active_stmt.where(AppUsage.package == package)
     all_active_days = set(db.scalars(active_stmt).all())

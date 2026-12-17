@@ -136,11 +136,13 @@ def ingest_browser(
 
     # Always replace the day's rows, even for an empty site list, so a device
     # that clears its data does not leave stale sites on the dashboard.
+    # One bucket per device: the optional browser-family field can be
+    # omitted or toggled by consent, and replacing per-device prevents old
+    # rows under a different family label from piling up.
     db.execute(
         delete(BrowserUsage).where(
             BrowserUsage.user_id == user_id,
             BrowserUsage.day == day,
-            BrowserUsage.browser == browser,
             BrowserUsage.device == device,
         )
     )
@@ -167,7 +169,6 @@ def ingest_browser(
             delete(BrowserSession).where(
                 BrowserSession.user_id == user_id,
                 BrowserSession.day == day,
-                BrowserSession.browser == browser,
                 BrowserSession.device == device,
             )
         )
@@ -256,7 +257,7 @@ def _empty_report(
             "avg_last_close": None,
             "avg_first_open_minute": None,
             "avg_last_close_minute": None,
-            "peak_hour": 0,
+            "peak_hour": None,
             "apps": 0,
         },
         "daily": [
@@ -297,9 +298,11 @@ def browser_report(
         default=False,
         description="Skip the previous-period query for the home map.",
     ),
+    exclude_today: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict:
-    today = client_today()
+    actual_today = client_today()
+    today = actual_today - timedelta(days=1) if exclude_today else actual_today
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
@@ -336,14 +339,37 @@ def browser_report(
     if only_domain:
         usage = [row for row in usage if row.domain == only_domain]
         sessions = [row for row in sessions if row.domain == only_domain]
-
-    if not usage and not sessions:
-        return _empty_report(days, start, today, only_domain)
-
-    if only_domain:
         previous_usage = [
             row for row in previous_usage if row.domain == only_domain
         ]
+
+    if not usage and not sessions:
+        empty = _empty_report(days, start, today, only_domain)
+        empty["today"] = actual_today.isoformat()
+        empty["end"] = today.isoformat()
+        prev_seconds = sum(_usage_seconds(row) for row in previous_usage)
+        empty["summary"]["previous_total_minutes"] = round(prev_seconds / 60)
+        empty["summary"]["previous_daily_avg_minutes"] = (
+            round(prev_seconds / (60 * days)) if days else 0
+        )
+        if prev_seconds > 0:
+            empty["summary"]["change_pct"] = -100
+        empty["patterns"] = build_patterns(
+            start=start,
+            today=today,
+            days=days,
+            daily_minutes={},
+            daily_focus={},
+            hourly_minutes={},
+            sessions=[],
+            budget_minutes=profile.screen_budget if profile else 240,
+            focus_goal_minutes=profile.daily_focus_goal if profile else 150,
+            late_start=profile.late_night_start if profile else 22,
+            late_end=profile.late_night_end if profile else 6,
+            week_start=profile.week_start if profile else 0,
+            all_active_days=set(),
+        )
+        return empty
 
     usage_by_day: dict[date, dict] = defaultdict(lambda: {"seconds": 0, "opens": 0})
     for row in usage:
@@ -557,7 +583,9 @@ def browser_report(
 
     session_minutes = [session.minutes for session in sessions]
     peak_hour = (
-        max(range(24), key=lambda hour: hourly_minutes[hour]) if sessions else 0
+        max(range(24), key=lambda hour: hourly_minutes[hour])
+        if sessions and max(hourly_minutes) > 0
+        else None
     )
     first_opened = min((session.start for session in sessions), default=None)
     last_closed = max((session.end for session in sessions), default=None)
@@ -632,10 +660,24 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
-    active_stmt = select(BrowserUsage.day).where(BrowserUsage.minutes > 0)
+    usage_history = db.scalars(
+        select(BrowserUsage).where(BrowserUsage.day <= today)
+    ).all()
     if only_domain:
-        active_stmt = active_stmt.where(BrowserUsage.domain == only_domain)
-    all_active_days = set(db.scalars(active_stmt).all())
+        usage_history = [row for row in usage_history if row.domain == only_domain]
+    active_days_history = {
+        row.day
+        for row in usage_history
+        if _usage_seconds(row) > 0 or row.opens > 0
+    }
+    session_history = select(BrowserSession.day).where(
+        BrowserSession.day <= today
+    )
+    if only_domain:
+        session_history = session_history.where(
+            BrowserSession.domain == only_domain
+        )
+    active_days_history.update(db.scalars(session_history).all())
 
     patterns = build_patterns(
         start=start,
@@ -651,7 +693,7 @@ def browser_report(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
-        all_active_days=all_active_days,
+        all_active_days=active_days_history,
     )
 
     return {
@@ -669,7 +711,7 @@ def browser_report(
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
-        "today": today.isoformat(),
+        "today": actual_today.isoformat(),
         "has_data": True,
         "summary": {
             "total_minutes": total_minutes,

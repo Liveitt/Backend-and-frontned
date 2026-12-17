@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { localDateTimeIso } from "./utils";
 
 const PENDING_KEY = "liveit.focus.pending";
 const MAX_ATTEMPTS = 3;
@@ -12,6 +13,13 @@ export interface PendingFocus {
   label: string;
   /** Failed POST attempts, so a permanently bad request stops retrying. */
   attempts?: number;
+  /**
+   * The timer reached zero here: a failed completion POST may be retried
+   * even though the lock was already released, because the block really
+   * did finish. Without this flag the flush treats the released lock as
+   * an early stop and silently drops the block.
+   */
+  completed?: boolean;
 }
 
 /**
@@ -69,6 +77,7 @@ function readPendingFocus(): PendingFocus | null {
       minutes: parsed.minutes,
       label: typeof parsed.label === "string" ? parsed.label : "Focus",
       attempts: typeof parsed.attempts === "number" ? parsed.attempts : 0,
+      completed: parsed.completed === true,
     };
   } catch {
     return null;
@@ -114,16 +123,26 @@ export async function flushPendingFocus(): Promise<void> {
   // Clear before posting so a second tab cannot log the same block too.
   clearPendingFocus();
   try {
-    // An explicit stop clears `ends_at`; natural expiry leaves it set in
-    // the past. A block that was stopped early from the popup or the
-    // phone must not be reported as a full block later.
-    const lock = await api<{ ends_at_epoch_ms: number | null }>(
-      "/focus/lock",
-    );
-    if (lock.ends_at_epoch_ms == null) return;
+    // A block the Focus page saw reach zero must be logged even though
+    // the completion path already released the lock: a failed POST here
+    // is a retry, not an early stop. Otherwise an explicit stop clears
+    // `ends_at` and a block stopped from the popup or the phone must not
+    // be reported as a full block later.
+    if (!pending.completed) {
+      const lock = await api<{ ends_at_epoch_ms: number | null }>(
+        "/focus/lock",
+      );
+      if (lock.ends_at_epoch_ms == null) return;
+    }
     await api("/focus-sessions", {
       method: "POST",
-      body: JSON.stringify({ minutes: pending.minutes, label: pending.label }),
+      body: JSON.stringify({
+        minutes: pending.minutes,
+        label: pending.label,
+        started_at: localDateTimeIso(
+          pending.endAt - pending.minutes * 60_000,
+        ),
+      }),
     });
     notifyFocusComplete(pending.minutes, pending.label);
     window.dispatchEvent(new Event("liveit:focus-logged"));

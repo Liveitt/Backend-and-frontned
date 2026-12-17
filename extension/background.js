@@ -18,6 +18,7 @@ const SYNC_ALARM = "liveit:sync";
 const FOCUS_ALARM = "liveit:focus";
 const UPDATE_ALARM = "liveit:update";
 const UPDATE_READY_KEY = "liveit:updateReady";
+const DATA_OWNER_KEY = "liveit:dataOwner";
 const FOCUS_KEY = "liveit:focus";
 const FOCUS_CACHE_MS = 5_000;
 const DEFAULT_BACKEND = "https://liveit.site";
@@ -288,7 +289,21 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20_000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+    // Read the body while the abort timer still protects us: resolving on
+    // headers alone let a stalled body hang sync/focus forever.
+    const bodyText = await response.text();
+    return {
+      ok: response.ok,
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+      text: async () => bodyText,
+      json: async () => (bodyText ? JSON.parse(bodyText) : null),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -366,6 +381,24 @@ async function refreshFocusLockInner(epoch) {
   const settings = await getSettings();
   const stored = await ext.storage.local.get(FOCUS_KEY);
   const previous = stored[FOCUS_KEY] || null;
+  if (!settings.token) {
+    // Unpaired copies must not poll the focus endpoint every minute, and a
+    // previous lock cannot be enforced without a session.
+    const off = normalizeFocusLock({
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: settings.backendUrl,
+      fetchedAt: Date.now(),
+    });
+    if (epoch !== focusEpoch) {
+      const latest = await ext.storage.local.get(FOCUS_KEY);
+      return normalizeFocusLock(latest[FOCUS_KEY] || null);
+    }
+    await ext.storage.local.set({ [FOCUS_KEY]: off });
+    return off;
+  }
   let next = {
     active: false,
     label: "Focus",
@@ -747,18 +780,21 @@ async function flush(endMs = Date.now()) {
           segment.spanMs;
         site.minutes = Math.round(site.ms / 60_000);
         data.sites[current.domain] = site;
-        const minutes = Math.round(segment.spanMs / 60_000);
-        if (minutes >= 1) {
-          data.sessions.push({
-            domain: current.domain,
-            label: current.label,
-            start: localIso(segment.cursor),
-            end: localIso(segment.segmentEnd),
-            minutes,
-          });
-          if (data.sessions.length > 800) {
-            data.sessions = data.sessions.slice(-800);
-          }
+        // Persist every positive span: dropping sub-30s visits made them
+        // vanish from first/last-visit and hourly charts.
+        const minutes = Math.max(
+          1,
+          Math.round(segment.spanMs / 60_000),
+        );
+        data.sessions.push({
+          domain: current.domain,
+          label: current.label,
+          start: localIso(segment.cursor),
+          end: localIso(segment.segmentEnd),
+          minutes,
+        });
+        if (data.sessions.length > 800) {
+          data.sessions = data.sessions.slice(-800);
         }
         data.changedAt = Date.now();
         writes[`${DAY_PREFIX}${segment.day}`] = data;
@@ -767,12 +803,12 @@ async function flush(endMs = Date.now()) {
       await ext.storage.local.set(writes);
     });
   }
-  for (const day of touchedDays) {
-    try {
-      await updateBadge(day);
-    } catch {
-      /* the badge is cosmetic */
-    }
+  // Always paint today's badge: flushing a post-midnight segment that ended
+  // before midnight must not show yesterday's total after 00:00.
+  try {
+    await updateBadge();
+  } catch {
+    /* the badge is cosmetic */
   }
   // Push every flushed day immediately. Without this, the tail of a visit
   // (the moment the tab closed or lost focus) waited for the next minute
@@ -972,6 +1008,12 @@ function syncDay(day = dayKey()) {
 
 async function performSync(day = dayKey()) {
   const settings = await getSettings();
+  const storedOwner = await ext.storage.local.get(DATA_OWNER_KEY);
+  const owner = String(storedOwner[DATA_OWNER_KEY] || "").trim();
+  if (owner && settings.account && owner !== settings.account) {
+    // Stale local data from another account; never upload it.
+    return { ok: false, reason: "account-mismatch" };
+  }
 
   const { data, current } = await readDaySnapshot(day);
   const now = Date.now();
@@ -1059,7 +1101,7 @@ async function performSync(day = dayKey()) {
     end: session.end,
     minutes: Math.min(1440, Math.max(1, Math.round(session.minutes || 1))),
   }));
-  if (live && liveMinutes > 0) {
+  if (live && liveMs > 0) {
     sessions.push({
       domain: clampDomain(live.domain),
       label: clampLabel(live.label || live.domain),
@@ -1103,6 +1145,9 @@ async function performSync(day = dayKey()) {
         const latest = await getSettings();
         if (latest.token && latest.token === settings.token) {
           await setSettings({ token: "", account: "" });
+          // Never leave a block active after the session is gone: the
+          // emergency stop would refuse without a token.
+          await clearFocusLock();
         }
         return { ok: false, reason: "auth-expired" };
       }
@@ -1190,11 +1235,29 @@ async function status() {
   const todaySessions = (data.sessions || []).filter(
     (session) => dayKey(new Date(session.start)) === day,
   );
-  const firstOpen = todaySessions.length
-    ? todaySessions.reduce((min, session) => (session.start < min ? session.start : min), todaySessions[0].start)
+  const ranges = [];
+  for (const session of todaySessions) {
+    const startMs = Date.parse(session.start);
+    const endMs = Date.parse(session.end);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      ranges.push({ startMs, endMs, start: session.start, end: session.end });
+    }
+  }
+  if (current && dayKey(new Date(current.start)) === day) {
+    const startMs = current.start;
+    const endMs = Math.max(startMs, sessionEndMs(current));
+    ranges.push({
+      startMs,
+      endMs,
+      start: localIso(startMs),
+      end: localIso(endMs),
+    });
+  }
+  const firstOpen = ranges.length
+    ? ranges.reduce((min, item) => (item.startMs < min.startMs ? item : min)).start
     : null;
-  const lastClose = todaySessions.length
-    ? todaySessions.reduce((max, session) => (session.end > max ? session.end : max), todaySessions[0].end)
+  const lastClose = ranges.length
+    ? ranges.reduce((max, item) => (item.endMs > max.endMs ? item : max)).end
     : null;
   return {
     backendUrl: settings.backendUrl,
@@ -1232,14 +1295,28 @@ let updateReady = false;
 let updateApplying = false;
 
 async function getUpdateReady() {
-  if (updateReady) return true;
+  const current = ext.runtime.getManifest().version;
   try {
     const stored = await ext.storage.local.get(UPDATE_READY_KEY);
-    updateReady = Boolean(stored[UPDATE_READY_KEY]);
+    const value = stored[UPDATE_READY_KEY];
+    if (!value) {
+      updateReady = false;
+      return false;
+    }
+    const installedFor =
+      typeof value === "object" && value ? value.version : null;
+    if (!installedFor || installedFor !== current) {
+      // The flag was written by a different installed version (the update
+      // has already been applied) or by the old boolean format.
+      updateReady = false;
+      await ext.storage.local.remove(UPDATE_READY_KEY);
+      return false;
+    }
+    updateReady = true;
+    return true;
   } catch {
-    /* storage unavailable */
+    return updateReady;
   }
-  return updateReady;
 }
 
 function requestUpdateCheckOnce() {
@@ -1303,7 +1380,12 @@ async function applyPendingUpdate() {
 async function markUpdateReady() {
   updateReady = true;
   try {
-    await ext.storage.local.set({ [UPDATE_READY_KEY]: true });
+    await ext.storage.local.set({
+      [UPDATE_READY_KEY]: {
+        version: ext.runtime.getManifest().version,
+        ready: true,
+      },
+    });
   } catch {
     /* storage unavailable */
   }
@@ -1316,9 +1398,17 @@ async function checkForExtensionUpdate() {
   const result = await requestUpdateCheckOnce();
   if (result.status === "update_available") {
     await markUpdateReady();
+  } else if (result.status === "no_update") {
+    updateReady = false;
+    try {
+      await ext.storage.local.remove(UPDATE_READY_KEY);
+    } catch {
+      /* storage unavailable */
+    }
   }
   const settings = await getSettings();
-  const available = (await getUpdateReady()) || result.status === "update_available";
+  const available =
+    result.status === "update_available" || (await getUpdateReady());
   return {
     supported: result.status !== "unsupported",
     status: result.status,
@@ -1440,16 +1530,17 @@ ext.runtime.onStartup.addListener(() => {
   ensureAlarms();
   pruneDays();
   getFocusLock(true);
-  scheduleSync();
-  void syncUnsyncedDays().catch(() => {});
   void checkForExtensionUpdate().catch(() => undefined);
-  // Browser launch: any stored open session ended when the previous browser
-  // closed. Close it at its last tick (not "now") so a restart within the
-  // five-minute sleep cap does not count the time the browser was closed.
+  // Browser launch: close the stored open session at its last tick BEFORE
+  // any sync runs, otherwise the first upload counts the time the browser
+  // was closed.
   enqueue(async () => {
     const current = await readCurrent();
     if (current) await flush(current.lastSeen || current.start);
     await tick();
+  }).finally(() => {
+    scheduleSync();
+    void syncUnsyncedDays().catch(() => {});
   });
 });
 
@@ -1547,15 +1638,35 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ ok: false, reason: "missing-token" });
       return true;
     }
-    setSettings({
-      backendUrl: payload.backendUrl || DEFAULT_BACKEND,
-      token,
-      account: payload.account || "",
-    })
-      .then((settings) => {
-        // Acknowledge immediately so a slow first sync cannot make the page
-        // think pairing failed. The sync and focus refresh continue in the
-        // extension service worker.
+    void (async () => {
+      try {
+        const account = String(payload.account || "").trim();
+        const previous = await getSettings();
+        const stored = await ext.storage.local.get(DATA_OWNER_KEY);
+        const owner = String(stored[DATA_OWNER_KEY] || "").trim();
+        const previousOwner = owner || previous.account || "";
+        // Never upload the previous account's local browsing to a new
+        // account: clear the day records when the owner changes.
+        if (previousOwner && account && previousOwner !== account) {
+          await chainDayWrites(async () => {
+            const all = await ext.storage.local.get(null);
+            const remove = [
+              CURRENT_KEY,
+              ...Object.keys(all || {}).filter((key) =>
+                key.startsWith(DAY_PREFIX),
+              ),
+            ];
+            if (remove.length) await ext.storage.local.remove(remove);
+          });
+        }
+        if (account) {
+          await ext.storage.local.set({ [DATA_OWNER_KEY]: account });
+        }
+        const settings = await setSettings({
+          backendUrl: payload.backendUrl || DEFAULT_BACKEND,
+          token,
+          account,
+        });
         sendResponse({
           ok: true,
           tokenSet: true,
@@ -1563,7 +1674,6 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           backendUrl: settings.backendUrl,
         });
         void (async () => {
-          // Drop any refresh that was in flight for the previous account.
           invalidateFocusRefresh();
           await scheduleSync();
           await getFocusLock(true);
@@ -1575,10 +1685,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             await enforceFocusQueued(tab.id, tab.url || tab.pendingUrl);
           }
         })().catch(() => undefined);
-      })
-      .catch((error) =>
-        sendResponse({ ok: false, reason: String(error?.message || error) }),
-      );
+      } catch (error) {
+        sendResponse({ ok: false, reason: String(error?.message || error) });
+      }
+    })();
     return true;
   }
   if (message?.type === "liveit-unpair") {
@@ -1645,9 +1755,23 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "liveit-settings") {
-    setSettings(message.settings || {}).then(sendResponse, () =>
-      sendResponse(null),
-    );
+    void (async () => {
+      const before = await getSettings();
+      const next = await setSettings(message.settings || {});
+      if (
+        before.token !== next.token ||
+        before.backendUrl !== next.backendUrl ||
+        !next.token
+      ) {
+        await clearFocusLock();
+        if (next.token) {
+          void getFocusLock(true).catch(() => undefined);
+        }
+      } else if (next.autoUpdate && (await getUpdateReady())) {
+        void applyPendingUpdate().catch(() => undefined);
+      }
+      sendResponse(next);
+    })().catch(() => sendResponse(null));
     return true;
   }
   if (message?.type === "liveit-focus") {
@@ -1657,9 +1781,6 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "liveit-stop-focus") {
     enqueue(async () => {
       const settings = await getSettings();
-      if (!settings.token) {
-        return { ok: false, reason: "not-paired" };
-      }
       // An emergency stop must work even when the backend does not: write an
       // inactive lock so the tabs release immediately.
       const writeInactiveLock = () =>
@@ -1675,6 +1796,11 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         });
       // Any refresh already in flight describes the pre-stop lock.
       invalidateFocusRefresh();
+      if (!settings.token) {
+        // No session to tell the server, but the local block must still lift.
+        await writeInactiveLock();
+        return { ok: true };
+      }
       try {
         const deviceId = await getDeviceId();
         const response = await fetchWithTimeout(

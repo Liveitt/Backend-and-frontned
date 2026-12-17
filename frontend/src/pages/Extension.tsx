@@ -85,23 +85,28 @@ export function ExtensionPage() {
     } catch {
       /* private mode */
     }
+    window.dispatchEvent(new Event("liveit-extension-skip"));
     navigate("/app", { replace: true });
   };
 
   const isChrome = platform.isChromium && !platform.isEdge;
   const isDesktop = !platform.isMobile;
-  const primary = platform.isFirefox
-    ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
-    : isChrome
-      ? { href: CHROME_STORE_URL, label: "Add to Chrome", store: true }
-      : {
-          href: "/liveit-browser-extension.zip",
-          label: "Download for Edge",
-          store: false,
-        };
-  const secondary = platform.isFirefox
-    ? { href: CHROME_STORE_URL, label: "Chrome Web Store", store: true }
-    : { href: FIREFOX_ADDON_URL, label: "Firefox Add-ons", store: true };
+  const primary = !isDesktop
+    ? { href: "#", label: "Open on a laptop", store: false }
+    : platform.isFirefox
+      ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
+      : isChrome
+        ? { href: CHROME_STORE_URL, label: "Add to Chrome", store: true }
+        : {
+            href: "/liveit-browser-extension.zip",
+            label: "Download for Edge",
+            store: false,
+          };
+  const secondary = !isDesktop
+    ? { href: "#", label: "", store: false }
+    : platform.isFirefox
+      ? { href: CHROME_STORE_URL, label: "Chrome Web Store", store: true }
+      : { href: FIREFOX_ADDON_URL, label: "Firefox Add-ons", store: true };
 
   return (
     <motion.main className="page">
@@ -211,40 +216,46 @@ export function ExtensionPage() {
                     : "Connect this browser"}
                 </button>
               ) : (
-                <>
-                  {primary.store ? (
-                    <a
-                      className="btn btn-primary"
-                      href={primary.href}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <ExternalLink size={14} /> {primary.label}
-                    </a>
-                  ) : (
-                    <a
-                      className="btn btn-primary"
-                      href={primary.href}
-                      download
-                    >
-                      <Download size={14} /> {primary.label}
-                    </a>
-                  )}
-                  {secondary.store ? (
-                    <a
-                      className="btn"
-                      href={secondary.href}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <ExternalLink size={14} /> {secondary.label}
-                    </a>
-                  ) : (
-                    <a className="btn" href={secondary.href} download>
-                      <Download size={14} /> {secondary.label}
-                    </a>
-                  )}
-                </>
+                !isDesktop ? (
+                  <span className="field-hint">
+                    Open liveit.site on a laptop to install the extension.
+                  </span>
+                ) : (
+                  <>
+                    {primary.store ? (
+                      <a
+                        className="btn btn-primary"
+                        href={primary.href}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={14} /> {primary.label}
+                      </a>
+                    ) : (
+                      <a
+                        className="btn btn-primary"
+                        href={primary.href}
+                        download
+                      >
+                        <Download size={14} /> {primary.label}
+                      </a>
+                    )}
+                    {secondary.store ? (
+                      <a
+                        className="btn"
+                        href={secondary.href}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={14} /> {secondary.label}
+                      </a>
+                    ) : (
+                      <a className="btn" href={secondary.href} download>
+                        <Download size={14} /> {secondary.label}
+                      </a>
+                    )}
+                  </>
+                )
               )}
               {!isDesktop && !linked && !detected && (
                 <span className="field-hint">

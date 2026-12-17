@@ -53,14 +53,25 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Browser extension data.</strong> The active tab&apos;s
-            hostname, minutes, visit count and visit start/end times. It stores
-            hostnames only, for example <code>github.com</code>, never full URLs,
-            paths, queries or page content.
+            hostname, exact time in seconds, rounded minutes, visit count and
+            visit start/end times, plus a short display label and category
+            derived from the hostname. The extension also sends the browser
+            family name (Chrome, Edge or Firefox) with each sync; on Firefox
+            this technical field is optional and only sent with permission. It
+            stores hostnames only, for example <code>github.com</code>, never
+            full URLs, paths, queries or page content.
           </li>
           <li>
             <strong>Focus and planning data.</strong> Focus sessions you start
             in the web timer, your intention and goals, the focus-mode site
             allowlist, and the focus lock state.
+          </li>
+          <li>
+            <strong>Extension local data.</strong> Stored in your browser until
+            synced: connection settings (account email, device token, server
+            address, update preference), a random device id, the open visit,
+            today&apos;s focus lock, an update-ready flag, and per-day aggregates
+            kept for up to 90 days so offline days can upload later.
           </li>
           <li>
             <strong>Feedback you send.</strong> If you use the feedback form or
@@ -81,12 +92,16 @@ export function PrivacyPage() {
             connection data such as IP address and request timestamps for
             security and to deliver the service. Liveit also writes a local
             security audit log for sign-in, sign-out, focus-lock and focus
-            allowlist changes, containing the event, user id/email, a one-way
-            client reference (a hash — never the raw IP address) and request id.
-            Tokens and request bodies are never logged. Rate limiting reads your
-            IP address in memory only and stores nothing. Every font and script
-            is served from this instance: the pages make no third-party
-            requests and contain no analytics, advertising or tracking pixels.
+            allowlist changes, device token creation/revocation and feedback
+            receipts (event, user id/email, device name, feedback rating/page/
+            platform where relevant, a one-way client reference — a hash, never
+            the raw IP address — and request id). Tokens and request bodies are
+            never logged. Rate limiting keeps IP addresses in memory; when a
+            limit is hit the log records only a short one-way hash of the
+            client key, never the address. Every font and script is served from
+            this instance and the pages contain no analytics, advertising or
+            tracking pixels. If you are signed in, your Google profile picture
+            is loaded from Google&apos;s image host (googleusercontent.com).
           </li>
         </ul>
       </LegalSection>
@@ -128,9 +143,12 @@ export function PrivacyPage() {
             navigation group is expanded.
           </li>
           <li>
-            <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses —
-            your usage and browsing reports — so pages paint instantly. It is
-            cleared when you sign out or switch accounts.
+            API responses are cached in memory only while the tab is open, so
+            pages paint instantly; no API data is written to local storage.
+          </li>
+          <li>
+            <code>liveit.chunk-retry</code> (sessionStorage) stops a failed
+            asset load from reloading in a loop after a deploy.
           </li>
           <li>
             <code>liveit.focus.pending</code> holds a focus block that is
@@ -138,7 +156,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <code>liveit.pair.backoff</code> remembers when to retry connecting
-            the browser extension.
+            the browser extension, keyed by your account email.
           </li>
           <li>
             <code>liveit.extension.skip</code> remembers that you chose to
@@ -549,6 +567,12 @@ export function CookiePolicyPage() {
           when the deployment uses HTTPS. They are not used to build an
           advertising profile.
         </p>
+        <p>
+          The browser extension stores connection settings, device id, the open
+          visit, focus lock, update flag and daily aggregates (kept up to 90
+          days) in your browser&apos;s extension storage so it can sync and
+          support offline days.
+        </p>
       </LegalSection>
 
       <LegalSection title="3. Local storage">
@@ -567,10 +591,12 @@ export function CookiePolicyPage() {
             navigation group is expanded.
           </li>
           <li>
-            <code>liveit:api:&lt;build&gt;:*</code> caches recent API responses
-            (your usage and browsing reports) so pages paint instantly. Only
-            your own signed-in responses are stored, keyed by build, and the
-            cache is cleared on sign-out or account switch.
+            API responses are cached in memory only while the tab is open (not
+            in local storage) and are cleared on sign-out or account switch.
+          </li>
+          <li>
+            <code>liveit.chunk-retry</code> (sessionStorage) prevents repeated
+            reloads if a JavaScript asset fails to load after a deploy.
           </li>
           <li>
             <code>liveit.focus.pending</code> holds a focus block that is
@@ -578,7 +604,7 @@ export function CookiePolicyPage() {
           </li>
           <li>
             <code>liveit.pair.backoff</code> remembers when to retry connecting
-            the browser extension.
+            the browser extension, keyed by your account email.
           </li>
           <li>
             <code>liveit.extension.skip</code> remembers that you chose to

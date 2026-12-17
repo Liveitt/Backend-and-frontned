@@ -152,10 +152,12 @@ def export_data(
             {
                 "day": row.day.isoformat(),
                 "browser": row.browser,
+                "device": row.device,
                 "domain": row.domain,
                 "label": row.label,
                 "category": row.category,
                 "minutes": row.minutes,
+                "seconds": row.seconds,
                 "opens": row.opens,
             }
             for row in browser_usage
@@ -164,6 +166,7 @@ def export_data(
             {
                 "day": row.day.isoformat(),
                 "browser": row.browser,
+                "device": row.device,
                 "domain": row.domain,
                 "label": row.label,
                 "start": row.start.isoformat(),

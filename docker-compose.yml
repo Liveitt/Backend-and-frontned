@@ -39,6 +39,20 @@ services:
       AUDIT_LOG_ENABLED: ${AUDIT_LOG_ENABLED:-true}
       AUDIT_LOG_PATH: ${AUDIT_LOG_PATH:-/data/audit.jsonl}
       DEVICE_TOKEN_DAYS: ${DEVICE_TOKEN_DAYS:-180}
+      # Canonical origin for robots.txt, sitemap.xml and Open Graph links.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Search-engine verification meta tags (landing + public pages).
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      BING_SITE_VERIFICATION: ${BING_SITE_VERIFICATION:-}
+      # Feedback: notes always land in the database; SMTP also emails them.
+      FEEDBACK_EMAIL_TO: ${FEEDBACK_EMAIL_TO:-crzyfprojects@gmail.com}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      GZIP_MIN_BYTES: ${GZIP_MIN_BYTES:-1000}
     volumes:
       - ./backend/app:/app/app
       - liveit_data:/data

@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$PWD/../frontend/public"
-EXCLUDES=(-x '*.DS_Store' -x 'build.sh' -x 'STORE_LISTING.md')
+EXCLUDES=(-x '*.DS_Store' -x 'build.sh' -x 'STORE_LISTING.md' -x 'tests/*' -x 'README.md')
 
 # The AMO source archive contains only extension/; create the output directory
 # so `bash extension/build.sh` works there too.

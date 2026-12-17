@@ -176,7 +176,7 @@ class SeoAndMetricsTest(unittest.TestCase):
         response = self.client.get("/.well-known/security.txt")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Contact: mailto:crzyfprojects@gmail.com", response.text)
-        self.assertIn("/about", response.text)
+        self.assertIn("/contact", response.text)
 
     def test_metrics_require_a_session_and_are_aggregate_only(self) -> None:
         anonymous = TestClient(app).get("/api/metrics/summary?days=30")

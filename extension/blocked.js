@@ -158,6 +158,16 @@ if (ext.storage?.onChanged) {
       if (target) window.location.replace(target);
       return;
     }
+    if (
+      blockedDomain &&
+      (focus.allowedDomains || []).some((item) =>
+        domainMatches(blockedDomain, item),
+      )
+    ) {
+      const target = releaseUrl();
+      if (target) window.location.replace(target);
+      return;
+    }
     render();
   });
 }

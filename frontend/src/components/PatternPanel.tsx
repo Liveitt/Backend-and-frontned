@@ -154,7 +154,8 @@ export function PatternPanel({
       {!compact && (
         <p className="pattern-note">
           Each cell is the average for that weekday and hour across{" "}
-          {patterns.period_days} days.{" "}
+          {patterns.period_days}{" "}
+          {patterns.period_days === 1 ? "day" : "days"}.{" "}
           {patterns.best_day
             ? `Heaviest day ${patterns.best_day.label} · ${formatMinutes(
                 patterns.best_day.minutes,

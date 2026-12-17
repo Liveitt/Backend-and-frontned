@@ -166,7 +166,10 @@ export function BrowserDayDetail({
                     <p>
                       First check-in to last close, in order ·{" "}
                       {formatMinutes(
-                        report.summary.sessions_total_minutes ?? 0,
+                        sessions.reduce(
+                          (sum, session) => sum + session.minutes,
+                          0,
+                        ),
                       )}{" "}
                       logged
                     </p>

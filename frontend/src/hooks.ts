@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "./api";
+import { localTodayIso } from "./utils";
 
 interface ApiState<T> {
   data: T | null;
@@ -71,6 +72,23 @@ let listening = false;
 if (typeof window !== "undefined" && !listening) {
   listening = true;
   window.addEventListener("liveit:unauthorized", () => clearApiCache());
+
+  // A tab left open past local midnight keeps yesterday's "today" data on
+  // screen: useApi only refetches when its path, nonce or cache epoch
+  // changes. Watch the same calendar day api() sends in X-Liveit-Date and
+  // tell every mounted hook to revalidate when it rolls over. The interval
+  // covers a sleeping timer; visibility/focus catches a laptop waking the
+  // morning after.
+  let currentDay = localTodayIso();
+  const checkDayRollover = () => {
+    const today = localTodayIso();
+    if (today === currentDay) return;
+    currentDay = today;
+    window.dispatchEvent(new Event("liveit:day-changed"));
+  };
+  window.setInterval(checkDayRollover, 30_000);
+  window.addEventListener("focus", checkDayRollover);
+  document.addEventListener("visibilitychange", checkDayRollover);
 }
 
 function readInitialCached<T>(path: string): T | null {
@@ -190,14 +208,18 @@ export function useApi<T>(path: string | null): ApiState<T> {
     load(0);
 
     // If the connection returns while the page is on an error state, retry
-    // without waiting for a manual reload.
+    // without waiting for a manual reload. The same bump re-runs every
+    // day-scoped query when the local calendar day changes under a
+    // long-lived tab.
     const onOnline = () => setNonce((value) => value + 1);
     window.addEventListener("online", onOnline);
+    window.addEventListener("liveit:day-changed", onOnline);
 
     return () => {
       alive = false;
       window.clearTimeout(retryTimer);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("liveit:day-changed", onOnline);
     };
   }, [path, nonce, cacheEpoch]);
 

@@ -276,6 +276,77 @@ class StatsConsistencyTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400, response.text)
 
+    def test_focus_timer_uses_client_day_and_feeds_reports(self) -> None:
+        tomorrow = date.today() + timedelta(days=1)
+        headers = {"X-Liveit-Date": tomorrow.isoformat()}
+        response = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 150,
+                "label": "Deep work",
+                "started_at": f"{tomorrow.isoformat()}T10:00:00",
+            },
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        day = self.client.get(f"/api/day/{tomorrow.isoformat()}", headers=headers).json()
+        self.assertTrue(day["has_data"])
+        self.assertEqual(day["summary"]["focus_minutes"], 150)
+        self.assertEqual(day["summary"]["manual_focus_minutes"], 150)
+        self.assertEqual(sum(row["focus"] for row in day["hourly"]), 150)
+        stats = self.client.get("/api/focus/stats?days=7", headers=headers).json()
+        by_day = {row["date"]: row["minutes"] for row in stats["daily"]}
+        self.assertEqual(by_day[tomorrow.isoformat()], 150)
+        analytics = self.client.get("/api/analytics?days=7", headers=headers).json()
+        self.assertGreater(
+            analytics["hours"][10]["focus"], 0, "manual focus in analytics hours"
+        )
+        patterns = self.client.get("/api/patterns?days=7", headers=headers).json()[
+            "patterns"
+        ]
+        self.assertGreaterEqual(patterns["active_days"], 1)
+        self.assertEqual(patterns["focus_goal_days"], 1)
+        self.assertGreaterEqual(patterns["active_streak"], 1)
+
+    def test_browser_exclude_today_seconds_and_export(self) -> None:
+        today = date.today()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        self.ingest_browser_day(
+            today.isoformat(),
+            [
+                {"domain": "a.example", "label": "A", "minutes": 1,
+                 "seconds": 40, "opens": 1},
+                {"domain": "b.example", "label": "B", "minutes": 1,
+                 "seconds": 40, "opens": 1},
+            ],
+        )
+        self.ingest_browser_day(
+            yesterday,
+            [{"domain": "c.example", "label": "C", "minutes": 10,
+              "seconds": 600, "opens": 1}],
+        )
+        full = self.client.get("/api/browser?days=30").json()
+        self.assertEqual(full["summary"]["total_minutes"], 11)
+        self.assertIsNone(full["summary"]["peak_hour"])
+        completed = self.client.get(
+            "/api/browser?days=30&exclude_today=1"
+        ).json()
+        self.assertEqual(completed["summary"]["total_minutes"], 10)
+        self.assertEqual(completed["daily"][-1]["date"], yesterday)
+        self.assertEqual(completed["today"], today.isoformat())
+        export = self.client.get("/api/export?days=7").json()
+        usage = {row["domain"]: row for row in export["browser_usage"]}
+        self.assertEqual(usage["a.example"]["seconds"], 40)
+        self.assertEqual(usage["a.example"]["device"], "stats-device-1")
+
+    def test_logout_all_requires_a_session(self) -> None:
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        with TestClient(app) as anonymous:
+            response = anonymous.post("/api/auth/logout-all")
+        self.assertEqual(response.status_code, 401)
+
     def test_focus_blocks_reconcile(self) -> None:
         self.assertEqual(
             self.client.post(

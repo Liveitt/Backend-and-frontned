@@ -108,7 +108,7 @@ bounces once to `FRONTEND_URL` and completes there.
 
 **CI/CD.** Every push and pull request runs
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it builds the UI, checks
-the backend syntax, runs the backend and extension tests, builds both store
+the backend syntax, runs the backend and extension tests, builds all three store
 packages, and uploads the tested `frontend/dist` as an artifact. When CI
 succeeds on `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
 starts automatically: it deploys that exact tested build with the
@@ -329,7 +329,7 @@ Browser usage lives in its own tables. Phone tables remain reserved for the futu
 | `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
 | `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
 | `GET` | `/api/setup/status` | Setup checklist: whether browser (and reserved phone) sources have synced, day counts and last sync day |
-| `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist (GET is device-readable) |
+| `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist  |
 
 ## Structure
 
@@ -521,8 +521,9 @@ place that shows whether Google has actually indexed the pages.
 - **Cookies only for sign-in.** `liveit_session` keeps the session; `liveit_oauth_state` protects
   the Google redirect. Both are HttpOnly and SameSite=Lax. There are no analytics, advertising or
   cross-site tracking cookies. Interface preferences use local storage only:
-  `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.home.simple`, `liveit.recent-pages`
-  and `liveit.cookies.ack`.
+  `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.recent-pages`, `liveit.cookies.ack`,
+  `liveit.focus.pending`, `liveit.pair.backoff`, `liveit.extension.skip`, `liveit.donated` and `liveit.feedback.*`
+  (plus sessionStorage `liveit.chunk-retry`). API responses are cached in memory only, not localStorage.
 - **Google sign-in gates the web app.** Sessions are HttpOnly cookies; CORS is limited to the
   configured frontend origins. Set `SESSION_COOKIE_SECURE=true` before exposing a real deployment
   over HTTPS.
@@ -550,8 +551,7 @@ a public instance:
    minimum age with your real details.
 2. Check the cookie and local-storage tables against what your deployment actually sets. The
    cookie defaults are `liveit_session` (30 days) and `liveit_oauth_state` (10 minutes). Local
-   preferences are `liveit.sidebar.collapsed`, `liveit.sidebar.explore`, `liveit.home.simple`,
-   `liveit.recent-pages` and `liveit.cookies.ack`.
+   preferences are listed in `frontend/src/pages/Legal.tsx`; API response caching is memory-only.
 3. If you add analytics, embeds, payments or a cloud database, update the privacy and cookie pages
    and, where required, add consent controls.
 4. Have a qualified lawyer review the pages for your jurisdiction. Consumer rights and mandatory

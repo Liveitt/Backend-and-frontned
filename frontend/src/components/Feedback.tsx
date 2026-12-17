@@ -223,8 +223,7 @@ export function FeedbackForm({
         Goes straight to the Liveit maker. We&apos;ll reply to{" "}
         {user?.email ?? "your account email"} if needed. Prefer email?{" "}
         <a href={`mailto:${LEGAL.contactEmail}`}>{LEGAL.contactEmail}</a>. The
-        store listing is on Firefox Add-ons today; Chrome and Edge links will
-        appear once those stores are live.
+        extension is live on the Chrome Web Store and Firefox Add-ons.
       </p>
     </form>
   );

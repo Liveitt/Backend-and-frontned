@@ -48,7 +48,8 @@ def patterns(
                 DailyStat.raw_screen_minutes,
                 DailyStat.screen_minutes,
                 DailyStat.focus_app_minutes,
-            )
+                DailyStat.focus_minutes,
+            ).where(DailyStat.day <= today)
         ).all(),
     )
 
@@ -57,7 +58,7 @@ def patterns(
     all_active_days = {
         row[0]
         for row in history
-        if (row[1] or (row[2] + row[3])) > 0
+        if (row[1] or (row[2] + row[3]) or (row[4] or 0) > 0)
     }
     hourly_minutes = {
         (row.day, row.hour): row.screen_minutes for row in hourly

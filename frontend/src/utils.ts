@@ -78,6 +78,14 @@ export function localTodayIso(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** Local wall-clock timestamp without offset, for client-day APIs. */
+export function localDateTimeIso(value: number | Date = new Date()): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return `${localTodayIso(date)}T${pad(date.getHours())}:${pad(
+    date.getMinutes(),
+  )}:${pad(date.getSeconds())}`;
+}
+
 export function greeting(): string {
   const hour = new Date().getHours();
   if (hour < 5) return "Still up";

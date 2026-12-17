@@ -308,7 +308,11 @@ function BrowserSetup() {
           </p>
         </div>
         <div className="setup-actions">
-          {platform.isFirefox || isChrome ? (
+          {platform.isMobile ? (
+            <span className="field-hint">
+              Open liveit.site on a laptop to install the extension.
+            </span>
+          ) : platform.isFirefox || isChrome ? (
             <>
               <a
                 className="btn btn-primary"
@@ -569,7 +573,9 @@ export function BrowserSitesPage() {
               </thead>
               <tbody>
                 {data.domains.map((site) => {
-                  const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                  const to = `/app/browser/${encodeURIComponent(
+                    site.domain,
+                  )}?days=${days}`;
                   return (
                     <tr
                       key={site.domain}
@@ -628,7 +634,11 @@ export function BrowserSitesPage() {
 
 export function BrowserSitePage() {
   const params = useParams<{ domain?: string }>();
-  const [days, setDays] = useState("1");
+  const [search] = useSearchParams();
+  const [days, setDays] = useState(() => {
+    const value = search.get("days") || "1";
+    return ["1", "7", "30", "90", "365"].includes(value) ? value : "1";
+  });
 
   let domain = params.domain ?? "";
   try {

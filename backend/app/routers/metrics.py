@@ -15,7 +15,7 @@ link cannot turn into database load.
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as dt_time, timedelta
 
 from sqlalchemy import distinct, func, select, union, union_all
 from sqlalchemy.orm import Session
@@ -56,7 +56,8 @@ def _union_user_ids(*statements) -> object:
 def _build(days: int) -> dict:
     today = date.today()
     start_day = today - timedelta(days=days - 1)
-    start_dt = utcnow() - timedelta(days=days)
+    # One calendar-day window for both the totals and the daily series.
+    start_dt = datetime.combine(start_day, dt_time.min)
 
     def totals(session: Session) -> dict:
         return {
@@ -93,10 +94,17 @@ def _build(days: int) -> dict:
                     DailyStat.day >= start_day
                 ),
             ),
-            "browser_minutes": _count(
+            "browser_seconds": _count(
                 session,
                 select(
-                    func.coalesce(func.sum(BrowserUsage.minutes), 0)
+                    func.coalesce(
+                        func.sum(
+                            func.coalesce(
+                                BrowserUsage.seconds, BrowserUsage.minutes * 60
+                            )
+                        ),
+                        0,
+                    )
                 ).where(BrowserUsage.day >= start_day),
             ),
         }
@@ -177,6 +185,9 @@ def _build(days: int) -> dict:
     )
 
     total_users = totals_row["users"]
+    totals_row["browser_minutes"] = round(
+        totals_row.pop("browser_seconds", 0) / 60
+    )
     totals_row["active_users"] = active
     totals_row["activation_rate_pct"] = (
         round(activated / total_users * 100) if total_users else 0

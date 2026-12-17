@@ -146,46 +146,68 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for hour in range(24)
     ]
 
+    day_start = datetime.combine(day, time.min)
+    day_end = day_start + timedelta(days=1)
     category_by_package = {app.package: app.category for app in apps_rows}
-    hour_focus = [0] * 24
-    for session in session_rows:
-        category = category_by_package.get(session.package, "Other")
-        if not is_focus_app(session.package, category, allowed):
-            continue
-        cursor = session.start
-        while cursor < session.end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
+    if session_rows:
+        hour_focus = [0] * 24
+        for session in session_rows:
+            category = category_by_package.get(session.package, "Other")
+            if not is_focus_app(session.package, category, allowed):
+                continue
+            cursor = session.start
+            while cursor < session.end:
+                boundary = (
+                    cursor.replace(minute=0, second=0, microsecond=0)
+                    + timedelta(hours=1)
+                )
+                slice_end = min(session.end, boundary)
+                overlap_start = max(cursor, day_start)
+                overlap_end = min(slice_end, day_end)
+                if overlap_end > overlap_start:
+                    hour_focus[cursor.hour] += int(
+                        (overlap_end - overlap_start).total_seconds() // 60
+                    )
+                cursor = slice_end
+    else:
+        # No app sessions to reclassify: keep the phone's hourly focus rows
+        # instead of wiping them to zero.
+        hour_focus = [
+            next(
+                (row.focus_minutes for row in hour_rows if row.hour == h),
+                0,
             )
-            slice_end = min(session.end, boundary)
-            hour_focus[cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+            for h in range(24)
+        ]
     # Manual focus-timer minutes are part of the day's focus total, so they
     # belong in the hourly focus series as well.
     manual_rows = db.scalars(
         select(FocusSession).where(
-            FocusSession.started_at >= datetime.combine(day, time.min),
-            FocusSession.started_at
-            < datetime.combine(day + timedelta(days=1), time.min),
+            FocusSession.started_at >= day_start - timedelta(days=1),
+            FocusSession.started_at < day_end,
         )
     ).all()
+    manual_for_day = 0
     for session in manual_rows:
         cursor = session.started_at
         end = cursor + timedelta(minutes=session.minutes)
-        while cursor < end:
+        overlap_start = max(cursor, day_start)
+        overlap_end = min(end, day_end)
+        if overlap_end <= overlap_start:
+            continue
+        manual_for_day += int((overlap_end - overlap_start).total_seconds() // 60)
+        cursor = overlap_start
+        while cursor < overlap_end:
             boundary = (
                 cursor.replace(minute=0, second=0, microsecond=0)
                 + timedelta(hours=1)
             )
-            slice_end = min(end, boundary)
+            slice_end = min(overlap_end, boundary)
             hour_focus[cursor.hour] += int(
                 (slice_end - cursor).total_seconds() // 60
             )
             cursor = slice_end
-    if session_rows or manual_rows:
+    if session_rows or manual_for_day > 0:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly
         ]
@@ -193,7 +215,16 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         "date": day.isoformat(),
         "label": day.strftime("%b %d"),
         "weekday": day.strftime("%a"),
-        "has_data": bool(stat or apps_rows or session_rows),
+        "has_data": bool(
+            stat
+            or apps_rows
+            or session_rows
+            or manual_for_day > 0
+            or any(
+                row.screen_minutes > 0 or row.focus_minutes > 0
+                for row in hour_rows
+            )
+        ),
         "summary": {
             "phone_minutes": raw,
             "screen_minutes": screen,

@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { unpairExtension } from "./extension";
+import { clearPendingFocus } from "./focusSession";
 import { API_BASE } from "./api";
 import {
   apiCacheUser,
@@ -100,6 +101,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
     const drop = () => {
       unpairExtension();
+      // A pending focus block belongs to the session that recorded it.
+      // Leaving it behind could log it into whichever account signs in
+      // next on this browser.
+      clearPendingFocus();
       clearApiCache();
       setApiCacheUser(null);
       setUser(null);
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(detail);
     }
     unpairExtension();
+    clearPendingFocus();
     clearApiCache();
     setApiCacheUser(null);
     setUser(null);

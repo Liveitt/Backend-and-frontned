@@ -349,8 +349,12 @@ class _SlidingWindow:
         reset = int(self.window - (now - bucket[0])) if bucket else self.window
         if now - self._last_cleanup > 60:
             self._last_cleanup = now
-            empty = [name for name, value in self._buckets.items() if not value]
-            for name in empty:
+            expired = [
+                name
+                for name, value in self._buckets.items()
+                if not value or value[-1] <= cutoff
+            ]
+            for name in expired:
                 self._buckets.pop(name, None)
         return allowed, remaining, max(1, reset)
 
@@ -402,14 +406,17 @@ class RateLimitMiddleware:
             reset = min(reset, bucket_reset)
         if not allowed:
             key = ",".join(keys)
+            # Never log a raw IP: a short one-way reference is enough to
+            # correlate repeated 429s without storing the address.
+            client_ref = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
             request_id = _raw_header(scope, "x-request-id") or uuid.uuid4().hex
             logger.warning(
-                "rate limit exceeded client=%s path=%s",
-                key,
+                "rate limit exceeded client_ref=%s path=%s",
+                client_ref,
                 path,
                 extra={
                     "event": "http.rate_limited",
-                    "client": key,
+                    "client_ref": client_ref,
                     "path": path,
                 },
             )
@@ -445,8 +452,41 @@ class RateLimitMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+class HeadToGetMiddleware:
+    """Serve HEAD through the GET handlers, with the body dropped.
+
+    FastAPI only registers the methods a route declares, so every GET
+    route would answer HEAD with 405 — but RFC 9110 §9.3.2 requires
+    general-purpose servers to support HEAD, which uptime monitors,
+    crawlers and link unfurlers rely on. Rewriting the method before the
+    route is matched lets the real handler emit the exact status and
+    headers a GET would return; only the body chunks are removed on the
+    way out, so Content-Length still describes the body a GET would send.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("method") != "HEAD":
+            await self.app(scope, receive, send)
+            return
+
+        get_scope = dict(scope, method="GET")
+
+        async def send_without_body(message: Message) -> None:
+            if message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+
+        await self.app(get_scope, receive, send_without_body)
+
+
 def configure_middleware(app: FastAPI) -> None:
     """Wire core middleware. CORS is added last by the app factory."""
+    # Innermost: rewrite HEAD to GET before routing, then strip the body,
+    # so GZip never compresses a payload that HEAD must not send.
+    app.add_middleware(HeadToGetMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=settings.GZIP_MIN_BYTES)
     if settings.TRUSTED_HOSTS:
         app.add_middleware(

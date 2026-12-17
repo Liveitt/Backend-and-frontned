@@ -56,10 +56,12 @@ def _app_summary(app: dict | None, key: str) -> dict | None:
 @router.get("/report")
 def daily_report(
     days: int = Query(30, ge=1, le=365),
+    exclude_today: bool = Query(default=False),
     db: Session = Depends(get_db),
 ) -> dict:
     """A plain-language report of what an average day looks like."""
-    today = client_today()
+    actual_today = client_today()
+    today = actual_today - timedelta(days=1) if exclude_today else actual_today
     start = today - timedelta(days=days - 1)
     stats_stmt = select(DailyStat).where(
         DailyStat.day >= start, DailyStat.day <= today
@@ -89,14 +91,15 @@ def daily_report(
                 DailyStat.raw_screen_minutes,
                 DailyStat.screen_minutes,
                 DailyStat.focus_app_minutes,
-            )
+                DailyStat.focus_minutes,
+            ).where(DailyStat.day <= today)
         ).all(),
     )
     allowed = focus_package_set(profile)
     all_active_days = {
         row[0]
         for row in history
-        if (row[1] or (row[2] + row[3])) > 0
+        if (row[1] or (row[2] + row[3]) or (row[4] or 0) > 0)
     }
 
     by_day = {stat.day: stat for stat in stats}
@@ -487,7 +490,7 @@ def daily_report(
     return {
         "days": days,
         "start": start.isoformat(),
-        "end": today.isoformat(),
+        "end": actual_today.isoformat(),
         "has_data": tracked_days > 0,
         "tracked_days": tracked_days,
         "summary": summary,

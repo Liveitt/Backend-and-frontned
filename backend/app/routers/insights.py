@@ -121,7 +121,10 @@ def _late_apps(
             },
         )
         bucket["minutes"] += minutes
-        bucket["nights"].add(session.day)
+        night_day = session.day
+        if session.start.hour < 6 and session.start.hour not in late_set:
+            night_day = session.day - timedelta(days=1)
+        bucket["nights"].add(night_day)
     rows = [
         {
             "package": bucket["package"],
@@ -172,7 +175,7 @@ def insights(
         DailyStat.screen_minutes,
         DailyStat.focus_app_minutes,
         DailyStat.raw_screen_minutes,
-    )
+    ).where(DailyStat.day <= today)
 
     (
         profile,
@@ -224,16 +227,25 @@ def insights(
     previous_hour_minutes = {hour: 0 for hour in late_order}
     late_night_days: set[date] = set()
     previous_late_night_days: set[date] = set()
+    wraps = late_end <= late_start
     for row in hourly:
         if row.hour in hour_minutes:
             hour_minutes[row.hour] += row.screen_minutes
             if row.screen_minutes > 0:
-                late_night_days.add(row.day)
+                late_night_days.add(
+                    row.day - timedelta(days=1)
+                    if wraps and row.hour < late_end
+                    else row.day
+                )
     for row in previous_hourly:
         if row.hour in previous_hour_minutes:
             previous_hour_minutes[row.hour] += row.screen_minutes
             if row.screen_minutes > 0:
-                previous_late_night_days.add(row.day)
+                previous_late_night_days.add(
+                    row.day - timedelta(days=1)
+                    if wraps and row.hour < late_end
+                    else row.day
+                )
 
     late_total = sum(hour_minutes.values())
     previous_late_total = sum(previous_hour_minutes.values())
@@ -488,9 +500,10 @@ def insights(
                 DailyStat.raw_screen_minutes,
                 DailyStat.screen_minutes,
                 DailyStat.focus_app_minutes,
-            )
+                DailyStat.focus_minutes,
+            ).where(DailyStat.day <= today)
         ).all()
-        if (row[1] or (row[2] + row[3])) > 0
+        if (row[1] or (row[2] + row[3]) or (row[4] or 0) > 0)
     }
 
     patterns = build_patterns(
@@ -534,9 +547,16 @@ def insights(
             "previous_focus_minutes": previous_focus,
             "focus_delta_minutes": _delta(focus, previous_focus),
             "focus_delta_pct": _pct(focus, previous_focus),
-            "focus_ratio_pct": min(100, round(focus / max(1, phone) * 100)),
+            "focus_ratio_pct": min(
+                100, round(focus / max(1, focus + screen) * 100)
+            ),
             "previous_focus_ratio_pct": min(
-                100, round(previous_focus / max(1, previous_phone) * 100)
+                100,
+                round(
+                    previous_focus
+                    / max(1, previous_focus + previous_screen)
+                    * 100
+                ),
             ),
             "screen_minutes": screen,
             "previous_screen_minutes": previous_screen,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Globe2 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { EXTENSION_SKIP_KEY, useExtensionStatus } from "../extension";
@@ -21,6 +21,30 @@ export function ExtensionNudge() {
       return false;
     }
   });
+
+  useEffect(() => {
+    try {
+      setDismissed(window.localStorage.getItem(EXTENSION_SKIP_KEY) === "1");
+    } catch {
+      /* private mode */
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const sync = () => {
+      try {
+        setDismissed(window.localStorage.getItem(EXTENSION_SKIP_KEY) === "1");
+      } catch {
+        /* private mode */
+      }
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener("liveit-extension-skip", sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("liveit-extension-skip", sync);
+    };
+  }, []);
 
   if (!platform.isDesktop || extension.status !== "missing" || dismissed) {
     return null;

@@ -34,7 +34,7 @@ build-ui:
 # the app sees no OAuth client and an unrelated database, so sign-in
 # reports "not configured" and the workspace looks empty.
 run: build-ui
-	cd backend && ../backend/.venv/bin/python -c "import sys" 2>/dev/null || python3 -m venv backend/.venv
+	test -x backend/.venv/bin/python || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -q -r backend/requirements.txt
 	cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env --no-server-header
 

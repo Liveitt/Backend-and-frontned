@@ -106,7 +106,7 @@ function InsightsTip({ active, payload }: any) {
       {point.late_night > 0 && (
         <span>
           <i style={{ background: "#555046" }} /> {formatMinutes(point.late_night)}{" "}
-          after 10pm
+          in the late-night window
         </span>
       )}
     </div>
@@ -286,6 +286,13 @@ export function InsightsPage() {
       }
     />
   );
+
+  if (!data.has_data && browser.loading && !browser.data) {
+    return <PageSkeleton />;
+  }
+  if (!data.has_data && browser.error && !browser.data) {
+    return <ErrorState message={browser.error} onRetry={browser.reload} />;
+  }
 
   if (!data.has_data) {
     const bdata = browser.data;

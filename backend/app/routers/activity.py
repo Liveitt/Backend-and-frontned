@@ -51,7 +51,11 @@ def _range_stats(
     ).all()
     focus = sum(row.focus_minutes for row in rows)
     screen = sum(row.screen_minutes for row in rows)
-    phone = sum(row.raw_screen_minutes or row.screen_minutes for row in rows)
+    phone = sum(
+        row.raw_screen_minutes
+        or (row.screen_minutes + row.focus_app_minutes)
+        for row in rows
+    )
     focus_app = sum(row.focus_app_minutes for row in rows)
     reels = sum(row.reels for row in rows)
     touches = sum(row.touches for row in rows)
@@ -104,7 +108,9 @@ def _range_stats(
         "reels": reels,
         "touches": touches,
         "opens": opens,
-        "focus_ratio": round(min(100, focus / max(1, screen) * 100)),
+        "focus_ratio": round(
+            min(100, focus / max(1, focus + screen) * 100)
+        ),
     }
 
 
@@ -134,7 +140,8 @@ def _today_summary(db: Session, today: date) -> dict:
         "focus_minutes": row.focus_minutes,
         "focus_app_minutes": row.focus_app_minutes,
         "screen_minutes": row.screen_minutes,
-        "phone_minutes": row.raw_screen_minutes or row.screen_minutes,
+        "phone_minutes": row.raw_screen_minutes
+        or (row.screen_minutes + row.focus_app_minutes),
         "score": row.score,
         "opens": row.opens,
         "touches": row.touches,
@@ -149,7 +156,12 @@ def _day_cell(day: date, stat: DailyStat | None, today: date) -> dict:
         "date": day.isoformat(),
         "value": value,
         "screen": stat.screen_minutes if stat else 0,
-        "phone": (stat.raw_screen_minutes or stat.screen_minutes) if stat else 0,
+        "phone": (
+            stat.raw_screen_minutes
+            or (stat.screen_minutes + stat.focus_app_minutes)
+        )
+        if stat
+        else 0,
         "focus_app": stat.focus_app_minutes if stat else 0,
         "reels": stat.reels if stat else 0,
         "opens": stat.opens if stat else 0,
@@ -164,7 +176,9 @@ def _year_heatmap(db: Session, today: date) -> dict:
     begin = date(year, 1, 1)
     end = date(year, 12, 31)
     rows = db.scalars(
-        select(DailyStat).where(DailyStat.day >= begin, DailyStat.day <= end)
+        select(DailyStat).where(
+            DailyStat.day >= begin, DailyStat.day <= min(end, today)
+        )
     ).all()
     by_day = {row.day: row for row in rows}
     days = [
@@ -188,7 +202,9 @@ def _month_heatmap(db: Session, today: date) -> dict:
     begin = date(today.year, today.month, 1)
     end = date(today.year, today.month, monthrange(today.year, today.month)[1])
     rows = db.scalars(
-        select(DailyStat).where(DailyStat.day >= begin, DailyStat.day <= end)
+        select(DailyStat).where(
+            DailyStat.day >= begin, DailyStat.day <= min(end, today)
+        )
     ).all()
     by_day = {row.day: row for row in rows}
     days = [
@@ -278,7 +294,14 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
 
     # Sessions only exist for days the tracker sliced; days without them
     # must keep the phone's own hourly focus instead of reading zero.
-    days_with_sessions = {session.day for session in sessions}
+    days_with_sessions: set[date] = set()
+    for session in sessions:
+        cursor_day = session.start.date()
+        last_day = session.end.date()
+        while cursor_day <= last_day:
+            days_with_sessions.add(cursor_day)
+            cursor_day += timedelta(days=1)
+        days_with_sessions.add(session.day)
     hours = []
     for offset in range(7):
         day = start + timedelta(days=offset)
@@ -363,7 +386,9 @@ def _four_month_heatmap(db: Session, today: date) -> dict:
         monthrange(today.year, today.month)[1],
     )
     rows = db.scalars(
-        select(DailyStat).where(DailyStat.day >= begin, DailyStat.day <= end)
+        select(DailyStat).where(
+            DailyStat.day >= begin, DailyStat.day <= min(end, today)
+        )
     ).all()
     by_day = {row.day: row for row in rows}
     days = [

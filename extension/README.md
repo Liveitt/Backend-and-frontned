@@ -67,9 +67,10 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 | --- | --- |
 | `tabs` | Read the active tab's hostname. This is what produces the “read your browsing history” install warning. |
 | `storage` | Keep today's totals in the browser until they are synced. |
-| `alarms` | Wake the service worker once a minute and sync every five. |
+| `alarms` | Wake the service worker once a minute to count time and sync. |
 | `idle` | Stop counting after 15 minutes without input, or when locked. Reading and watching (no keystrokes) keep counting. |
 | `webNavigation` | Enforce focus mode before a blocked site starts loading. |
+| `unlimitedStorage` | Keep up to 90 days of local daily records for offline retry. |
 | Host access | Post to the preconfigured Liveit backend (`liveit.site`, plus the legacy `liveit.fastapicloud.dev` host so older installs keep syncing). Store packages ship only those two origins. |
 
 Local-development origins (`localhost` / `127.0.0.1` on ports 7180 and 8180)
@@ -123,7 +124,7 @@ with operating-system permissions; this extension is the browser half only.
 After changing any extension file, rebuild the zips the dashboard serves:
 
 ```bash
-./extension/build.sh
+bash extension/build.sh
 ```
 
 This produces `frontend/public/liveit-browser-extension.zip` (Chrome/Edge),

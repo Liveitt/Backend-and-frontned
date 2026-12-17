@@ -274,7 +274,11 @@ def _ensure_user_isolation() -> None:
                 for constraint in inspector.get_unique_constraints(table):
                     columns = set(constraint.get("column_names") or [])
                     name = constraint.get("name")
-                    if name and "user_id" not in columns:
+                    if (
+                        name
+                        and "user_id" not in columns
+                        and "public_id" not in columns
+                    ):
                         connection.execute(
                             text(
                                 f'ALTER TABLE {table} '
@@ -284,7 +288,12 @@ def _ensure_user_isolation() -> None:
                 for index in inspector.get_indexes(table):
                     columns = set(index.get("column_names") or [])
                     name = index.get("name")
-                    if name and index.get("unique") and "user_id" not in columns:
+                    if (
+                        name
+                        and index.get("unique")
+                        and "user_id" not in columns
+                        and "public_id" not in columns
+                    ):
                         connection.execute(
                             text(f'DROP INDEX IF EXISTS "{name}"')
                         )
@@ -450,7 +459,17 @@ def _ensure_browser_device() -> None:
                 connection.execute(
                     text(f"ALTER TABLE {table} ADD COLUMN device VARCHAR(120) DEFAULT ''")
                 )
-    if engine.dialect.name == "postgresql":
+    browser_columns = (
+        {column["name"] for column in inspector.get_columns("browser_usage")}
+        if "browser_usage" in tables
+        else set()
+    )
+    # On a pre-isolation database user_id is added later by
+    # _ensure_user_isolation; an index on it here would abort startup.
+    if (
+        engine.dialect.name == "postgresql"
+        and "user_id" in browser_columns
+    ):
         with engine.begin() as connection:
             # A model-created index is backed by a UNIQUE CONSTRAINT and
             # cannot be dropped with DROP INDEX; a migration-created one is a
@@ -473,6 +492,38 @@ def _ensure_browser_device() -> None:
                     "(user_id, day, browser, device, domain)"
                 )
             )
+
+
+def _ensure_browser_device_index() -> None:
+    """Create the per-device browser unique index after isolation has run."""
+    if engine.dialect.name != "postgresql":
+        return
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "browser_usage" not in tables:
+        return
+    columns = {column["name"] for column in inspector.get_columns("browser_usage")}
+    if "user_id" not in columns:
+        return
+    with engine.begin() as connection:
+        for name in (
+            "uq_browser_user_day_domain",
+            "uq_browser_user_day_device_domain",
+        ):
+            connection.execute(
+                text(
+                    f'ALTER TABLE browser_usage '
+                    f'DROP CONSTRAINT IF EXISTS "{name}"'
+                )
+            )
+            connection.execute(text(f'DROP INDEX IF EXISTS "{name}"'))
+        connection.execute(
+            text(
+                'CREATE UNIQUE INDEX IF NOT EXISTS '
+                '"uq_browser_user_day_device_domain" ON browser_usage '
+                "(user_id, day, browser, device, domain)"
+            )
+        )
 
 
 def _rebuild_legacy_sqlite_uniques() -> None:
@@ -875,6 +926,7 @@ async def lifespan(_: FastAPI):
     isolation_ran, isolation_owner = _run_once(
         "user_isolation_v1", _ensure_user_isolation
     )
+    _run_once("browser_device_index_v2", _ensure_browser_device_index)
     _run_once("token_hashing_v1", _ensure_token_hashing)
     _run_once("device_expiry_v1", _ensure_device_expiry)
     _run_once("clear_default_intention_v1", _clear_default_intention)
@@ -1028,6 +1080,13 @@ async def csrf_guard(request: Request, call_next):
             # example a custom domain). A write from that host is same-origin
             # and safe; CORS_ORIGINS only lists the canonical one.
             same_origin = auth.request_origin(request)
+            if site == "cross-site" or (
+                site and site not in {"same-origin", "none"}
+            ):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-site request blocked"},
+                )
             if origin:
                 if origin not in allowed and origin != same_origin:
                     return JSONResponse(
@@ -1237,7 +1296,14 @@ def api_not_found(path: str) -> JSONResponse:
 
 
 if FRONTEND_DIST is not None:
-    # Deep links such as /app/activity and /privacy are handled by the React
-    # router. Without an explicit fallback the static frontend returns 404 on
-    # refresh, which also makes stale browser tabs harder to replace.
+    # Account-gated routes get the shell with noindex metadata (never the
+    # landing page's canonical/index meta), and answer regardless of Accept.
+    @app.get("/app", include_in_schema=False)
+    @app.get("/app/{path:path}", include_in_schema=False)
+    def app_shell(path: str = "") -> HTMLResponse:
+        return HTMLResponse(seo.app_shell_html())
+
+    # Deep links such as /privacy are handled by the React router. Without an
+    # explicit fallback the static frontend returns 404 on refresh, which also
+    # makes stale browser tabs harder to replace.
     app.frontend("/", directory=FRONTEND_DIST, fallback="index.html")

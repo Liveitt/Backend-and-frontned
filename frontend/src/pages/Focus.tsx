@@ -43,7 +43,7 @@ import {
   useExtensionStatus,
 } from "../extension";
 import type { ActivityResponse, FocusLockResponse, FocusStats } from "../types";
-import { clientPlatform, formatMinutes, formatNumber } from "../utils";
+import { clientPlatform, formatMinutes, formatNumber, localDateTimeIso } from "../utils";
 
 const TECHNIQUES = [
   {
@@ -143,14 +143,22 @@ export function FocusPage() {
           body: JSON.stringify({
             minutes,
             label: pending?.label ?? technique.name,
+            started_at: localDateTimeIso(
+              pending?.endAt != null
+                ? pending.endAt - minutes * 60_000
+                : Date.now() - minutes * 60_000,
+            ),
           }),
         });
         reload();
         history.reload();
       } catch {
         // Put the block back so the shell's flush retries it instead of
-        // losing the session to one bad request.
-        if (pending) rememberPendingFocus({ ...pending, attempts: 1 });
+        // losing the session to one bad request. This path only runs
+        // from natural completion, so mark it: the lock is already being
+        // released and the retry must not be mistaken for an early stop.
+        if (pending)
+          rememberPendingFocus({ ...pending, attempts: 1, completed: true });
         toast("Could not log that focus block");
       }
     },

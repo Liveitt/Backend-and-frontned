@@ -487,7 +487,7 @@ export interface AppAnalysis {
     avg_last_close: string | null;
     avg_first_open_minute: number | null;
     avg_last_close_minute: number | null;
-    peak_hour: number;
+    peak_hour: number | null;
     apps: number;
   };
   daily: {

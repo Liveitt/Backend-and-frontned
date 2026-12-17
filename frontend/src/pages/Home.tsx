@@ -242,7 +242,9 @@ export function HomePage() {
       future,
     });
   }
-  const bTotal = bDaily.reduce((sum, d) => sum + d.minutes, 0);
+  // Use the report total (rounded once from exact seconds) instead of
+  // re-summing rounded per-day values, which drifted from Day/Average day.
+  const bTotal = bdata.summary.total_minutes;
   const bHeat: HeatmapData = {
     mode: bRange,
     label: bLabel,

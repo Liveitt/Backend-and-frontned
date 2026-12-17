@@ -1,8 +1,8 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,7 +12,7 @@ from ..models import DailyStat, DayPlan, FocusSession, Goal
 from ..scope import current_user_id
 from ..scoring import focus_score
 from ..seed import DEFAULT_INTENTION
-from ..timeutil import client_today
+from ..timeutil import client_today, local_naive, utcnow
 
 router = APIRouter(prefix="/api", tags=["today"])
 
@@ -37,6 +37,14 @@ class IntentionUpdate(BaseModel):
 class SessionCreate(BaseModel):
     minutes: int = Field(default=25, ge=1, le=240)
     label: str = Field(default="Deep work", max_length=120)
+    # Client-local wall-clock start (no offset). Falls back to the
+    # client-local date with the server's clock time for older clients.
+    started_at: datetime | None = None
+
+    @field_validator("started_at")
+    @classmethod
+    def _local_time(cls, value: datetime | None) -> datetime | None:
+        return local_naive(value) if value is not None else None
 
 
 def _goals_for(db: Session, day: date) -> list[Goal]:
@@ -225,7 +233,13 @@ def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) ->
 
 @router.post("/focus-sessions", status_code=201)
 def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
-    today = client_today()
+    fallback_start = datetime.combine(
+        client_today(), utcnow().time().replace(microsecond=0)
+    )
+    started_at = payload.started_at or fallback_start
+    # Credit the session to the day it actually started, so DailyStat and
+    # FocusSession never disagree around local midnight.
+    today = started_at.date()
     user_id = current_user_id()
     stat = db.scalar(select(DailyStat).where(DailyStat.day == today))
     if stat is None:
@@ -269,6 +283,7 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
         user_id=user_id,
         label=payload.label,
         minutes=payload.minutes,
+        started_at=started_at,
     )
     db.add(session)
     db.commit()

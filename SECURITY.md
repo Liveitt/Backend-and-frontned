@@ -20,7 +20,7 @@ data that is not yours. A good-faith test against your own account is fine.
 
 In scope:
 
-- the hosted app at <https://liveit.fastapicloud.dev>,
+- the hosted app at <https://liveit.site> (alias <https://liveit.fastapicloud.dev>),
 - the API under `/api/`,
 - the browser extension in `extension/`,
 - authentication, session and device-token handling,

@@ -1,12 +1,12 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import gather, get_db
-from ..models import AppUsage, DailyStat, HourlyStat
+from ..models import AppUsage, DailyStat, FocusSession, HourlyStat
 from ..timeutil import client_today
 
 router = APIRouter(prefix="/api", tags=["analytics"])
@@ -31,12 +31,18 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     hour_stmt = select(HourlyStat).where(
         HourlyStat.day >= start, HourlyStat.day <= today
     )
+    focus_stmt = select(FocusSession).where(
+        FocusSession.started_at >= datetime.combine(start, time.min),
+        FocusSession.started_at
+        < datetime.combine(today + timedelta(days=1), time.min),
+    )
 
-    rows, previous, app_usage, hourly = gather(
+    rows, previous, app_usage, hourly, focus_sessions = gather(
         lambda session: session.scalars(daily_stmt).all(),
         lambda session: session.scalars(previous_stmt).all(),
         lambda session: session.scalars(app_stmt).all(),
         lambda session: session.scalars(hour_stmt).all(),
+        lambda session: session.scalars(focus_stmt).all(),
     )
 
     by_day = {row.day: row for row in rows}
@@ -80,7 +86,7 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
             "label": best.day.strftime("%b %d"),
             "minutes": best.focus_minutes,
         }
-        if best
+        if best and best.focus_minutes > 0
         else None
     )
 
@@ -126,8 +132,29 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     hour_focus: dict[int, list[int]] = defaultdict(list)
     for row in hourly:
         hour_focus[row.hour].append(row.focus_minutes)
+    # Manual focus-timer sessions are not in HourlyStat; slice them into the
+    # same hourly buckets so this endpoint agrees with /report and /day.
+    manual_hour = [0] * 24
+    for session in focus_sessions:
+        cursor = session.started_at
+        end = cursor + timedelta(minutes=session.minutes)
+        while cursor < end:
+            boundary = (
+                cursor.replace(minute=0, second=0, microsecond=0)
+                + timedelta(hours=1)
+            )
+            slice_end = min(end, boundary)
+            manual_hour[cursor.hour] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
+            cursor = slice_end
     hours = [
-        {"hour": hour, "focus": round(sum(hour_focus[hour]) / days)}
+        {
+            "hour": hour,
+            "focus": round(
+                (sum(hour_focus[hour]) + manual_hour[hour]) / days
+            ),
+        }
         for hour in range(24)
     ]
 
@@ -172,7 +199,14 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
             "focus_delta_pct": focus_delta,
             "total_screen_minutes": total_screen,
             "total_reels": reels,
-            "focus_ratio": round(min(100, total_focus / max(1, total_screen) * 100)),
+            "focus_ratio": round(
+                min(
+                    100,
+                    total_focus
+                    / max(1, total_focus + total_screen)
+                    * 100,
+                )
+            ),
             "best_day": best_day,
         },
         "takeaways": takeaways,

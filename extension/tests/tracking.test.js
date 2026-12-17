@@ -44,6 +44,8 @@ let windowFocused = true;
 let idleStateValue = "active";
 let updateCheckStatus = "no_update";
 let reloadCalls = 0;
+let manifestVersion = "test";
+let messageListener = null;
 
 const mkListener = () => ({ addListener() {}, removeListener() {} });
 
@@ -72,7 +74,12 @@ globalThis.browser = {
   runtime: {
     onInstalled: mkListener(),
     onStartup: mkListener(),
-    onMessage: mkListener(),
+    onMessage: {
+      addListener(fn) {
+        messageListener = fn;
+      },
+      removeListener() {},
+    },
     onUpdateAvailable: mkListener(),
     requestUpdateCheck(callback) {
       callback(updateCheckStatus);
@@ -81,7 +88,7 @@ globalThis.browser = {
       reloadCalls += 1;
     },
     getURL: (p) => `chrome-extension://mock/${p}`,
-    getManifest: () => ({ version: "test" }),
+    getManifest: () => ({ version: manifestVersion }),
   },
   alarms: {
     onAlarm: mkListener(),
@@ -135,11 +142,15 @@ globalThis.fetch = async (url, options = {}) => {
     method: options.method || "GET",
     body: options.body ? JSON.parse(options.body) : null,
   });
+  const body = { active: false, allowed: [], allowed_domains: [] };
   return {
     ok: true,
     status: 200,
     async json() {
-      return { active: false, allowed: [], allowed_domains: [] };
+      return body;
+    },
+    async text() {
+      return JSON.stringify(body);
     },
   };
 };
@@ -459,6 +470,65 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(updateStatus.updateReady, true, "status shows update ready");
   assert.strictEqual(updateStatus.autoUpdate, false, "status carries setting");
   assert.strictEqual(updateStatus.version, "test", "status carries version");
+
+  // 14. A ready-update flag written for an older installed version is dropped
+  //     after the update applies.
+  assert.strictEqual(await getUpdateReady(), true, "flag visible on same version");
+  manifestVersion = "next";
+  assert.strictEqual(
+    await getUpdateReady(),
+    false,
+    "update-ready flag clears after manifest version changes",
+  );
+  manifestVersion = "test";
+
+  // 15. Emergency stop lifts the local focus lock even without a token.
+  await setSettings({ token: "", account: "" });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  const stopResult = await new Promise((resolve) => {
+    messageListener({ type: "liveit-stop-focus" }, {}, resolve);
+  });
+  assert.strictEqual(stopResult.ok, true, "emergency stop works unpaired");
+  const lockAfter = (await browser.storage.local.get("liveit:focus"))["liveit:focus"];
+  assert.strictEqual(lockAfter.active, false, "local lock released without token");
+
+  // 16. Pairing a different account clears local day data instead of
+  //     uploading the previous account's browsing to the new one.
+  await browser.storage.local.set({
+    "liveit:day:2099-01-01": {
+      day: "2099-01-01",
+      sites: { "private-a.example": { domain: "private-a.example", minutes: 5, ms: 300000, opens: 1 } },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  await setSettings({ token: "token-a", account: "a@example.com" });
+  const pairResult = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: { backendUrl: "https://backend.test", token: "token-b", account: "b@example.com" },
+      },
+      {},
+      resolve,
+    );
+  });
+  assert.strictEqual(pairResult.ok, true, "pair succeeds");
+  const leftover = await browser.storage.local.get(null);
+  assert.ok(
+    !Object.keys(leftover).some((key) => key.startsWith("liveit:day:")),
+    "previous account's day data cleared on account switch",
+  );
 
   console.log("tracking tests passed");
 })().catch((error) => {

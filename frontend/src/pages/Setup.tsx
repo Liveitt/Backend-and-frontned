@@ -291,7 +291,11 @@ export function SetupPage() {
                 </p>
               </div>
               <div className="setup-download-actions">
-                {platform.isFirefox || isChrome ? (
+                {platform.isMobile ? (
+                  <span className="field-hint">
+                    Open liveit.site on a laptop to install the extension.
+                  </span>
+                ) : platform.isFirefox || isChrome ? (
                   <>
                     <a
                       className="btn btn-primary"

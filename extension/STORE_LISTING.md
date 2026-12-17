@@ -1,14 +1,15 @@
 # Store listings — Liveit
 
-Status: **Firefox and Chrome are live** (version 1.0.2, approved 2026-12-16).
-`extension/manifest.json` is now **1.0.7**: it builds on 1.0.3 (adds
-`liveit.site` as a host and default backend), 1.0.4 (reloads already-open
-dashboard tabs once after install/update so pairing starts without a manual
-refresh), 1.0.5 (live-session/restart/idle accuracy fixes), 1.0.6 (exact
-seconds per site, popup/badge totals and offline sync window) and 1.0.7
-(in-extension update checks, automatic apply with a setting, manual check /
-restart button). Upload 1.0.7 to both stores; existing installs keep syncing
-through the old host, which serves the same backend and data.
+Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
+`extension/manifest.json` is now **1.0.8**: it includes all fixes from
+1.0.3–1.0.7 (liveit.site host/default, automatic pairing reload, tracking
+accuracy, exact seconds, offline sync window, update checks/auto-apply) plus
+account-data isolation, focus-lock release on expired sessions, versioned
+update-ready flag, sub-minute sessions, startup sync ordering, midnight
+badge, popup session range, immediate allowlist release on blocked pages and
+bounded response-body timeouts. Upload 1.0.8 to both stores; existing
+installs keep syncing through the old host, which serves the same backend
+and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -116,11 +117,14 @@ Privacy policy: https://liveit.site/privacy
 
 - `tabs` — read the active tab's hostname so time and visits can be counted
   per site. Only the hostname is stored; full URLs are never read.
-- `storage` — keep today's per-site totals in the browser until synced.
-- `alarms` — wake once a minute to count; periodic sync.
-- `idle` — stop counting when the computer is idle or locked.
-- `webNavigation` — close the current site's session when navigation starts a
-  new one, so the next site's time is attributed correctly.
+- `storage` — keep per-site totals and up to 90 days of daily records in the
+  browser until synced.
+- `unlimitedStorage` — keep up to 90 days of local daily records for offline
+  retry without hitting the standard storage quota.
+- `alarms` — wake once a minute to account and sync time.
+- `idle` — stop counting when the computer is idle or locked (audible tabs
+  keep counting until the screen locks).
+- `webNavigation` — enforce focus mode before a blocked site starts loading.
 - Host access (`liveit.site`, `liveit.fastapicloud.dev`) — POST the daily
   aggregate to the user's own Liveit backend. Both are the same hosted app;
   the second is the previous address, kept so existing installs keep working.
@@ -227,8 +231,7 @@ PERMISSIONS
 - storage: keep today's per-site totals in the browser until synced.
 - alarms: wake once a minute to count; periodic sync.
 - idle: stop counting when the computer is idle or locked.
-- webNavigation: close the current site's session when navigation starts a
-  new one, and enforce focus mode before a blocked site loads.
+- webNavigation: enforce focus mode before a blocked site loads.
 - Host access https://liveit.site and https://liveit.fastapicloud.dev: POST
   the daily aggregate to the user's own backend. Both are the same app; the
   second is its previous address. No localhost origins are in this package.
@@ -365,6 +368,59 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.8 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.8 — reliability fixes
+
+- Local browsing data stays private to the account that recorded it: signing into a different account clears old local days instead of uploading them to the new account.
+- Stopping focus always releases blocked tabs, even after a session expires or the server is unreachable.
+- Fixed update-ready notices staying forever after an update, sub-minute visits missing from hourly stats, startup uploads, the midnight badge, popup open/close times, allowlist release on blocked pages, and stalled response timeouts.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.8
+No permission or host changes. Reliability fixes only:
+- Pairing a different account clears local day records from the previous
+  account; data owner is stored alongside settings.
+- Sync 401/403 clearing credentials and Settings token changes now clear the
+  local focus lock; emergency stop lifts the local lock even when unpaired;
+  unpaired builds no longer poll the focus endpoint.
+- Update-ready state is tied to the installed version and clears after the
+  update is applied or when no update is pending; enabling auto-update applies
+  a ready update.
+- Every positive visit span is stored as a session; startup flushes the
+  stored session before any sync; badge always reflects today; popup first/last
+  includes the live session and parses timestamps; allowlist changes release a
+  blocked page immediately; fetch timeout covers the response body.
+- Options stats grid is 2x2; store packages exclude test files and README.
+No new browsing data is read or sent and no new permissions are requested.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation enforces focus mode; storage, unlimitedStorage, alarms
+and idle work as before.
 ```
 
 ### Version 1.0.7 — submit form text

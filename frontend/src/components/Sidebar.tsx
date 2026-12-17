@@ -59,7 +59,15 @@ type Item = {
   className?: string;
 };
 
-function SidebarLink({ item }: { item: Item }) {
+function SidebarLink({
+  item,
+  pillId = "nav-pill",
+}: {
+  item: Item;
+  /** The sheet renders its own copy of these links; sharing one
+   *  layoutId with the rail would duplicate it in the DOM. */
+  pillId?: string;
+}) {
   const { to, label, icon: Icon, end, className } = item;
   return (
     <NavLink
@@ -75,7 +83,7 @@ function SidebarLink({ item }: { item: Item }) {
         <>
           {isActive && (
             <motion.span
-              layoutId="nav-pill"
+              layoutId={pillId}
               className="nav-pill"
               transition={{ type: "spring", stiffness: 430, damping: 36 }}
             />
@@ -199,11 +207,12 @@ export function Sidebar() {
           <div className="mobile-more-sheet" role="menu" aria-label="All pages">
             <span className="nav-section-label">Explore</span>
             {EXPLORE.map((item) => (
-              <SidebarLink key={item.to} item={item} />
+              <SidebarLink key={item.to} item={item} pillId="nav-pill-sheet" />
             ))}
             <span className="nav-section-label">Account</span>
             <SidebarLink
               item={{ to: "/app/setup", label: "Setup", icon: Wrench, end: false }}
+              pillId="nav-pill-sheet"
             />
             <SidebarLink
               item={{
@@ -212,6 +221,7 @@ export function Sidebar() {
                 icon: Settings2,
                 end: false,
               }}
+              pillId="nav-pill-sheet"
             />
           </div>
         </>

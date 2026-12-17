@@ -75,3 +75,29 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
+
+
+/** Download the account export with the same client-day header as api(). */
+export async function downloadExport(days = 365): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api/export?days=${days}`, {
+      cache: "no-store",
+      credentials: "include",
+      headers: { "X-Liveit-Date": localTodayIso() },
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "We couldn't reach Liveit. Check your connection and try again.",
+    );
+  }
+  if (!response.ok) throw new ApiError(response.status, "Export failed");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `liveit-export-${localTodayIso()}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

@@ -25,7 +25,7 @@ import {
   Target,
   X,
 } from "lucide-react";
-import { API_BASE, api } from "../api";
+import { api, downloadExport } from "../api";
 import { AppIcon } from "./AppIcon";
 import type { AppsOverview, BrowserReport } from "../types";
 import { formatMinutes } from "../utils";
@@ -204,6 +204,15 @@ export function CommandPalette() {
       .then(([appsResult, browserResult]) => {
         if (appsResult.status === "fulfilled") setApps(appsResult.value);
         if (browserResult.status === "fulfilled") setBrowser(browserResult.value);
+        // allSettled never rejects: without this, one failed request
+        // would leave app/site search dead ("No matches") until a full
+        // page reload. Let the next open try again instead.
+        if (
+          appsResult.status === "rejected" ||
+          browserResult.status === "rejected"
+        ) {
+          extrasLoaded.current = false;
+        }
       })
       .finally(() => setLoadingExtras(false));
   }, [open]);
@@ -268,7 +277,7 @@ export function CommandPalette() {
         icon: <Download size={15} />,
         group: "Actions",
         run: () => {
-          window.open(`${API_BASE}/api/export?days=365`, "_blank", "noopener");
+          void downloadExport(365).catch(() => undefined);
         },
       },
     ].filter((item) => matches(item.label, item.keywords ?? "", q));

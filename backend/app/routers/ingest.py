@@ -49,7 +49,7 @@ def _derived_hourly_focus(
     sessions: list[SessionPayload],
     allowed: set[str],
     category_by_package: dict[str, str],
-) -> dict[int, int] | None:
+) -> dict[tuple[date, int], int] | None:
     """Focus minutes per clock hour, sliced from the day's real sessions.
 
     The phone classifies focus with a narrower rule than the server (two
@@ -59,7 +59,7 @@ def _derived_hourly_focus(
     session's category is unknown, so the caller can keep the phone's
     own split instead of guessing.
     """
-    hourly: dict[int, int] = defaultdict(int)
+    hourly: dict[tuple[date, int], int] = defaultdict(int)
     for session in sessions:
         category = category_by_package.get(session.package)
         if category is None and not allowed:
@@ -73,7 +73,9 @@ def _derived_hourly_focus(
                 + timedelta(hours=1)
             )
             slice_end = min(session.end, boundary)
-            hourly[cursor.hour] += int((slice_end - cursor).total_seconds() // 60)
+            hourly[(cursor.date(), cursor.hour)] += int(
+                (slice_end - cursor).total_seconds() // 60
+            )
             cursor = slice_end
     return hourly
 
@@ -232,7 +234,7 @@ def ingest_usage(
         for hour in sorted(buckets):
             bucket = buckets[hour]
             focus_minutes = (
-                derived.get(hour, 0)
+                derived.get((day, hour), 0)
                 if derived is not None
                 else bucket.focus_minutes
             )
@@ -245,6 +247,31 @@ def ingest_usage(
                     screen_minutes=bucket.screen_minutes,
                 )
             )
+        # A session crossing midnight contributes focus to the following
+        # day's clock hours too; write those buckets so reports agree.
+        if derived:
+            for (other_day, other_hour), minutes in derived.items():
+                if other_day == day or minutes <= 0:
+                    continue
+                existing = db.scalar(
+                    select(HourlyStat).where(
+                        HourlyStat.day == other_day,
+                        HourlyStat.hour == other_hour,
+                        HourlyStat.user_id == user_id,
+                    )
+                )
+                if existing is None:
+                    db.add(
+                        HourlyStat(
+                            user_id=user_id,
+                            day=other_day,
+                            hour=other_hour,
+                            focus_minutes=minutes,
+                            screen_minutes=0,
+                        )
+                    )
+                else:
+                    existing.focus_minutes = minutes
 
     if payload.sessions is not None:
         # Real open/close sessions replace any previous sessions for the day.

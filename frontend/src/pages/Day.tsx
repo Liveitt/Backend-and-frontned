@@ -73,8 +73,12 @@ export function DayPage() {
   const browserReport = useApi<BrowserReport>("/browser?days=1");
   // Projections need a run of past days; the one-day reports above only hold
   // today, which made the forecast just repeat today's value.
-  const phoneTrend = useApi<ReportResponse>("/report?days=30");
-  const browserTrend = useApi<BrowserReport>("/browser?days=30");
+  const phoneTrend = useApi<ReportResponse>(
+    "/report?days=30&exclude_today=1",
+  );
+  const browserTrend = useApi<BrowserReport>(
+    "/browser?days=30&exclude_today=1",
+  );
   const reduceMotion = useReducedMotion();
   const navigate = useNavigate();
 
@@ -111,22 +115,16 @@ export function DayPage() {
   );
   const bTrendSummary = bTrend?.summary;
   const bTopSites = (bdata?.domains ?? []).slice(0, 5);
-  const bTodaySites = new Map(
-    (bdata?.domains ?? []).map((site) => [site.domain, site]),
-  );
-  const bRows = (bTrend?.domains ?? []).slice(0, 3).map((site) => {
-    const today = bTodaySites.get(site.domain);
-    const activeDays = Math.max(0, site.active_days - (today ? 1 : 0));
-    const pastMinutes = Math.max(0, site.minutes - (today?.minutes ?? 0));
-    return {
-      name: site.label || site.domain,
-      detail:
-        activeDays > 0
-          ? `used ${activeDays} of the last ${bTrend?.days ?? 30} days`
-          : "no completed days yet",
-      predictedMinutes: activeDays > 0 ? Math.round(pastMinutes / activeDays) : 0,
-    };
-  });
+  // Trend requests exclude today, so these averages already describe
+  // completed days only.
+  const bRows = (bTrend?.domains ?? []).slice(0, 3).map((site) => ({
+    name: site.label || site.domain,
+    detail:
+      site.active_days > 0
+        ? `used ${site.active_days} of the last ${bTrend?.days ?? 30} days`
+        : "no completed days yet",
+    predictedMinutes: site.avg_minutes,
+  }));
   const bSummary = bdata?.summary;
   const bPeakHour = (bdata?.hourly ?? []).reduce(
     (best, h) => (h.minutes > best.minutes ? h : best),
@@ -157,7 +155,9 @@ export function DayPage() {
   if (summary.avg_reels > 0) {
     insights.push({
       label: "Reels",
-      text: `You scroll about ${formatNumber(summary.avg_reels)} reels a day, ${formatNumber(summary.total_reels)} in ${summary.period_days} days.${
+      text: `You scroll about ${formatNumber(summary.avg_reels)} reels a day, ${formatNumber(summary.total_reels)} in ${summary.period_days} ${
+        summary.period_days === 1 ? "day" : "days"
+      }.${
         summary.max_reels_day
           ? ` The biggest day was ${summary.max_reels_day.label} with ${formatNumber(summary.max_reels_day.reels)}.`
           : ""
@@ -227,26 +227,30 @@ export function DayPage() {
       : []),
   ];
   const peakHourVal = Math.max(0, ...hours.map((h) => h.avg_minutes));
-  const phoneTodayApps = new Map(
-    (data.apps ?? []).map((app) => [app.package, app]),
-  );
-  const phoneRows = (pTrend?.apps ?? []).slice(0, 3).map((app) => {
-    const today = phoneTodayApps.get(app.package);
-    const activeDays = Math.max(0, app.active_days - (today ? 1 : 0));
-    const pastMinutes = Math.max(0, app.total_minutes - (today?.total_minutes ?? 0));
-    return {
-      name: app.app_name,
-      detail:
-        activeDays > 0
-          ? `used ${activeDays} of the last ${pTrend?.days ?? 30} days`
-          : "no completed days yet",
-      predictedMinutes: activeDays > 0 ? Math.round(pastMinutes / activeDays) : 0,
-    };
-  });
+  const phoneRows = (pTrend?.apps ?? []).slice(0, 3).map((app) => ({
+    name: app.app_name,
+    detail:
+      app.active_days > 0
+        ? `used ${app.active_days} of the last ${pTrend?.days ?? 30} days`
+        : "no completed days yet",
+    predictedMinutes: app.avg_minutes,
+  }));
   const peakHourLabel =
     summary.peak_hour != null
       ? `${String(summary.peak_hour).padStart(2, "0")}:00`
       : null;
+
+  if (!data.has_data && !browserReport.data) {
+    if (browserReport.error) {
+      return (
+        <ErrorState
+          message={browserReport.error}
+          onRetry={browserReport.reload}
+        />
+      );
+    }
+    if (browserReport.loading) return <PageSkeleton />;
+  }
 
   if (!data.has_data && !browserReport.data?.has_data) {
     // The phone report loaded (its errors are handled above), so an empty
@@ -367,7 +371,9 @@ export function DayPage() {
               <ClockDial
                 first={bSummary?.avg_first_open ?? null}
                 last={bSummary?.avg_last_close ?? null}
-                peak={bSummary?.peak_hour ?? null}
+                peak={
+                bSummary?.session_count ? bSummary.peak_hour ?? null : null
+              }
                 note="The dot marks your busiest hour. The arc covers your usual active window."
               />
             </section>
@@ -408,7 +414,8 @@ export function DayPage() {
             <div className="forecast-total">
               <strong>{formatMinutes(bdata?.summary?.active_daily_avg_minutes ?? 0)}</strong>
               <span>
-                a day · {formatMinutes(bTotal)} in {data.days} days
+                a day · {formatMinutes(bTotal)} in {bTrend?.days ?? bdata?.days ?? 30}{" "}
+                {(bTrend?.days ?? bdata?.days ?? 30) === 1 ? "day" : "days"}
               </span>
             </div>
             {bTopSites.length > 0 && (
@@ -465,10 +472,10 @@ export function DayPage() {
               </ul>
             )}
           </section>
-          {bdata?.patterns && (
+          {bTrend?.patterns && (
             <section className="card">
               <PatternPanel
-                patterns={bdata.patterns}
+                patterns={bTrend.patterns}
                 title="When you browse"
                 subtitle="Your usual laptop browsing hours"
               />
@@ -489,7 +496,8 @@ export function DayPage() {
                 ...(bTrendSummary?.avg_last_close
                   ? [`Last ~${bTrendSummary.avg_last_close}`]
                   : []),
-                ...(bTrendSummary?.peak_hour != null
+                ...(bTrendSummary?.session_count &&
+                bTrendSummary.peak_hour != null
                   ? [
                       `Busiest ~${String(bTrendSummary.peak_hour).padStart(2, "0")}:00`,
                     ]
@@ -573,7 +581,9 @@ export function DayPage() {
             <ClockDial
               first={summary.avg_first_open}
               last={summary.avg_last_close}
-              peak={summary.peak_hour}
+              peak={
+                summary.total_sessions > 0 ? summary.peak_hour : null
+              }
               note="The dot marks your busiest hour. The arc covers your usual active window."
             />
           </section>
@@ -599,10 +609,10 @@ export function DayPage() {
           </section>
         </div>
 
-        {data.patterns && (
+        {pTrend?.patterns && (
           <section className="card">
             <PatternPanel
-              patterns={data.patterns}
+              patterns={pTrend.patterns}
               title="Your typical week"
               subtitle="Average weekday and hour, with consistency and streaks"
             />
@@ -624,7 +634,8 @@ export function DayPage() {
               ...(pTrendSummary?.avg_last_close
                 ? [`Last ~${pTrendSummary.avg_last_close}`]
                 : []),
-              ...(pTrendSummary?.peak_hour != null
+              ...(pTrendSummary?.total_sessions &&
+              pTrendSummary.peak_hour != null
                 ? [
                     `Busiest ~${String(pTrendSummary.peak_hour).padStart(2, "0")}:00`,
                   ]
