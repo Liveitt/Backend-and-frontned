@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -9,13 +9,10 @@ import {
   YAxis,
 } from "recharts";
 import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
-import { AppIcon } from "./AppIcon";
-import { CategoryBreakdown } from "./CategoryBreakdown";
-import { CountUp } from "./CountUp";
+import { ArrowRight, Globe2 } from "lucide-react";
 import { Segmented } from "./Segmented";
 import { useApi } from "../hooks";
-import type { ReportResponse } from "../types";
+import type { BrowserReport } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
 function hourLabel(hour: number): string {
@@ -24,43 +21,72 @@ function hourLabel(hour: number): string {
 
 function AverageDayTip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
-  const total = payload.reduce(
-    (sum: number, item: any) => sum + (item.value || 0),
-    0,
-  );
+  const row = payload[0]?.payload ?? {};
   return (
     <div className="chart-tip">
       <strong>
         {hourLabel(label)}:00 – {hourLabel((Number(label) + 1) % 24)}:00
       </strong>
-      {payload.map((item: any) => (
-        <span key={item.dataKey}>
-          <i style={{ background: item.color ?? item.fill ?? "#938a7d" }} />
-          {item.name}: {formatMinutes(item.value)}
-          {total > 0 ? ` · ${Math.round((item.value / total) * 100)}%` : ""}
+      <span>
+        <i style={{ background: "#31bb57" }} /> Browsing:{" "}
+        {formatMinutes(payload[0].value)}
+      </span>
+      {row.avg_opens > 0 && (
+        <span>
+          <i style={{ background: "#7a7266" }} /> {formatNumber(row.avg_opens)}{" "}
+          check-ins
         </span>
-      ))}
-      <span className="chart-tip-foot">Average per tracked day</span>
+      )}
+      <span className="chart-tip-foot">Average per active day</span>
     </div>
   );
 }
 
 export function AverageDay() {
   const [days, setDays] = useState("30");
-  const report = useApi<ReportResponse>(`/report?days=${days}`);
+  const report = useApi<BrowserReport>(`/browser?days=${days}&light=1`);
   const data = report.data;
+
+  const summary = data?.summary;
+  const activeDays = Math.max(1, summary?.active_days ?? 0);
+  const avgMinutes = summary?.active_daily_avg_minutes ?? 0;
+  const sharePct = Math.round((avgMinutes / 1440) * 100);
+  const offScreen = Math.max(0, 1440 - avgMinutes);
+
+  const hourly = useMemo(() => {
+    if (!data) return [];
+    return data.hourly.map((row) => ({
+      hour: row.hour,
+      avg_minutes: Math.round(row.minutes / activeDays),
+      avg_opens: Math.round(row.opens / activeDays),
+    }));
+  }, [data, activeDays]);
+
+  const peakRow = useMemo(() => {
+    if (!data) return null;
+    if (!data.summary.session_count) return null;
+    const peak = data.summary.peak_hour;
+    const row = hourly.find((item) => item.hour === peak);
+    if (!row || row.avg_minutes <= 0) return null;
+    return row;
+  }, [data, hourly]);
+
+  const checkInsPerDay = Math.round((summary?.opens ?? 0) / activeDays);
+  const hasSessions = (summary?.session_count ?? 0) > 0;
 
   return (
     <section className="card average-day" id="average-day">
       <div className="card-head">
         <div>
           <span className="eyebrow">Average day</span>
-          <h2 className="card-title">What a typical day looks like</h2>
+          <h2 className="card-title">What a typical browsing day looks like</h2>
           <p className="card-sub">
             {data
-              ? `${data.summary.tracked_days} tracked ${
-                  data.summary.tracked_days === 1 ? "day" : "days"
-                } · focus and other screen split across 24 hours`
+              ? data.has_data
+                ? `${data.summary.active_days} tracked ${
+                    data.summary.active_days === 1 ? "day" : "days"
+                  } · browsing averaged across 24 hours`
+                : "No tracked days yet · fills after your first browser sync"
               : report.error
                 ? "The average day couldn't be loaded"
                 : report.loading
@@ -105,123 +131,110 @@ export function AverageDay() {
               : "No average day data yet."}
           </p>
         )
+      ) : !data.has_data ? (
+        <p className="average-day-empty">
+          No browsing logged in this range yet. Install the browser extension
+          and this panel fills itself after your first sync.{" "}
+          <Link to="/app/extension" className="btn">
+            Set up tracking
+          </Link>
+        </p>
       ) : (
         <>
-          {!data.has_data && (
-            <p className="average-day-empty">
-              No average day yet. The panel is ready; it fills after the tracker
-              syncs a day.
-            </p>
-          )}
           <div className="average-day-top">
             <div className="average-day-copy">
               <span className="average-day-kicker">ON SCREEN</span>
-              <div className="average-day-big">
-                {formatMinutes(data.summary.avg_phone_minutes)}
-              </div>
+              <div className="average-day-big">{formatMinutes(avgMinutes)}</div>
               <p className="average-day-sub">
-                {data.summary.phone_share_pct}% of a 24-hour day ·{" "}
-                {formatMinutes(data.summary.avg_focus_app_minutes)} in focus
-                apps, {formatMinutes(data.summary.avg_screen_minutes)} other
-                screen
+                {sharePct}% of a 24-hour day · browsing a day on average ·{" "}
+                {formatMinutes(summary?.total_minutes ?? 0)} in {data.days}{" "}
+                {data.days === 1 ? "day" : "days"}
               </p>
 
               <div
                 className="average-day-bar"
                 role="img"
                 aria-label={`Average day: ${formatMinutes(
-                  data.summary.avg_focus_app_minutes,
-                )} in focus apps, ${formatMinutes(
-                  data.summary.avg_screen_minutes,
-                )} other screen, ${formatMinutes(
-                  data.summary.avg_off_screen_minutes,
-                )} off screen`}
+                  avgMinutes,
+                )} browsing, ${formatMinutes(offScreen)} off screen`}
               >
                 <span
                   className="average-day-focus"
                   style={{
-                    width: `${Math.min(
-                      100,
-                      (data.summary.avg_focus_app_minutes / 1440) * 100,
-                    )}%`,
-                  }}
-                />
-                <span
-                  className="average-day-other"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      (data.summary.avg_screen_minutes / 1440) * 100,
-                    )}%`,
+                    width: `${Math.min(100, (avgMinutes / 1440) * 100)}%`,
                   }}
                 />
               </div>
               <ul className="average-day-legend">
                 <li>
-                  <i className="focus" /> Focus apps
-                  <strong>
-                    {formatMinutes(data.summary.avg_focus_app_minutes)}
-                  </strong>
-                </li>
-                <li>
-                  <i className="other" /> Other screen
-                  <strong>
-                    {formatMinutes(data.summary.avg_screen_minutes)}
-                  </strong>
+                  <i className="focus" /> Browsing
+                  <strong>{formatMinutes(avgMinutes)}</strong>
                 </li>
                 <li>
                   <i className="off" /> Off screen
-                  <strong>
-                    {formatMinutes(data.summary.avg_off_screen_minutes)}
-                  </strong>
+                  <strong>{formatMinutes(offScreen)}</strong>
                 </li>
               </ul>
             </div>
 
             <div className="average-day-facts">
               <div>
-                <span>First opened</span>
-                <strong>{data.summary.avg_first_open ?? "—"}</strong>
+                <span>First visit</span>
+                <strong>{summary?.avg_first_open ?? "—"}</strong>
                 <em>average day</em>
               </div>
               <div>
-                <span>Last closed</span>
-                <strong>{data.summary.avg_last_close ?? "—"}</strong>
+                <span>Last visit</span>
+                <strong>{summary?.avg_last_close ?? "—"}</strong>
                 <em>average day</em>
               </div>
               <div>
                 <span>Peak hour</span>
                 <strong>
-                  {data.summary.peak_hour === null
-                    ? "—"
-                    : `${hourLabel(data.summary.peak_hour)}:00`}
+                  {peakRow ? `${hourLabel(peakRow.hour)}:00` : "—"}
                 </strong>
-                <em>{formatMinutes(data.summary.peak_hour_minutes)}</em>
+                <em>
+                  {peakRow
+                    ? formatMinutes(peakRow.avg_minutes)
+                    : "no visit times yet"}
+                </em>
               </div>
               <div>
-                <span>Visits</span>
-                <strong>{formatNumber(data.summary.avg_sessions)}</strong>
+                <span>Check-ins</span>
+                <strong>{formatNumber(checkInsPerDay)}</strong>
                 <em>a day</em>
               </div>
               <div>
                 <span>Avg visit</span>
-                <strong>{formatMinutes(data.summary.avg_session_minutes)}</strong>
-                <em>per open</em>
+                <strong>
+                  {hasSessions
+                    ? formatMinutes(summary?.avg_session_minutes ?? 0)
+                    : "—"}
+                </strong>
+                <em>per visit</em>
               </div>
               <div>
-                <span>Apps</span>
-                <strong>{formatNumber(data.summary.avg_apps_per_day)}</strong>
-                <em>used a day</em>
+                <span>Longest visit</span>
+                <strong>
+                  {hasSessions
+                    ? formatMinutes(summary?.longest_session_minutes ?? 0)
+                    : "—"}
+                </strong>
+                <em>single visit</em>
               </div>
               <div>
-                <span>Opens</span>
-                <strong>{formatNumber(data.summary.avg_opens)}</strong>
-                <em>a day</em>
+                <span>Best day</span>
+                <strong>{summary?.best_day?.label ?? "—"}</strong>
+                <em>
+                  {summary?.best_day
+                    ? formatMinutes(summary.best_day.minutes)
+                    : "no data"}
+                </em>
               </div>
               <div>
-                <span>Reels</span>
-                <strong>{formatNumber(data.summary.avg_reels)}</strong>
-                <em>a day</em>
+                <span>Sites</span>
+                <strong>{formatNumber(data.domains.length)}</strong>
+                <em>in this period</em>
               </div>
             </div>
           </div>
@@ -231,23 +244,20 @@ export function AverageDay() {
               <div>
                 <h3>A day in 24 hours</h3>
                 <p>
-                  Average screen minutes at each hour, split into focus apps
-                  and other screen.
+                  Average browsing minutes at each hour across your active
+                  days.
                 </p>
               </div>
               <div className="analysis-legend">
                 <span>
-                  <i style={{ background: "#e9e3d9" }} /> Focus apps
-                </span>
-                <span>
-                  <i style={{ background: "#7a7266" }} /> Other screen
+                  <i style={{ background: "#31bb57" }} /> Browsing
                 </span>
               </div>
             </div>
             <div className="average-day-chart-body">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={data.hours}
+                  data={hourly}
                   margin={{ top: 6, right: 10, left: 4, bottom: 0 }}
                   barCategoryGap="16%"
                 >
@@ -271,24 +281,17 @@ export function AverageDay() {
                     cursor={{ fill: "rgba(255,255,255,0.04)" }}
                   />
                   <Bar
-                    dataKey="avg_focus"
-                    name="Focus apps"
-                    stackId="day"
-                    fill="#e9e3d9"
-                  />
-                  <Bar
-                    dataKey="avg_other"
-                    name="Other screen"
-                    stackId="day"
-                    fill="#7a7266"
+                    dataKey="avg_minutes"
+                    name="Browsing"
+                    fill="#31bb57"
                     radius={[3, 3, 0, 0]}
                   />
                 </BarChart>
               </ResponsiveContainer>
             </div>
             <p className="average-day-chart-note">
-              Each bar is the average minutes on screen in that hour. Hover a
-              bar for the split. Quiet hours are time the phone stayed down.
+              Each bar is the average minutes browsed in that hour across your
+              active days. Hover a bar for the average and check-ins.
             </p>
           </div>
 
@@ -296,41 +299,43 @@ export function AverageDay() {
             <div className="average-day-apps">
               <div className="average-day-section-head">
                 <h3>Where the time goes</h3>
-                <p>Average minutes per tracked day</p>
+                <p>Average minutes per active day</p>
               </div>
               <ul className="average-day-app-list">
-                {data.apps.slice(0, 6).map((app) => (
-                  <li key={app.package}>
-                    <AppIcon pkg={app.package} size={28} />
+                {data.domains.slice(0, 6).map((site) => (
+                  <li key={site.domain}>
+                    <span
+                      className="app-icon"
+                      style={{ width: 28, height: 28, borderRadius: 8 }}
+                    >
+                      <Globe2 size={14} strokeWidth={1.8} />
+                    </span>
                     <div className="average-day-app-main">
                       <div className="average-day-app-top">
-                        <strong>
-                          {app.app_name}
-                          {app.focus && <em className="focus-tag">focus</em>}
-                        </strong>
-                        <span>{formatMinutes(app.avg_minutes)} / day</span>
+                        <strong>{site.label || site.domain}</strong>
+                        <span>{formatMinutes(site.avg_minutes)} / day</span>
                       </div>
                       <div className="average-day-app-bar">
                         <span
                           style={{
                             width: `${Math.min(
                               100,
-                              Math.max(2, app.share_pct),
+                              Math.max(2, site.share_pct),
                             )}%`,
                           }}
                         />
                       </div>
                       <div className="average-day-app-meta">
-                        {app.share_pct}% of app time
-                        {app.avg_opens > 0 &&
-                          ` · ${formatNumber(app.avg_opens)} opens/day`}
+                        {site.share_pct}% of browsing
+                        {site.avg_opens > 0 &&
+                          ` · ${formatNumber(site.avg_opens)} check-ins/day`}
                       </div>
                     </div>
                   </li>
                 ))}
-                {data.apps.length === 0 && (
+                {data.domains.length === 0 && (
                   <li className="average-day-empty-row">
-                    No app records yet. The list fills after a sync.
+                    No site records yet. The list fills after a sync.
                   </li>
                 )}
               </ul>
@@ -339,19 +344,61 @@ export function AverageDay() {
             <div className="average-day-categories">
               <div className="average-day-section-head">
                 <h3>By category</h3>
-                <p>Average spread across app types</p>
+                <p>Average spread across site types</p>
               </div>
-              <CategoryBreakdown
-                categories={data.categories.slice(0, 4)}
-                compact
-              />
+              {data.categories.length === 0 ? (
+                <p className="empty-note">No category data yet.</p>
+              ) : (
+                <div className="category-list compact">
+                  {data.categories.slice(0, 4).map((category) => (
+                    <div className="category-row" key={category.category}>
+                      <div className="category-head">
+                        <strong>{category.category}</strong>
+                        <span>{formatMinutes(category.avg_minutes)} / day</span>
+                      </div>
+                      <div className="category-bar">
+                        <span
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(2, category.share_pct),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="category-meta">
+                        <span>{category.share_pct}% of browsing</span>
+                        <span>
+                          {category.domains.length}{" "}
+                          {category.domains.length === 1 ? "site" : "sites"}
+                        </span>
+                        {category.avg_opens > 0 && (
+                          <span>
+                            {formatNumber(category.avg_opens)} check-ins/day
+                          </span>
+                        )}
+                      </div>
+                      <div className="category-apps">
+                        {category.domains.slice(0, 6).map((domain) => (
+                          <span key={domain.domain}>
+                            {domain.label || domain.domain}
+                          </span>
+                        ))}
+                        {category.domains.length > 6 && (
+                          <span>+{category.domains.length - 6} more</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           <p className="average-day-note">
-            Averages use the days your phone was used, not every calendar day.
-            Focus apps are the ones on your focus allowlist; when the allowlist
-            is empty, productive categories are used instead.
+            Averages use the days you actually browsed, not every calendar day.
+            Only site hostnames are recorded — never page content, full URLs
+            or keystrokes.
           </p>
         </>
       )}

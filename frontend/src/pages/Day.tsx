@@ -238,7 +238,7 @@ export function DayPage() {
                     "Reload to try again",
                   ]
                 : [
-                    "Average split across 24 hours — focus, browsing, off screen",
+                    "Average browsing across 24 hours — first visit, busy hours, peak time",
                     "First-visit and last-visit rhythm, with visits per day",
                     "Per-site daily time, categories and weekday rhythm",
                   ]
