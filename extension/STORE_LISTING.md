@@ -374,6 +374,59 @@ Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
 ```
 
+### Version 1.0.10 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.10 — safer account switching and sync fixes
+
+- Changing or pasting an account token now clears old local browsing before the new credential is saved, so records can never upload to the wrong account.
+- Pairing an account resets any cached focus lock from a previous account, even offline.
+- A visit that continues past midnight is counted as one open everywhere (popup and server).
+- The toolbar badge always shows today, backend addresses accept only real http(s) origins, and status/focus updates no longer wait on a stalled network.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.10
+No permission or host changes. Correctness/privacy fixes:
+- Settings token/backend changes clear local day records and the owner marker
+  before committing the new credential, with an epoch guard aborting in-flight
+  flush/sync writes. Local records are tagged with account/token/backend; a
+  mismatched or legacy-unverified marker self-heals by clearing before upload.
+  Fresh pre-pair browsing (no prior token/owner) is preserved on first pair.
+- Pairing clears the cached focus lock before refreshing so an offline failure
+  cannot keep a previous account's lock active.
+- Live sync payload respects countsOpen=false after a midnight continuation;
+  badge reads today only; status reads cached focus without blocking; backend
+  URL is parsed via URL and reduced to its http(s) origin.
+- Also includes 1.0.9's logout-safe unpair path gate, blocked page self-release
+  at deadline, and DST-safe session splitting.
+No new data is read or transmitted.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation enforces focus mode; storage, unlimitedStorage, alarms
+and idle work as before.
+```
+
 ### Version 1.0.9 — submit form text
 
 Release Notes (public, appears on the detail page):
