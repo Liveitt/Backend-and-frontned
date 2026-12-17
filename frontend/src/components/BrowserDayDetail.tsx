@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import {
@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { BrowserReport } from "../types";
+import { useFocusTrap } from "../hooks";
 import { formatMinutes, formatNumber, longDate } from "../utils";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 
@@ -36,6 +37,9 @@ export function BrowserDayDetail({
   report: BrowserReport;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -73,6 +77,7 @@ export function BrowserDayDetail({
     >
       <motion.div
         className="day-modal"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="day-modal-title"

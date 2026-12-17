@@ -87,12 +87,18 @@ def _goal_payload(goal: Goal) -> dict:
 
 def _bundle(db: Session, day: date) -> dict:
     goals = _goals_for(db, day)
-    plan = _plan_for(db, day)
+    # Read-only: a GET must not commit a row, and the day parameter is
+    # client-controlled (a cross-site GET carries the session cookie, so
+    # an unauthenticated-by-CSRF caller could otherwise create an
+    # unbounded number of plan rows for arbitrary dates). Writes create
+    # the plan through _plan_for when they actually need one.
+    plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
+    intention = plan.intention if plan is not None else DEFAULT_INTENTION
     stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
     done = sum(1 for goal in goals if goal.done)
     return {
         "date": day.isoformat(),
-        "intention": plan.intention,
+        "intention": intention,
         "goals": [_goal_payload(goal) for goal in goals],
         "progress": {"done": done, "total": len(goals)},
         "focus_minutes": stat.focus_minutes if stat else 0,

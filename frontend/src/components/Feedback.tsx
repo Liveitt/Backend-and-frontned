@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { ExternalLink, Star, X } from "lucide-react";
@@ -7,6 +7,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { CHROME_STORE_URL, FIREFOX_ADDON_URL } from "../extension";
+import { useFocusTrap } from "../hooks";
 import { LEGAL } from "../legal";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 import { clientPlatform } from "../utils";
@@ -240,6 +241,8 @@ export function FeedbackPrompt() {
   const account = user?.id ?? "anon";
   const [due, setDue] = useState(false);
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, open);
 
   useEffect(() => {
     if (read(accountKey(DONE_PREFIX, account))) return;
@@ -331,6 +334,7 @@ export function FeedbackPrompt() {
     >
       <motion.div
         className="day-modal feedback-dialog"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="feedback-prompt-title"

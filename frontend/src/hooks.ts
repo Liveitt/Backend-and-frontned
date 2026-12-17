@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { ApiError, api } from "./api";
 import { localTodayIso } from "./utils";
 
@@ -94,6 +100,77 @@ if (typeof window !== "undefined" && !listening) {
 function readInitialCached<T>(path: string): T | null {
   const memoized = cache.get(path) as T | undefined;
   return memoized === undefined ? null : memoized;
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), ' +
+  'input:not([disabled]), select:not([disabled]), ' +
+  '[tabindex]:not([tabindex="-1"])';
+
+function focusableWithin(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter((element) => element.getClientRects().length > 0);
+}
+
+/**
+ * Keep keyboard focus inside an open modal dialog.
+ *
+ * The dialogs declare `aria-modal="true"` and lock the body scroll, but
+ * without a trap Tab walks straight into the page behind the backdrop,
+ * and most of them never moved focus in at all — so screen-reader and
+ * keyboard users start on background content. Focus moves into the first
+ * control on open and returns to the opener on close.
+ */
+export function useFocusTrap(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+): void {
+  useEffect(() => {
+    if (!active) return;
+    const container = ref.current;
+    if (!container) return;
+    const opener = document.activeElement as HTMLElement | null;
+
+    const focusFirst = () => {
+      if (document.activeElement && container.contains(document.activeElement)) {
+        return;
+      }
+      const items = focusableWithin(container);
+      (items[0] ?? container).focus();
+    };
+    const timer = window.setTimeout(focusFirst, 0);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const items = focusableWithin(container);
+      if (items.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      const inside = !!current && container.contains(current);
+      if (event.shiftKey) {
+        if (!inside || current === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || current === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, [ref, active]);
 }
 
 export function useApi<T>(path: string | null): ApiState<T> {

@@ -59,8 +59,14 @@ export function useExtensionStatus() {
   const [status, setStatus] = useState<ExtensionStatus>(() =>
     markerPresent() ? "installed" : "checking",
   );
+  // Cancels the probe currently in flight (its message listener + timeout).
+  // Without this, a visibility-triggered re-check stacked a new probe while a
+  // previous one was still pending, and an unmount mid-probe let its timer
+  // call setStatus on an unmounted component.
+  const cancelProbe = useRef<() => void>(() => {});
 
   const check = useCallback((showChecking = true) => {
+    cancelProbe.current();
     if (markerPresent()) {
       setStatus("installed");
       return;
@@ -71,16 +77,24 @@ export function useExtensionStatus() {
 
     let settled = false;
     let timer = 0;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+    };
     const finish = (next: ExtensionStatus) => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
-      window.removeEventListener("message", onMessage);
+      cleanup();
       setStatus(next);
     };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.data?.type !== "liveit-pong") return;
       finish("installed");
+    };
+    cancelProbe.current = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
     };
 
     window.addEventListener("message", onMessage);
@@ -92,7 +106,10 @@ export function useExtensionStatus() {
 
   useEffect(() => {
     check();
-    const onReady = () => setStatus("installed");
+    const onReady = () => {
+      cancelProbe.current();
+      setStatus("installed");
+    };
     const onVisibility = () => {
       // The user may have installed/enabled the extension in another tab and
       // come back. Re-check silently so records appear without a page reload.
@@ -101,6 +118,7 @@ export function useExtensionStatus() {
     window.addEventListener("liveit-extension-ready", onReady);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      cancelProbe.current();
       window.removeEventListener("liveit-extension-ready", onReady);
       document.removeEventListener("visibilitychange", onVisibility);
     };

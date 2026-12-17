@@ -123,6 +123,9 @@ export function FocusPage() {
   const completing = useRef(false);
   const resumeChecked = useRef(false);
   const lockWasActive = useRef(false);
+  // Guards the async pairing step of Start: while it is in flight a second
+  // click must not re-anchor the timer or issue a duplicate lock request.
+  const starting = useRef(false);
   // Absolute wall-clock end of the current interval. Deriving the countdown
   // from this keeps it accurate when a background tab throttles timers.
   const endAt = useRef<number | null>(null);
@@ -313,7 +316,13 @@ export function FocusPage() {
     if (!running || secondsLeft > 0) return;
     if (completing.current) return;
     completing.current = true;
-    endAt.current = null;
+    // Keep endAt at the deadline that just passed instead of clearing it to
+    // null. The external-stop effect below distinguishes a natural completion
+    // from a remote stop with `Date.now() >= endAt`; nulling it here made that
+    // effect mistake the finishing block for an early stop and clear the retry
+    // record that logFocus writes back when its POST fails — losing the session
+    // from history, streaks and goal days. setRunning(false) already stops the
+    // clock, and every start/resume path overwrites endAt.
     setRunning(false);
 
     if (phase === "focus") {
@@ -375,7 +384,14 @@ export function FocusPage() {
         }
         return;
       }
-      const link = await ensureExtensionPaired(user?.email ?? null);
+      if (starting.current) return;
+      starting.current = true;
+      let link: "paired" | "missing" | "error";
+      try {
+        link = await ensureExtensionPaired(user?.email ?? null);
+      } finally {
+        starting.current = false;
+      }
       if (link !== "paired") {
         toast(
           link === "missing"

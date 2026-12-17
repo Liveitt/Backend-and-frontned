@@ -329,6 +329,7 @@ Browser usage lives in its own tables. Phone tables remain reserved for the futu
 | `GET` | `/api/browser?days=1..366` | Browser analysis: sites, categories, timeline, hourly/weekday charts, per-site change/last-used/streak, and weekday/hour rhythm |
 | `GET` | `/api/export?days=1..3650` | Private JSON export of daily stats, app/site rows, sessions, focus blocks, goals, plans and preferences |
 | `GET` | `/api/setup/status` | Setup checklist: whether browser (and reserved phone) sources have synced, day counts and last sync day |
+| `POST` | `/api/feedback` | Send a feedback note (message, optional 1–5 rating, page and platform); stored in the `feedback` table and emailed when SMTP is configured |
 | `GET/PATCH` | `/api/profile` | Targets, rhythm window, week start, tracking switches, device sync, focus allowlist  |
 
 ## Structure
@@ -484,6 +485,12 @@ FROM feedback ORDER BY id DESC;
 
 The limiter is per process. Liveit runs one Uvicorn worker, so this is a real global limit; if you
 scale to multiple workers, use a shared limiter or set `RATE_LIMIT_ENABLED=false`.
+
+**Behind a reverse proxy, set `TRUST_PROXY_HEADERS=true`.** With it off (the default) every
+request appears to come from the proxy's address, so all visitors — including the extension's
+minute-by-minute sync — share one rate-limit bucket and a modest flood of `/api/auth` requests
+can 429 sign-in and sync for everyone. Only enable it when the proxy appends `X-Forwarded-For`;
+the app uses the rightmost hop, never the client-controlled left edge.
 
 ## Search engines
 

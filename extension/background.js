@@ -196,7 +196,12 @@ function normalizeStoredSessions(sessions) {
 
 function normalizeBackend(value) {
   const raw = String(value || DEFAULT_BACKEND).trim();
-  return raw.replace(/\/+$/, "") || DEFAULT_BACKEND;
+  const trimmed = raw.replace(/\/+$/, "") || DEFAULT_BACKEND;
+  // Only real web origins: a pasted javascript:/data: value must never
+  // become a link target in the extension's own pages (blocked.html
+  // builds its dashboard href by concatenating this string).
+  if (!/^https?:\/\//i.test(trimmed)) return DEFAULT_BACKEND;
+  return trimmed;
 }
 
 function hostOf(url) {
@@ -269,6 +274,11 @@ async function getDeviceId() {
       await ext.storage.local.set({ [DEVICE_KEY]: value });
       return value;
     })();
+    // Never memoise a failure: one storage error would otherwise make
+    // every later sync and focus refresh fail until the worker restarts.
+    deviceIdTask.catch(() => {
+      deviceIdTask = null;
+    });
   }
   return deviceIdTask;
 }
@@ -621,6 +631,23 @@ function updateDay(day, mutate) {
   });
 }
 
+/**
+ * Drop every locally recorded browsing record (all day buckets and the
+ * live visit). Called whenever the credential behind them changes in a
+ * way that cannot be proven to be the same account: the records must
+ * never be uploaded under a token that belongs to someone else.
+ */
+function clearLocalBrowsingRecords() {
+  return chainDayWrites(async () => {
+    const all = await ext.storage.local.get(null);
+    const remove = [
+      CURRENT_KEY,
+      ...Object.keys(all || {}).filter((key) => key.startsWith(DAY_PREFIX)),
+    ];
+    if (remove.length) await ext.storage.local.remove(remove);
+  });
+}
+
 function readDaySnapshot(day) {
   // Read the day record and the live session together inside the write chain
   // so a flush cannot land between the two reads and get counted twice.
@@ -893,6 +920,10 @@ async function tick() {
   let resumedHost = null;
 
   if (current && dayKey(new Date(current.start)) !== today) {
+    // The visit continues across midnight: book the time split, then
+    // restart it on the new day without counting a second "open" for a
+    // site the person never left (same rule as the missed-alarm gap).
+    resumedHost = current.domain;
     await flush(Date.now());
     // Do not await the network here: this runs inside the tracking queue.
     void syncDay(dayKey(new Date(current.start))).catch(() => {});
@@ -919,8 +950,13 @@ async function tick() {
     focusTab?.id != null &&
     (focusTab.url || focusTab.pendingUrl || "")
   ) {
-    if (await enforceFocus(focusTab.id, focusTab.url || focusTab.pendingUrl)) {
-      return;
+    try {
+      if (await enforceFocus(focusTab.id, focusTab.url || focusTab.pendingUrl)) {
+        return;
+      }
+    } catch {
+      // The tab closed between the query and the update. Skip the block,
+      // not the whole tick: idle time must still be flushed.
     }
   }
 
@@ -1010,8 +1046,14 @@ async function performSync(day = dayKey()) {
   const settings = await getSettings();
   const storedOwner = await ext.storage.local.get(DATA_OWNER_KEY);
   const owner = String(storedOwner[DATA_OWNER_KEY] || "").trim();
-  if (owner && settings.account && owner !== settings.account) {
-    // Stale local data from another account; never upload it.
+  if (settings.token && owner && (!settings.account || owner !== settings.account)) {
+    // The local records name an owner the active credential cannot be
+    // proven to belong to (an account switch, or a token pasted on the
+    // options page before this guard existed). Drop them instead of
+    // uploading another account's browsing — and drop the stale owner
+    // too, so the next sync starts clean rather than refusing forever.
+    await clearLocalBrowsingRecords();
+    await ext.storage.local.remove(DATA_OWNER_KEY);
     return { ok: false, reason: "account-mismatch" };
   }
 
@@ -1512,12 +1554,14 @@ async function reloadOpenDashboardTabs() {
 }
 
 ext.runtime.onInstalled.addListener((details) => {
-  ensureAlarms();
-  pruneDays();
-  getFocusLock(true);
+  // Every fire-and-forget entry point catches: a transient storage error
+  // must not surface as an unhandled rejection in the worker log.
+  void ensureAlarms().catch(() => {});
+  void pruneDays().catch(() => {});
+  void getFocusLock(true).catch(() => {});
   // Push whatever is already on disk immediately, so a freshly installed
   // extension fills the dashboard without waiting for the first alarm.
-  scheduleSync();
+  void scheduleSync().catch(() => {});
   void syncUnsyncedDays().catch(() => {});
   scheduleTick();
   if (!details || details.reason === "install" || details.reason === "update") {
@@ -1527,9 +1571,9 @@ ext.runtime.onInstalled.addListener((details) => {
 });
 
 ext.runtime.onStartup.addListener(() => {
-  ensureAlarms();
-  pruneDays();
-  getFocusLock(true);
+  void ensureAlarms().catch(() => {});
+  void pruneDays().catch(() => {});
+  void getFocusLock(true).catch(() => {});
   void checkForExtensionUpdate().catch(() => undefined);
   // Browser launch: close the stored open session at its last tick BEFORE
   // any sync runs, otherwise the first upload counts the time the browser
@@ -1539,7 +1583,7 @@ ext.runtime.onStartup.addListener(() => {
     if (current) await flush(current.lastSeen || current.start);
     await tick();
   }).finally(() => {
-    scheduleSync();
+    void scheduleSync().catch(() => {});
     void syncUnsyncedDays().catch(() => {});
   });
 });
@@ -1553,7 +1597,7 @@ if (ext.runtime.onUpdateAvailable?.addListener) {
 ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TICK_ALARM) scheduleTick();
   if (alarm.name === SYNC_ALARM) {
-    scheduleSync();
+    void scheduleSync().catch(() => {});
     void syncUnsyncedDays().catch(() => {});
     void pruneDays().catch(() => {});
   }
@@ -1646,18 +1690,12 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const owner = String(stored[DATA_OWNER_KEY] || "").trim();
         const previousOwner = owner || previous.account || "";
         // Never upload the previous account's local browsing to a new
-        // account: clear the day records when the owner changes.
-        if (previousOwner && account && previousOwner !== account) {
-          await chainDayWrites(async () => {
-            const all = await ext.storage.local.get(null);
-            const remove = [
-              CURRENT_KEY,
-              ...Object.keys(all || {}).filter((key) =>
-                key.startsWith(DAY_PREFIX),
-              ),
-            ];
-            if (remove.length) await ext.storage.local.remove(remove);
-          });
+        // account: clear the day records when the owner changes. An empty
+        // previous owner means the records came from a token pasted on the
+        // options page (no account name) — they cannot be proven to belong
+        // to the account pairing now, so they go too.
+        if (account && previousOwner !== account) {
+          await clearLocalBrowsingRecords();
         }
         if (account) {
           await ext.storage.local.set({ [DATA_OWNER_KEY]: account });
@@ -1751,18 +1789,46 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "liveit-get-settings") {
-    getSettings().then(sendResponse, () => sendResponse(null));
+    getSettings().then(
+      (settings) =>
+        sendResponse(
+          // Content scripts (the bridge) only need the backend origin to
+          // decide whether a page is trusted. Never hand the device token
+          // to an isolated world that posts messages to the page.
+          _sender.tab ? { backendUrl: settings.backendUrl } : settings,
+        ),
+      () => sendResponse(null),
+    );
     return true;
   }
   if (message?.type === "liveit-settings") {
     void (async () => {
       const before = await getSettings();
-      const next = await setSettings(message.settings || {});
-      if (
-        before.token !== next.token ||
-        before.backendUrl !== next.backendUrl ||
-        !next.token
-      ) {
+      const payload = { ...(message.settings || {}) };
+      // Work out the credential from the payload itself so a stale account
+      // name is cleared in the SAME write as the new token: a sync reading
+      // settings in between must never see "token B, account A".
+      const nextToken =
+        "token" in payload ? String(payload.token || "").trim() : before.token;
+      const nextBackend =
+        "backendUrl" in payload
+          ? normalizeBackend(payload.backendUrl)
+          : before.backendUrl;
+      const credentialChanged =
+        nextToken !== before.token || nextBackend !== before.backendUrl;
+      if (credentialChanged && nextToken && !("account" in payload)) {
+        payload.account = "";
+      }
+      const next = await setSettings(payload);
+      // The options page sends a token with no account name, so a swap
+      // there cannot be proven to belong to whoever recorded the local
+      // day records. Drop them instead of uploading another account's
+      // browsing under the new credential.
+      if (credentialChanged && next.token) {
+        await clearLocalBrowsingRecords();
+        await ext.storage.local.remove(DATA_OWNER_KEY);
+      }
+      if (credentialChanged || !next.token) {
         await clearFocusLock();
         if (next.token) {
           void getFocusLock(true).catch(() => undefined);
@@ -1856,4 +1922,4 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return false;
 });
 
-ensureAlarms();
+void ensureAlarms().catch(() => {});

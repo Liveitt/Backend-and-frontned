@@ -148,7 +148,16 @@ export async function flushPendingFocus(): Promise<void> {
     window.dispatchEvent(new Event("liveit:focus-logged"));
   } catch {
     // Put it back with the attempt counted so the next tick retries
-    // transient failures but gives up on a permanently rejected block.
-    rememberPendingFocus({ ...pending, attempts: (pending.attempts ?? 0) + 1 });
+    // transient failures but gives up on a permanently rejected block. We are
+    // only ever here for a block whose deadline has passed (the guard at the
+    // top returns while Date.now() < endAt, and the completed:false path
+    // already confirmed the server lock was still set), so mark it completed:
+    // a subsequent stop would otherwise make the retry look like an early stop
+    // and silently drop a block that genuinely finished.
+    rememberPendingFocus({
+      ...pending,
+      completed: true,
+      attempts: (pending.attempts ?? 0) + 1,
+    });
   }
 }

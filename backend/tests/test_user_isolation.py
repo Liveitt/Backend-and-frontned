@@ -402,6 +402,9 @@ class UserIsolationTest(unittest.TestCase):
             self.assertIsNotNone(device)
             self.assertEqual(device.user_id, self.one_user_id)
             self.assertIsNone(device.device_id)
+            # Migrated legacy tokens must carry the sliding expiry too, or an
+            # abandoned (never-renewed) legacy token would be valid forever.
+            self.assertIsNotNone(device.expires_at)
             profile = db.scalar(
                 select(Profile).where(Profile.user_id == self.one_user_id)
             )

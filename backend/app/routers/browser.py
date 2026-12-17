@@ -660,16 +660,23 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
-    usage_history = db.scalars(
-        select(BrowserUsage).where(BrowserUsage.day <= today)
-    ).all()
+    # Only a set of distinct active days is needed for streaks. Load those
+    # columns with a DISTINCT query instead of materialising every usage/session
+    # row the account has ever synced (devices × up to 2000 sites/day, unbounded
+    # over time) into ORM objects on the hot dashboard path. The predicate
+    # mirrors _usage_seconds(row) > 0 or row.opens > 0: rows from builds that
+    # sent no seconds fall back to minutes.
+    usage_days_stmt = select(BrowserUsage.day).where(
+        BrowserUsage.day <= today,
+        (BrowserUsage.seconds > 0)
+        | (BrowserUsage.seconds.is_(None) & (BrowserUsage.minutes > 0))
+        | (BrowserUsage.opens > 0),
+    )
     if only_domain:
-        usage_history = [row for row in usage_history if row.domain == only_domain]
-    active_days_history = {
-        row.day
-        for row in usage_history
-        if _usage_seconds(row) > 0 or row.opens > 0
-    }
+        usage_days_stmt = usage_days_stmt.where(
+            BrowserUsage.domain == only_domain
+        )
+    active_days_history = set(db.scalars(usage_days_stmt.distinct()).all())
     session_history = select(BrowserSession.day).where(
         BrowserSession.day <= today
     )
@@ -677,7 +684,7 @@ def browser_report(
         session_history = session_history.where(
             BrowserSession.domain == only_domain
         )
-    active_days_history.update(db.scalars(session_history).all())
+    active_days_history.update(db.scalars(session_history.distinct()).all())
 
     patterns = build_patterns(
         start=start,

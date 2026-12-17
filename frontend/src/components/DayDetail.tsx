@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import {
@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { AppIcon } from "./AppIcon";
 import { CategoryBreakdown } from "./CategoryBreakdown";
-import { useApi } from "../hooks";
+import { useApi, useFocusTrap } from "../hooks";
 import type { DayDetailResponse } from "../types";
 import { formatMinutes, formatNumber, longDate, pad } from "../utils";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
@@ -59,6 +59,8 @@ export function DayDetail({
   onClose: () => void;
 }) {
   const detail = useApi<DayDetailResponse>(`/day/${date}`);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -96,6 +98,7 @@ export function DayDetail({
     >
       <motion.div
         className="day-modal"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="day-modal-title"

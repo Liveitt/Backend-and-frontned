@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
+import { useFocusTrap } from "../hooks";
 import {
   Activity,
   ArrowDown,
@@ -149,6 +150,8 @@ export function CommandPalette() {
   const [loadingExtras, setLoadingExtras] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const extrasLoaded = useRef(false);
+  const commandRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(commandRef, open);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -379,6 +382,7 @@ export function CommandPalette() {
     >
       <div
         className="command"
+        ref={commandRef}
         role="dialog"
         aria-modal="true"
         aria-label="Quick search"

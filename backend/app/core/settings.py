@@ -38,11 +38,16 @@ def _default_audit_path() -> str:
 
 
 def _cors_origins(frontend_url: str, env: str) -> tuple[str, ...]:
-    origins = {frontend_url}
+    origins: set[str] = set()
     # Local dev origins only outside production: in prod the SPA is
     # same-origin, and a standing localhost origin with credentials is an
-    # unnecessary hole. Extra origins stay opt-in via CORS_ORIGINS.
+    # unnecessary hole. In production the default localhost frontend URL
+    # (what an unset FRONTEND_URL falls back to) is dropped for the same
+    # reason — a page served from the operator's own machine must not get
+    # credentialed CORS or a CSRF pass. An explicitly configured
+    # FRONTEND_URL and extra origins via CORS_ORIGINS are still trusted.
     if env not in {"prod", "staging"}:
+        origins.add(frontend_url)
         origins.update(
             {
                 "http://localhost:7180",
@@ -51,6 +56,8 @@ def _cors_origins(frontend_url: str, env: str) -> tuple[str, ...]:
                 "http://127.0.0.1:8180",
             }
         )
+    elif os.getenv("FRONTEND_URL", "").strip():
+        origins.add(frontend_url)
     origins.update(_env_list("CORS_ORIGINS"))
     return tuple(sorted(origins))
 

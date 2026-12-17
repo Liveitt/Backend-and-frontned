@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+/**
+ * Runs bridge.js against a mocked page/extension to prove the trust rules that
+ * keep the dashboard in control of the extension:
+ *
+ *   1. the presence ping is answered on every page, public ones included;
+ *   2. state-changing commands (pair, focus, sync) are honoured only from the
+ *      signed-in dashboard (/app), never from a public page on the same origin;
+ *   3. unpair — the protective command fired during logout before the SPA
+ *      navigates off /app — is honoured from any path, because its postMessage
+ *      task races that navigation;
+ *   4. a page on a foreign tenant of the shared hosted domain is rejected.
+ *
+ * Run from extension/:  node tests/bridge.test.js
+ */
+
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(path.join(__dirname, "..", "bridge.js"), "utf8");
+
+// Each scenario runs bridge.js in its own context so its top-level `const ext`
+// (and the module-level listeners/state) start fresh every time.
+function newBridge(hostname, pathname) {
+  const runtimeCalls = [];
+  const sentToPage = [];
+  const handlers = {};
+
+  const win = {
+    location: { hostname, pathname, origin: `https://${hostname}` },
+    addEventListener(type, fn) {
+      (handlers[type] || (handlers[type] = [])).push(fn);
+    },
+    removeEventListener() {},
+    dispatchEvent() {
+      return true;
+    },
+    postMessage(message) {
+      sentToPage.push(message);
+    },
+  };
+
+  const sandbox = {
+    window: win,
+    document: { documentElement: { dataset: {} } },
+    Event: class Event {
+      constructor(type) {
+        this.type = type;
+      }
+    },
+    Promise,
+    URL,
+    URLSearchParams,
+    console,
+    browser: {
+      runtime: {
+        async sendMessage(message) {
+          runtimeCalls.push(message);
+          return { ok: true, backendUrl: "https://liveit.site" };
+        },
+      },
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: "bridge.js" });
+
+  const fire = async (data) => {
+    const event = { source: win, data };
+    await Promise.all((handlers.message || []).map((fn) => fn(event)));
+    // Drain the handler's post-sendMessage `.then` callbacks.
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  };
+
+  return { win, runtimeCalls, sentToPage, fire };
+}
+
+(async () => {
+  // 1. Ping is answered even on a public page ("/"), before any trust/path gate.
+  let bridge = newBridge("liveit.site", "/");
+  await bridge.fire({ type: "liveit-ping" });
+  assert.ok(
+    bridge.sentToPage.some((m) => m.type === "liveit-pong"),
+    "public page still gets a pong so detection works everywhere",
+  );
+
+  // 2. pair from a public page is refused (nothing reaches the extension).
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "x", account: "a@b.c" },
+  });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "pair is gated to /app and never forwarded from a public page",
+  );
+
+  // 3. sync / focus-now from a public page are likewise refused.
+  await bridge.fire({ type: "liveit-sync-now" });
+  await bridge.fire({ type: "liveit-focus-now" });
+  await bridge.fire({ type: "liveit-extension-status" });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "sync, focus and status are gated to /app too",
+  );
+
+  // 4. unpair from a public page IS forwarded — the logout handler posts it
+  //    synchronously, before setUser(null) navigates the tab off /app.
+  await bridge.fire({ type: "liveit-unpair" });
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-unpair"),
+    "unpair is honoured from any path so a racing navigation cannot strand it",
+  );
+
+  // 5. On /app, the state-changing commands are forwarded normally.
+  bridge = newBridge("liveit.site", "/app/settings");
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "x", account: "a@b.c" },
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  await bridge.fire({ type: "liveit-focus-now" });
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-pair"),
+    "pair works from the dashboard",
+  );
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-sync"),
+    "sync-now maps to the extension's liveit-sync message",
+  );
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-focus-now"),
+    "focus-now works from the dashboard",
+  );
+
+  // 6. A foreign tenant on the shared hosted domain is rejected even from
+  //    /app — origin trust alone must not let another account drive us.
+  bridge = newBridge("someone-else.liveit.site", "/app");
+  await bridge.fire({ type: "liveit-unpair" });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "subdomains of the hosted domain are not trusted, regardless of path",
+  );
+
+  console.log("bridge tests passed");
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

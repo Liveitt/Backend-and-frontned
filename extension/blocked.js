@@ -142,6 +142,18 @@ check.addEventListener("click", async () => {
 render();
 refresh();
 window.setInterval(() => {
+  // The block's own deadline has passed. Release the tab immediately instead
+  // of waiting on the once-a-minute alarm or the slow visibility poll:
+  // background.js already treats a passed endsAtEpochMs as an inactive lock
+  // (normalizeFocusLock), so holding the tab on "Ending…" would only disagree
+  // with the extension and trap the person after their focus is over.
+  if (focus.active && focus.endsAtEpochMs && Date.now() >= focus.endsAtEpochMs) {
+    const target = releaseUrl();
+    if (target) {
+      window.location.replace(target);
+      return;
+    }
+  }
   countdown.textContent = remainingText();
 }, 1000);
 // React to lock changes as they happen instead of force-fetching every 5 s

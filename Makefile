@@ -5,7 +5,7 @@
 # storage isolation, and the extension's tracking-accounting tests.
 check:
 	cd backend && .venv/bin/python -m unittest discover tests
-	cd extension && node tests/tracking.test.js
+	cd extension && for t in tests/*.test.js; do node "$$t"; done
 
 # Docker single-service image (backend serves the built UI on API_PORT).
 up:
@@ -36,7 +36,7 @@ build-ui:
 run: build-ui
 	test -x backend/.venv/bin/python || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -q -r backend/requirements.txt
-	cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env --no-server-header
+	cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env --no-server-header --no-access-log
 
 # Build the UI, mirror it into backend/dist, then deploy the linked
 # FastAPI Cloud app from the repository root. `make live` is an alias.

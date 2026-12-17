@@ -56,6 +56,24 @@ window.addEventListener("message", async (event) => {
     return;
   }
 
+  // Only the signed-in dashboard (/app) may drive the extension. The
+  // public pages share this origin, so an injected script there must not
+  // reach pair, focus or sync — origin trust alone would let any page on
+  // the apex re-point the extension at another account. The presence ping
+  // above stays available on every page.
+  //
+  // Unpair is the one protective command allowed from any path: it is fired
+  // synchronously by the logout handler (before setUser(null) navigates the
+  // SPA off /app), and the postMessage task races that navigation. Gating it
+  // on the path would sometimes drop it, leaving the extension paired — and
+  // still uploading this browser's history to the account the person just
+  // signed out of. Releasing a pairing can only reduce access, so it is safe
+  // to honour from anywhere the content script runs.
+  const type = event.data?.type;
+  const path = window.location.pathname;
+  const appScoped = path === "/app" || path.startsWith("/app/");
+  if (!appScoped && type !== "liveit-unpair") return;
+
   if (!(await isTrustedPage())) return;
 
   if (event.data?.type === "liveit-extension-status") {

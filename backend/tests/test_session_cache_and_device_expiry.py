@@ -132,5 +132,40 @@ class SessionCacheAndDeviceExpiryTest(unittest.TestCase):
             )
 
 
+    def test_ensure_device_expiry_backfills_null_tokens(self) -> None:
+        # Regression: the expiry backfill used to run BEFORE the legacy-token
+        # migration, and it is a one-shot, so migrated tokens were left with a
+        # NULL expires_at — which the sliding-expiry check treats as "never
+        # expires", letting an abandoned legacy token replay forever.
+        from app.main import _ensure_device_expiry
+
+        _client, _, user_id = _seed("expiry-backfill")
+        raw = f"legacy-null-{uuid.uuid4().hex}"
+        with SessionLocal() as db:
+            db.add(
+                Device(
+                    user_id=user_id,
+                    name="Legacy",
+                    token_hash=hash_token(raw),
+                )
+            )
+            db.commit()
+
+        with SessionLocal() as db:
+            device = db.query(Device).filter(
+                Device.token_hash == hash_token(raw)
+            ).one()
+            self.assertIsNone(device.expires_at)
+
+        _ensure_device_expiry()
+
+        with SessionLocal() as db:
+            device = db.query(Device).filter(
+                Device.token_hash == hash_token(raw)
+            ).one()
+            self.assertIsNotNone(device.expires_at)
+            self.assertGreater(device.expires_at, datetime.utcnow())
+
+
 if __name__ == "__main__":
     unittest.main()

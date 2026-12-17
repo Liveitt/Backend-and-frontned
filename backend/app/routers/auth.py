@@ -112,16 +112,27 @@ def redirect_uri(request: Request | None = None) -> str:
 def _secure_cookie(request: Request | None = None) -> bool:
     # Never send a session cookie without Secure over HTTPS, even if the
     # deployment forgot to set SESSION_COOKIE_SECURE. Plain HTTP (local dev)
-    # still follows the environment flag.
+    # still follows the environment flag; when the flag is not set at all,
+    # production defaults to Secure and development does not.
     if request is not None:
         proto = request.headers.get("x-forwarded-proto", request.url.scheme)
         if proto.split(",", 1)[0].strip().lower() == "https":
             return True
-    return _env_bool("SESSION_COOKIE_SECURE", False)
+    raw = os.getenv("SESSION_COOKIE_SECURE", "").strip()
+    if not raw:
+        return settings.is_prod
+    return raw.lower() in {"1", "true", "yes", "on"}
 
 
 def _session_days() -> int:
-    return int(os.getenv("SESSION_DAYS", "30"))
+    # Match every other numeric setting: a typo'd SESSION_DAYS must not
+    # crash every login with a 500.
+    raw = os.getenv("SESSION_DAYS", "").strip()
+    try:
+        value = int(raw) if raw else 30
+    except ValueError:
+        return 30
+    return max(1, value)
 
 
 def _allowed_emails() -> set[str]:
@@ -238,7 +249,10 @@ def _redirect_uri_registered(redirect: str) -> bool:
         headers={"User-Agent": "Mozilla/5.0"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
+        # Short timeout: this runs on the login path inside the worker, so
+        # a slow Google response must fail open quickly instead of holding
+        # the request for the better part of ten seconds.
+        with urllib.request.urlopen(request, timeout=3) as response:
             body = response.read(8192).decode("utf-8", "replace")
             final_url = response.geturl()
         registered = (

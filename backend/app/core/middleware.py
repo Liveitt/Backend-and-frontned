@@ -201,6 +201,30 @@ class RequestContextMiddleware:
                 )
                 await send({"type": "http.response.body", "body": response["body"]})
                 return
+        elif "chunked" in _raw_header(scope, "transfer-encoding").lower():
+            # A chunked body declares no size, so the check above cannot
+            # bound it and request.json() would buffer the whole stream.
+            # Every first-party client sets Content-Length; require one
+            # instead of trusting an upstream proxy that may not exist
+            # (the Docker image can be exposed directly).
+            logger.warning(
+                "chunked request body rejected path=%s", scope.get("path")
+            )
+            response = _json_response(
+                411,
+                code="length_required",
+                message="A Content-Length header is required.",
+                request_id=request_id,
+            )
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 411,
+                    "headers": response["headers"],
+                }
+            )
+            await send({"type": "http.response.body", "body": response["body"]})
+            return
         token = bind_request_id(request_id)
         started = time.perf_counter()
         status = {"code": 0, "started": started, "sent": False}

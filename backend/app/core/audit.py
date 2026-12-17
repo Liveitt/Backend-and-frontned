@@ -52,13 +52,23 @@ def audit(
         payload["client"] = client_ref
     payload.update(fields)
 
+    # The JSONL audit file keeps the real actor (it is the security trail
+    # the operator reads); the stdout log gets a short one-way reference
+    # instead, because shipped logs are usually retained more broadly than
+    # the audit file and the account email is personal data.
+    actor_ref = (
+        hashlib.sha256(str(actor).encode("utf-8")).hexdigest()[:12]
+        if actor
+        else None
+    )
+
     logger.info(
         "audit %s",
         event,
         extra={
             "event": event,
             "audit": True,
-            "actor": actor,
+            "actor": actor_ref,
             "user_id": user_id,
             "client": client_ref,
         },

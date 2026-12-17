@@ -530,6 +530,160 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "previous account's day data cleared on account switch",
   );
 
+  // 17. A token pasted on the options page carries no account name, so
+  //     the local records cannot be proven to belong to the new
+  //     credential: they must be dropped instead of uploaded under it
+  //     (the account-mismatch guard alone could never fire here).
+  //     Drain test 16's fire-and-forget sync first so it cannot clear
+  //     this state on its own.
+  await settle();
+  await settle();
+  await browser.storage.local.set({
+    "liveit:day:2099-01-02": {
+      day: "2099-01-02",
+      sites: {
+        "secret.example": {
+          domain: "secret.example",
+          minutes: 5,
+          ms: 300000,
+          opens: 1,
+        },
+      },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+    "liveit:dataOwner": "a@example.com",
+  });
+  await setSettings({ token: "token-a", account: "a@example.com" });
+  const settingsResult = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-settings",
+        settings: {
+          backendUrl: "https://backend.test",
+          token: "token-c",
+          autoUpdate: true,
+        },
+      },
+      {},
+      resolve,
+    );
+  });
+  assert.strictEqual(settingsResult?.token, "token-c", "swap saves the token");
+  const afterSwap = await browser.storage.local.get(null);
+  assert.ok(
+    !Object.keys(afterSwap).some((key) => key.startsWith("liveit:day:")),
+    "manual token swap drops the local day records",
+  );
+  assert.ok(
+    !("liveit:dataOwner" in afterSwap),
+    "data owner is forgotten with the records",
+  );
+  assert.strictEqual(
+    afterSwap["liveit:settings"].account,
+    "",
+    "stale account name is cleared in the same write as the token",
+  );
+  await performSync(dayKey());
+  await settle();
+  assert.ok(
+    !fetchLog.some((f) =>
+      JSON.stringify(f.body || {}).includes("secret.example"),
+    ),
+    "nothing from the previous account is uploaded after the swap",
+  );
+
+  // 17b. A record left behind by an older build (owner set, account name
+  //      missing while a token is active) is cleared by the sync guard
+  //      instead of being uploaded or refused forever.
+  await browser.storage.local.set({
+    "liveit:day:2099-01-03": {
+      day: "2099-01-03",
+      sites: {
+        "legacy.example": {
+          domain: "legacy.example",
+          minutes: 3,
+          ms: 180000,
+          opens: 1,
+        },
+      },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+    "liveit:dataOwner": "a@example.com",
+  });
+  const guarded = await performSync("2099-01-03");
+  assert.strictEqual(
+    guarded.reason,
+    "account-mismatch",
+    "sync guard fires when the owner cannot be proven",
+  );
+  const afterGuard = await browser.storage.local.get(null);
+  assert.ok(
+    !Object.keys(afterGuard).some((key) => key.startsWith("liveit:day:")),
+    "guard drops the unowned records so the next sync starts clean",
+  );
+  assert.ok(
+    !("liveit:dataOwner" in afterGuard),
+    "guard forgets the stale owner",
+  );
+
+  // 18. A visit that continues across midnight is split between the two
+  //     days, but the site the person never left must not be counted as
+  //     a second "open" on the new day.
+  fakeNow = Date.parse("2099-06-10T23:59:30");
+  idleStateValue = "active";
+  windowFocused = true;
+  activeUrl = "https://overnight.example/";
+  await start("overnight.example", "overnight.example", "Browsing");
+  const beforeMidnight = await readDay("2099-06-10");
+  assert.strictEqual(
+    beforeMidnight.sites["overnight.example"].opens,
+    1,
+    "the visit counts one open on the first day",
+  );
+  fakeNow = Date.parse("2099-06-11T00:00:30");
+  await tick();
+  await settle();
+  const afterMidnight = await readDay("2099-06-11");
+  assert.ok(
+    afterMidnight.sites["overnight.example"],
+    "the continuing visit lands on the new day",
+  );
+  assert.strictEqual(
+    afterMidnight.sites["overnight.example"].opens,
+    0,
+    "midnight rollover does not count a new open for the same visit",
+  );
+  assert.ok(
+    afterMidnight.sites["overnight.example"].ms > 0,
+    "the split still books time on the new day",
+  );
+  const firstDay = await readDay("2099-06-10");
+  assert.strictEqual(
+    firstDay.sites["overnight.example"].ms,
+    30_000,
+    "the first day keeps its 30 seconds before midnight",
+  );
+  assert.strictEqual(
+    (await readCurrent())?.domain,
+    "overnight.example",
+    "the visit stays open on the new day",
+  );
+
+  // 19. normalizeBackend only accepts real web origins. Options/blocked pages
+  //     concatenate it into hrefs and fetch bases, so a pasted javascript:/
+  //     data: value must fall back to the default rather than become a link
+  //     target, and a bare "liveit.site" (which would make fetch hit
+  //     "liveit.site/api/…") must be corrected too.
+  assert.strictEqual(normalizeBackend("javascript:alert(1)"), "https://liveit.site");
+  assert.strictEqual(normalizeBackend("data:text/html,x"), "https://liveit.site");
+  assert.strictEqual(normalizeBackend("https://liveit.site/"), "https://liveit.site");
+  assert.strictEqual(normalizeBackend("http://localhost:8180"), "http://localhost:8180");
+  assert.strictEqual(normalizeBackend(""), "https://liveit.site");
+
   console.log("tracking tests passed");
 })().catch((error) => {
   console.error(error);

@@ -513,7 +513,7 @@ export function AnalysisBlock({
         <div>
           <span>Total time</span>
           <strong>
-            <CountUp value={summary.total_minutes / 60} suffix="h" />
+            <CountUp value={summary.total_minutes} format={formatMinutes} />
           </strong>
           <em>in {data.days} days</em>
         </div>

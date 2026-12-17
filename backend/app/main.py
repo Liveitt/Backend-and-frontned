@@ -790,10 +790,10 @@ def _migrate_legacy_device_tokens() -> None:
                 connection.execute(
                     text(
                         "INSERT INTO devices (user_id, public_id, name, "
-                        "token_hash, token_hint, created_at, revoked, "
-                        "revoked_reason) "
+                        "token_hash, token_hint, created_at, expires_at, "
+                        "revoked, revoked_reason) "
                         "VALUES (:user_id, :public_id, :name, :hash, :hint, "
-                        ":created, :revoked, :reason)"
+                        ":created, :expires, :revoked, :reason)"
                     ),
                     {
                         "user_id": user_id,
@@ -804,6 +804,15 @@ def _migrate_legacy_device_tokens() -> None:
                         "created": utcnow().strftime(
                             "%Y-%m-%d %H:%M:%S"
                         ),
+                        # Migrated tokens must carry the same sliding expiry as
+                        # freshly issued ones. The phone app is discontinued, so
+                        # these legacy tokens are exactly the abandoned ones an
+                        # inactivity expiry exists to kill; a NULL here would let
+                        # a leaked hash replay as write access forever.
+                        "expires": (
+                            utcnow()
+                            + timedelta(days=settings.DEVICE_TOKEN_DAYS)
+                        ).strftime("%Y-%m-%d %H:%M:%S"),
                         "revoked": False,
                         "reason": "",
                     },
@@ -935,6 +944,12 @@ async def lifespan(_: FastAPI):
     # quarantine moves that profile to -1 and would hide the token from the
     # migration, silently breaking existing phones and extensions.
     _migrate_legacy_device_tokens()
+    # The expiry backfill (device_expiry_v1) above ran before this migration
+    # existed, and it is a one-shot, so databases that already recorded it kept
+    # NULL expires_at on migrated legacy tokens — which the sliding-expiry check
+    # in device_from_token treats as "never expires". This keyed re-run of the
+    # idempotent backfill stamps those NULL rows once, then is skipped forever.
+    _run_once("device_expiry_backfill_v2", _ensure_device_expiry)
     _quarantine_legacy_data(isolation_ran, isolation_owner)
     with SessionLocal() as db:
         recompute_daily_stats(db)
