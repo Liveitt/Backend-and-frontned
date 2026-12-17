@@ -163,7 +163,11 @@ export function FocusPage() {
     TECHNIQUES.find((item) => item.id === techniqueId) ?? TECHNIQUES[0];
 
   const logFocus = useCallback(
-    async (minutes: number, pending: PendingFocus | null = null) => {
+    async (
+      minutes: number,
+      pending: PendingFocus | null = null,
+      blockStartedAt: number | null = null,
+    ) => {
       try {
         await api("/focus-sessions", {
           method: "POST",
@@ -172,6 +176,7 @@ export function FocusPage() {
             label: pending?.label ?? technique.name,
             started_at: localDateTimeIso(
               pending?.startedAt ??
+                blockStartedAt ??
                 (pending?.endAt != null
                   ? pending.endAt - minutes * 60_000
                   : Date.now() - minutes * 60_000),
@@ -363,6 +368,7 @@ export function FocusPage() {
     setRunning(false);
     clearPausedFocus();
     setPaused(false);
+    const blockStartedAt = startedAt.current;
     startedAt.current = null;
 
     if (phase === "focus") {
@@ -373,7 +379,7 @@ export function FocusPage() {
       pendingStored.current = false;
       void setFocusLock(false);
       if (!alreadyLogged) {
-        void logFocus(technique.focus, pending);
+        void logFocus(technique.focus, pending, blockStartedAt);
         notifyFocusComplete(technique.focus, technique.name);
       }
       setRounds((value) => value + 1);
