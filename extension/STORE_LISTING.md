@@ -1,13 +1,14 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (version 1.0.2, approved 2026-12-16).
-`extension/manifest.json` is now **1.0.6**: it builds on 1.0.3 (adds
+`extension/manifest.json` is now **1.0.7**: it builds on 1.0.3 (adds
 `liveit.site` as a host and default backend), 1.0.4 (reloads already-open
 dashboard tabs once after install/update so pairing starts without a manual
-refresh), 1.0.5 (live-session/restart/idle accuracy fixes) and 1.0.6 (exact
-seconds per site, popup/badge totals and offline sync window). Upload 1.0.6
-to both stores; existing installs keep syncing through the old host, which
-serves the same backend and data.
+refresh), 1.0.5 (live-session/restart/idle accuracy fixes), 1.0.6 (exact
+seconds per site, popup/badge totals and offline sync window) and 1.0.7
+(in-extension update checks, automatic apply with a setting, manual check /
+restart button). Upload 1.0.7 to both stores; existing installs keep syncing
+through the old host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -364,6 +365,57 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.7 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.7 — updates without the wait
+
+- Liveit now checks for extension updates itself. When a new version is downloaded it saves your current time and restarts the extension so the update is active immediately.
+- Turn automatic updates off in Settings to be asked first (a Restart to update button appears in the popup and Settings).
+- Settings now shows your current version and has a Check for updates button.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.7
+No permission or host changes. Update handling only:
+- runtime.requestUpdateCheck runs on startup, after install and every
+  6 hours; runtime.onUpdateAvailable marks an update ready.
+- A new "Apply updates automatically" setting (default on) controls whether
+  a ready update is applied immediately (after a bounded sync of stored time)
+  or waits for the user's Restart to update button.
+- Popup and Settings show an update-ready notice/button; Settings adds a
+  Check for updates button and displays the current version.
+No browsing data is read differently or sent anywhere new; no new storage
+of user content (only a boolean update-ready flag).
+Note: Chrome Web Store and Firefox Add-ons already deliver updates
+automatically; this makes a delivered update apply without waiting for the
+next browser restart.
+
+EXACT BUILD STEPS (run from the root of the source archive)
+1. Unzip the source archive.
+2. Run: bash extension/build.sh
+3. The script writes frontend/public/liveit-browser-extension.zip (Chrome) and
+   frontend/public/liveit-firefox.zip (Firefox). The Firefox zip matches the
+   uploaded package before AMO signing.
+4. The script only transforms the manifest: background.service_worker becomes
+   background.scripts for Firefox, and the localhost/127.0.0.1 origins are
+   removed from host_permissions/content_scripts while
+   https://*.fastapicloud.dev/* becomes https://liveit.fastapicloud.dev/* and
+   https://*.liveit.site/* becomes https://liveit.site/*.
+   Nothing is minified, bundled or generated.
+
+DATA COLLECTION / PERMISSIONS (unchanged since 1.0.1)
+Required browsing activity is the active tab's hostname and minutes, POSTed
+only to the user's own backend at liveit.site/api/ingest/browser.
+Technical data (browser family) stays optional. tabs reads the active tab's
+hostname; webNavigation closes a session on navigation and enforces focus mode;
+storage, alarms and idle work as before.
 ```
 
 ### Version 1.0.6 — submit form text

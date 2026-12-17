@@ -16,6 +16,8 @@ const DAY_PREFIX = "liveit:day:";
 const TICK_ALARM = "liveit:tick";
 const SYNC_ALARM = "liveit:sync";
 const FOCUS_ALARM = "liveit:focus";
+const UPDATE_ALARM = "liveit:update";
+const UPDATE_READY_KEY = "liveit:updateReady";
 const FOCUS_KEY = "liveit:focus";
 const FOCUS_CACHE_MS = 5_000;
 const DEFAULT_BACKEND = "https://liveit.site";
@@ -227,6 +229,10 @@ async function getSettings() {
     backendUrl: normalizeBackend(value.backendUrl || DEFAULT_BACKEND),
     token: String(value.token || "").trim(),
     account: String(value.account || "").trim(),
+    // Store updates arrive automatically. This controls whether a ready
+    // update is applied immediately (after saving time) or waits for the
+    // person to press "Restart to update".
+    autoUpdate: value.autoUpdate !== false,
   };
 }
 
@@ -1206,6 +1212,9 @@ async function status() {
     firstOpen,
     lastClose,
     lastSync: data.lastSync,
+    updateReady: await getUpdateReady(),
+    version: ext.runtime.getManifest().version,
+    autoUpdate: settings.autoUpdate,
     sites: sites.slice(0, 8),
     focus: {
       active: Boolean(focus?.active),
@@ -1216,6 +1225,106 @@ async function status() {
         : 0,
       allowedDomains: focus?.allowedDomains || [],
     },
+  };
+}
+
+let updateReady = false;
+let updateApplying = false;
+
+async function getUpdateReady() {
+  if (updateReady) return true;
+  try {
+    const stored = await ext.storage.local.get(UPDATE_READY_KEY);
+    updateReady = Boolean(stored[UPDATE_READY_KEY]);
+  } catch {
+    /* storage unavailable */
+  }
+  return updateReady;
+}
+
+function requestUpdateCheckOnce() {
+  return new Promise((resolve) => {
+    if (typeof ext.runtime.requestUpdateCheck !== "function") {
+      resolve({ status: "unsupported" });
+      return;
+    }
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ status: "timeout" }), 15_000);
+    const done = (result) => {
+      clearTimeout(timer);
+      if (typeof result === "string") finish({ status: result });
+      else if (result && typeof result.status === "string") finish(result);
+      else finish({ status: "unknown" });
+    };
+    try {
+      const maybe = ext.runtime.requestUpdateCheck(done);
+      if (maybe && typeof maybe.then === "function") {
+        maybe.then(done, () => finish({ status: "error" }));
+      }
+    } catch {
+      clearTimeout(timer);
+      finish({ status: "error" });
+    }
+  });
+}
+
+async function applyPendingUpdate() {
+  if (updateApplying || typeof ext.runtime.reload !== "function") {
+    return false;
+  }
+  updateApplying = true;
+  try {
+    // The open session is already in storage; push it before the worker
+    // restarts. Bound the wait so an offline laptop never hangs the update.
+    await Promise.race([
+      scheduleSync().catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+    // Let the caller's response (popup/options) get back before we reload.
+    setTimeout(() => {
+      try {
+        ext.runtime.reload();
+      } catch {
+        updateApplying = false;
+      }
+    }, 150);
+    return true;
+  } catch {
+    updateApplying = false;
+    return false;
+  }
+}
+
+async function markUpdateReady() {
+  updateReady = true;
+  try {
+    await ext.storage.local.set({ [UPDATE_READY_KEY]: true });
+  } catch {
+    /* storage unavailable */
+  }
+  const settings = await getSettings();
+  if (settings.autoUpdate) await applyPendingUpdate();
+}
+
+async function checkForExtensionUpdate() {
+  const current = ext.runtime.getManifest().version;
+  const result = await requestUpdateCheckOnce();
+  if (result.status === "update_available") {
+    await markUpdateReady();
+  }
+  const settings = await getSettings();
+  const available = (await getUpdateReady()) || result.status === "update_available";
+  return {
+    supported: result.status !== "unsupported",
+    status: result.status,
+    available,
+    current,
+    autoUpdate: settings.autoUpdate,
   };
 }
 
@@ -1231,6 +1340,10 @@ async function ensureAlarms() {
   const focus = await ext.alarms.get(FOCUS_ALARM);
   if (!focus || focus.periodInMinutes !== 1) {
     ext.alarms.create(FOCUS_ALARM, { periodInMinutes: 1 });
+  }
+  const update = await ext.alarms.get(UPDATE_ALARM);
+  if (!update || update.periodInMinutes !== 360) {
+    ext.alarms.create(UPDATE_ALARM, { periodInMinutes: 360 });
   }
   // Keep the idle listener's detection window in step with idleState();
   // the default 30 seconds would report "idle" while the tick's own
@@ -1320,6 +1433,7 @@ ext.runtime.onInstalled.addListener((details) => {
   if (!details || details.reason === "install" || details.reason === "update") {
     void reloadOpenDashboardTabs();
   }
+  void checkForExtensionUpdate().catch(() => undefined);
 });
 
 ext.runtime.onStartup.addListener(() => {
@@ -1328,6 +1442,7 @@ ext.runtime.onStartup.addListener(() => {
   getFocusLock(true);
   scheduleSync();
   void syncUnsyncedDays().catch(() => {});
+  void checkForExtensionUpdate().catch(() => undefined);
   // Browser launch: any stored open session ended when the previous browser
   // closed. Close it at its last tick (not "now") so a restart within the
   // five-minute sleep cap does not count the time the browser was closed.
@@ -1337,6 +1452,12 @@ ext.runtime.onStartup.addListener(() => {
     await tick();
   });
 });
+
+if (ext.runtime.onUpdateAvailable?.addListener) {
+  ext.runtime.onUpdateAvailable.addListener(() => {
+    void markUpdateReady().catch(() => undefined);
+  });
+}
 
 ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TICK_ALARM) scheduleTick();
@@ -1350,6 +1471,9 @@ ext.alarms.onAlarm.addListener((alarm) => {
       await getFocusLock(true);
       await tick();
     });
+  }
+  if (alarm.name === UPDATE_ALARM) {
+    void checkForExtensionUpdate().catch(() => undefined);
   }
 });
 
@@ -1487,6 +1611,32 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }).then(
       sendResponse,
       (error) => sendResponse(failWith(String(error?.message || error))),
+    );
+    return true;
+  }
+  if (message?.type === "liveit-check-update") {
+    checkForExtensionUpdate().then(sendResponse, () =>
+      sendResponse({
+        supported: false,
+        status: "error",
+        available: false,
+        current: ext.runtime.getManifest().version,
+        autoUpdate: true,
+      }),
+    );
+    return true;
+  }
+  if (message?.type === "liveit-apply-update") {
+    applyPendingUpdate().then(
+      (applied) =>
+        sendResponse(
+          applied ? { ok: true } : { ok: false, reason: "unavailable" },
+        ),
+      (error) =>
+        sendResponse({
+          ok: false,
+          reason: String(error?.message || error),
+        }),
     );
     return true;
   }

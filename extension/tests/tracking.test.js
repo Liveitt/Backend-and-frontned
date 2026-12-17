@@ -42,6 +42,8 @@ let activeUrl = "https://ideaproof.io/article";
 let tabAudible = false;
 let windowFocused = true;
 let idleStateValue = "active";
+let updateCheckStatus = "no_update";
+let reloadCalls = 0;
 
 const mkListener = () => ({ addListener() {}, removeListener() {} });
 
@@ -71,6 +73,13 @@ globalThis.browser = {
     onInstalled: mkListener(),
     onStartup: mkListener(),
     onMessage: mkListener(),
+    onUpdateAvailable: mkListener(),
+    requestUpdateCheck(callback) {
+      callback(updateCheckStatus);
+    },
+    reload() {
+      reloadCalls += 1;
+    },
     getURL: (p) => `chrome-extension://mock/${p}`,
     getManifest: () => ({ version: "test" }),
   },
@@ -429,6 +438,27 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "follow-up sync carries minutes flushed during the first upload",
   );
   globalThis.fetch = baseFetch;
+
+  // 13. Update handling: manual mode marks an update ready and surfaces it in
+  //     status without restarting the extension behind the user's back.
+  await setSettings({ autoUpdate: false });
+  let update = await checkForExtensionUpdate();
+  assert.strictEqual(update.status, "no_update", "no update reported");
+  assert.strictEqual(update.available, false, "not available when current");
+  assert.strictEqual(update.autoUpdate, false, "auto-update setting is reported");
+  updateCheckStatus = "update_available";
+  update = await checkForExtensionUpdate();
+  assert.strictEqual(update.status, "update_available", "update reported");
+  assert.strictEqual(update.available, true, "update marked ready");
+  assert.strictEqual(
+    reloadCalls,
+    0,
+    "manual mode does not restart the extension by itself",
+  );
+  const updateStatus = await status();
+  assert.strictEqual(updateStatus.updateReady, true, "status shows update ready");
+  assert.strictEqual(updateStatus.autoUpdate, false, "status carries setting");
+  assert.strictEqual(updateStatus.version, "test", "status carries version");
 
   console.log("tracking tests passed");
 })().catch((error) => {

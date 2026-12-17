@@ -79,6 +79,27 @@
       </section>
 
       <section class="card">
+        <h2>Updates</h2>
+        <label class="check">
+          <input id="autoUpdate" type="checkbox" checked />
+          <span>Apply updates automatically when a new version is ready</span>
+        </label>
+        <p class="hint">
+          Chrome Web Store and Firefox Add-ons download new versions in the
+          background. With this on, Liveit saves your current time and
+          restarts the extension as soon as an update is ready; turn it off
+          to apply updates yourself.
+        </p>
+        <div class="actions">
+          <button id="checkUpdate" type="button">Check for updates</button>
+          <button id="applyUpdate" type="button" style="display: none;">
+            Restart to update
+          </button>
+        </div>
+        <p id="updateStatus" class="status" role="status"></p>
+      </section>
+
+      <section class="card">
         <h2>What it can see</h2>
         <ul class="permissions">
           <li><strong>Tabs</strong> — the active tab’s hostname only.</li>
@@ -91,7 +112,7 @@
         </p>
       </section>
 
-      <footer>Liveit Browser Tracker · v0.9.3</footer>
+      <footer>Liveit Browser Tracker · <span id="version">v1.0.6</span></footer>
     </main>
     <script src="options.js"></script>
   </body>

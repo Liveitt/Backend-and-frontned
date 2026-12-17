@@ -9,6 +9,8 @@ const lastSync = document.getElementById("lastSync");
 const sync = document.getElementById("sync");
 const options = document.getElementById("options");
 const dashboard = document.getElementById("dashboard");
+const updateNotice = document.getElementById("updateNotice");
+const applyUpdate = document.getElementById("applyUpdate");
 const focusEmergency = document.getElementById("focusEmergency");
 const focusTimeLeft = document.getElementById("focusTimeLeft");
 const stopFocus = document.getElementById("stopFocus");
@@ -107,6 +109,7 @@ async function refresh() {
       : "never synced";
   renderSites(result.sites || []);
   dashboard.href = dashboardFor(result.backendUrl);
+  updateNotice.style.display = result.updateReady ? "flex" : "none";
 }
 
 sync.addEventListener("click", async () => {
@@ -122,6 +125,17 @@ sync.addEventListener("click", async () => {
   } else if (result?.reason) {
     lastSync.textContent = `sync failed: ${result.reason}`;
   }
+});
+
+applyUpdate.addEventListener("click", async () => {
+  applyUpdate.disabled = true;
+  applyUpdate.textContent = "Updating…";
+  const result = await send({ type: "liveit-apply-update" });
+  if (!result?.ok) {
+    applyUpdate.disabled = false;
+    applyUpdate.textContent = "Restart to update";
+  }
+  await refresh();
 });
 
 options.addEventListener("click", (event) => {

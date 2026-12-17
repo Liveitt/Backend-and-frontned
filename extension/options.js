@@ -16,6 +16,11 @@ const save = document.getElementById("save");
 const connectionStatus = document.getElementById("connectionStatus");
 const setupGuide = document.getElementById("setupGuide");
 const setupDashboardLink = document.getElementById("setupDashboardLink");
+const autoUpdate = document.getElementById("autoUpdate");
+const checkUpdate = document.getElementById("checkUpdate");
+const applyUpdate = document.getElementById("applyUpdate");
+const updateStatus = document.getElementById("updateStatus");
+const version = document.getElementById("version");
 
 function formatMinutes(value) {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
@@ -47,6 +52,7 @@ async function loadSettings() {
     const value = stored["liveit:settings"] || {};
     backendUrl.value = value.backendUrl || DEFAULT_BACKEND;
     token.value = value.token || "";
+    autoUpdate.checked = value.autoUpdate !== false;
 
     if (!value.token) {
       setupGuide.style.display = "block";
@@ -98,6 +104,11 @@ async function refresh() {
       })
     : "never";
   dashboard.href = dashboardFor(result.backendUrl);
+  if (result.version && version) version.textContent = `v${result.version}`;
+  if (applyUpdate) {
+    applyUpdate.style.display =
+      result.updateReady && !result.autoUpdate ? "inline-block" : "none";
+  }
 }
 
 save.addEventListener("click", async () => {
@@ -122,6 +133,7 @@ save.addEventListener("click", async () => {
     settings: {
       backendUrl: backendUrl.value.trim() || DEFAULT_BACKEND,
       token: token.value.trim(),
+      autoUpdate: autoUpdate.checked,
     },
   });
   save.disabled = false;
@@ -168,6 +180,62 @@ sync.addEventListener("click", async () => {
     status.textContent = `Sync failed: ${result.reason}`;
   }
   await refresh();
+});
+
+autoUpdate.addEventListener("change", async () => {
+  await send({
+    type: "liveit-settings",
+    settings: { autoUpdate: autoUpdate.checked },
+  });
+  updateStatus.textContent = autoUpdate.checked
+    ? "Automatic updates are on."
+    : "Automatic updates are off — you will be asked before restarting.";
+  updateStatus.style.color = "#aaa294";
+  await refresh();
+});
+
+checkUpdate.addEventListener("click", async () => {
+  checkUpdate.disabled = true;
+  updateStatus.textContent = "Checking for updates…";
+  updateStatus.style.color = "#aaa294";
+  const result = await send({ type: "liveit-check-update" });
+  checkUpdate.disabled = false;
+  if (!result || !result.supported) {
+    updateStatus.textContent =
+      "Your browser's add-on store updates this extension automatically.";
+    updateStatus.style.color = "#aaa294";
+    return;
+  }
+  if (result.available || result.status === "update_available") {
+    updateStatus.textContent = result.autoUpdate
+      ? "Update available — applying automatically. Liveit will restart itself."
+      : "Update available — press Restart to update.";
+    updateStatus.style.color = "#30d158";
+  } else if (result.status === "no_update") {
+    updateStatus.textContent = `You're on the latest version (v${result.current}).`;
+    updateStatus.style.color = "#30d158";
+  } else if (result.status === "throttled") {
+    updateStatus.textContent =
+      "Checked recently — your browser will check again shortly.";
+    updateStatus.style.color = "#aaa294";
+  } else {
+    updateStatus.textContent =
+      "Couldn't check for updates right now. Try again in a moment.";
+    updateStatus.style.color = "#ef4444";
+  }
+  await refresh();
+});
+
+applyUpdate.addEventListener("click", async () => {
+  applyUpdate.disabled = true;
+  applyUpdate.textContent = "Updating…";
+  const result = await send({ type: "liveit-apply-update" });
+  if (!result?.ok) {
+    applyUpdate.disabled = false;
+    applyUpdate.textContent = "Restart to update";
+    updateStatus.textContent = "Could not restart the extension. Try again.";
+    updateStatus.style.color = "#ef4444";
+  }
 });
 
 loadSettings();
