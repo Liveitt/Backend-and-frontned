@@ -95,100 +95,131 @@ export function Heatmap({
   const renderStrip = (mode: "four" | "year") => {
     const sorted = [...data.days].sort((a, b) => a.date.localeCompare(b.date));
     if (!sorted.length) return null;
-    const leading = mondayIndex(parseDay(sorted[0].date));
-    const flat: (HeatCell | null)[] = [
-      ...Array.from({ length: leading }, () => null),
-      ...sorted,
-    ];
-    while (flat.length % 7 !== 0) flat.push(null);
-    const weekCount = Math.max(1, flat.length / 7);
-    const weeks: (HeatCell | null)[][] = Array.from(
-      { length: weekCount },
-      (_, w) => flat.slice(w * 7, w * 7 + 7),
-    );
 
-    const labels: string[] = Array.from({ length: weekCount }, () => "");
-    weeks.forEach((week, w) => {
-      for (const cell of week) {
-        if (!cell) continue;
-        const d = parseDay(cell.date);
-        if (d.getDate() <= 7) {
-          const label = d.toLocaleDateString("en-US", { month: "short" });
-          const prev = labels.slice(0, w).reverse().find(Boolean);
-          if (prev !== label) labels[w] = label;
-          break;
-        }
-      }
-    });
-    if (!labels[0]) {
-      labels[0] = parseDay(sorted[0].date).toLocaleDateString("en-US", {
-        month: "short",
-      });
+    // One block per calendar month. Splitting on month boundaries inserts a
+    // visible gap between months and keeps each month's first day aligned
+    // with its weekday column.
+    const byMonth = new Map<string, HeatCell[]>();
+    for (const cell of sorted) {
+      const d = parseDay(cell.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const bucket = byMonth.get(key);
+      if (bucket) bucket.push(cell);
+      else byMonth.set(key, [cell]);
     }
+
+    let runningWeek = 0;
+    const months = Array.from(byMonth.entries()).map(([key, cells]) => {
+      const first = parseDay(cells[0].date);
+      const leading = mondayIndex(first);
+      const flat: (HeatCell | null)[] = [
+        ...Array.from({ length: leading }, () => null),
+        ...cells,
+      ];
+      while (flat.length % 7 !== 0) flat.push(null);
+      const weekCount = Math.max(1, flat.length / 7);
+      const weeks: (HeatCell | null)[][] = Array.from(
+        { length: weekCount },
+        (_, w) => flat.slice(w * 7, w * 7 + 7),
+      );
+      const block = {
+        key,
+        label: first.toLocaleDateString("en-US", { month: "short" }),
+        weeks,
+        startWeek: runningWeek,
+      };
+      runningWeek += weekCount;
+      return block;
+    });
 
     return (
       <div className={`four-wrap strip-${mode}`}>
         <div className="four-inner">
-          <div className="four-month-row" aria-hidden="true">
-            {labels.map((label, i) => (
-              <span key={i} className="four-month">
-                {label}
-              </span>
-            ))}
-          </div>
           <div className="four-body">
-            <div className="four-side" aria-hidden="true">
-              <span>Mon</span>
-              <span />
-              <span>Wed</span>
-              <span />
-              <span>Fri</span>
-              <span />
-              <span />
-            </div>
-            {weeks.map((week, wi) => (
-              <div
-                className={`four-week${
-                  mode === "year" && labels[wi] && wi > 0
-                    ? " month-start"
-                    : ""
-                }`}
-                key={wi}
-                style={{ animationDelay: `${Math.min(wi * 35, 600)}ms` }}
-              >
-                {week.map((cell, di) => {
-                  if (!cell) {
-                    return <span key={di} className="four-cell blank" />;
-                  }
-                  const order = wi * 7 + di;
-                  const lit = cell.value > 0 && !cell.future;
-                  return (
-                    <button
-                      type="button"
-                      key={cell.date}
-                      className={`four-cell${cell.future ? " future" : ""}${
-                        cell.date === todayIso ? " today" : ""
-                      }${lit ? " lit" : ""}`}
-                      style={{
-                        background: cell.future ? undefined : swatch(cell.level),
-                        animationDelay: `${Math.min(order * 7, 900)}ms`,
-                        ["--glow" as string]: lit
-                          ? `0 0 ${6 + cell.level * 3}px rgba(49, 187, 87, ${0.12 + cell.level * 0.06})`
-                          : undefined,
-                      }}
-                      onClick={() => open(cell)}
-                      onMouseEnter={(event) => showTip(event, cell)}
-                      onMouseLeave={() => setTip(null)}
-                      onFocus={(event) => showTip(event, cell)}
-                      onBlur={() => setTip(null)}
-                      aria-label={cellLabel(cell, noun, !!onSelectDay)}
-                      aria-disabled={cell.future}
-                      tabIndex={cell.future ? -1 : 0}
-                    />
-                  );
-                })}
+            <div className="four-side-wrap" aria-hidden="true">
+              <span className="four-side-spacer" />
+              <div className="four-side">
+                <span>Mon</span>
+                <span />
+                <span>Wed</span>
+                <span />
+                <span>Fri</span>
+                <span />
+                <span />
               </div>
-            ))}
+            </div>
+            <div className="four-months">
+              {months.map((month) => (
+                <div className="four-month-block" key={month.key}>
+                  <span className="four-month" aria-hidden="true">
+                    {month.label}
+                  </span>
+                  <div className="four-month-weeks">
+                    {month.weeks.map((week, wi) => (
+                      <div
+                        className="four-week"
+                        key={wi}
+                        style={{
+                          animationDelay: `${Math.min(
+                            (month.startWeek + wi) * 35,
+                            600,
+                          )}ms`,
+                        }}
+                      >
+                        {week.map((cell, di) => {
+                          if (!cell) {
+                            return (
+                              <span key={di} className="four-cell blank" />
+                            );
+                          }
+                          const order = (month.startWeek + wi) * 7 + di;
+                          const lit = cell.value > 0 && !cell.future;
+                          return (
+                            <button
+                              type="button"
+                              key={cell.date}
+                              className={`four-cell${
+                                cell.future ? " future" : ""
+                              }${
+                                cell.date === todayIso ? " today" : ""
+                              }${lit ? " lit" : ""}`}
+                              style={{
+                                background: cell.future
+                                  ? undefined
+                                  : swatch(cell.level),
+                                animationDelay: `${Math.min(
+                                  order * 7,
+                                  900,
+                                )}ms`,
+                                ["--glow" as string]: lit
+                                  ? `0 0 ${
+                                      6 + cell.level * 3
+                                    }px rgba(49, 187, 87, ${
+                                      0.12 + cell.level * 0.06
+                                    })`
+                                  : undefined,
+                              }}
+                              onClick={() => open(cell)}
+                              onMouseEnter={(event) => showTip(event, cell)}
+                              onMouseLeave={() => setTip(null)}
+                              onFocus={(event) => showTip(event, cell)}
+                              onBlur={() => setTip(null)}
+                              aria-label={cellLabel(
+                                cell,
+                                noun,
+                                !!onSelectDay,
+                              )}
+                              aria-disabled={cell.future}
+                              tabIndex={cell.future ? -1 : 0}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

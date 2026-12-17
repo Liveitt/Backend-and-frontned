@@ -4089,14 +4089,8 @@ ol {
   margin: 0 auto;
 }
 
-.four-month-row {
-  display: flex;
-  gap: 6px;
-  margin-left: 38px;
-}
-
 .four-month {
-  width: 26px;
+  height: 12px;
   overflow: visible;
   white-space: nowrap;
   font-size: 12px;
@@ -4113,6 +4107,18 @@ ol {
   align-items: flex-start;
 }
 
+.four-side-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.four-side-spacer {
+  display: block;
+  height: 12px;
+}
+
 .four-side {
   display: flex;
   flex-direction: column;
@@ -4121,6 +4127,23 @@ ol {
   flex-shrink: 0;
   padding-right: 4px;
   text-align: right;
+}
+
+.four-months {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.four-month-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.four-month-weeks {
+  display: flex;
+  gap: 6px;
 }
 
 .four-side span {
@@ -4205,18 +4228,13 @@ ol {
   outline-offset: 1px;
 }
 
-/* Full year: one continuous 53-week strip with month markers. */
+/* Full year: one compact strip, grouped into months with visible gaps. */
 .strip-year .four-inner {
   gap: 9px;
 }
 
-.strip-year .four-month-row {
-  gap: 3px;
-  margin-left: 35px;
-}
-
 .strip-year .four-month {
-  width: 13px;
+  height: 10.5px;
   font-size: 10.5px;
 }
 
@@ -4224,9 +4242,24 @@ ol {
   gap: 3px;
 }
 
+.strip-year .four-side-wrap {
+  gap: 9px;
+}
+
+.strip-year .four-side-spacer {
+  height: 10.5px;
+}
+
+.strip-year .four-months {
+  gap: 10px;
+}
+
+.strip-year .four-month-weeks {
+  gap: 3px;
+}
+
 .strip-year .four-week {
   gap: 3px;
-  position: relative;
 }
 
 .strip-year .four-side {
@@ -4246,21 +4279,8 @@ ol {
   border-radius: 4px;
 }
 
-/* Faint divider at the start of each month. */
-.strip-year .four-week.month-start::before {
-  content: "";
-  position: absolute;
-  left: -2px;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  border-radius: 1px;
-  background: rgba(233, 227, 217, 0.1);
-}
-
 @media (max-width: 1100px) {
-  .strip-year .four-cell,
-  .strip-year .four-month {
+  .strip-year .four-cell {
     width: 11px;
   }
 
@@ -4272,15 +4292,10 @@ ol {
   .strip-year .four-side span {
     line-height: 11px;
   }
-
-  .strip-year .four-month-row {
-    margin-left: 33px;
-  }
 }
 
 @media (max-width: 760px) {
-  .strip-year .four-cell,
-  .strip-year .four-month {
+  .strip-year .four-cell {
     width: 10px;
   }
 
@@ -4299,9 +4314,12 @@ ol {
     gap: 2px;
   }
 
-  .strip-year .four-month-row {
+  .strip-year .four-month-weeks {
     gap: 2px;
-    margin-left: 30px;
+  }
+
+  .strip-year .four-months {
+    gap: 8px;
   }
 }
 
