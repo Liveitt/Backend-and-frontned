@@ -372,7 +372,9 @@ def _page_url(page: PublicPage, base: str) -> str:
 
 def _set(pattern: str, replacement: str, document: str) -> str:
     """Replace the first match, leaving the document alone when it is absent."""
-    return re.sub(pattern, replacement, document, count=1, flags=re.S)
+    # A callable replacement keeps backslashes in the value literal instead
+    # of letting re.sub read them as group references.
+    return re.sub(pattern, lambda _match: replacement, document, count=1, flags=re.S)
 
 
 def _json_ld(page: PublicPage, url: str) -> dict | list[dict]:
@@ -532,7 +534,10 @@ def render(page: PublicPage, request: Request) -> str:
         match = re.search(pattern, document, flags=re.S)
         if match:
             tag = re.sub(
-                r'content="[^"]*"', f'content="{escaped}"', match.group(0), count=1
+                r'content="[^"]*"',
+                lambda _match: f'content="{escaped}"',
+                match.group(0),
+                count=1,
             )
             return document[: match.start()] + tag + document[match.end() :]
         attribute = "property" if "og:" in pattern else "name"

@@ -178,6 +178,17 @@ def _set_session_cookie(
     )
 
 
+def _clear_cookie(response: Response, name: str, request: Request | None) -> None:
+    """Expire a cookie with the same security attributes it was set with."""
+    response.delete_cookie(
+        name,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=_secure_cookie(request),
+    )
+
+
 def session_user(db: Session, token: str | None) -> User | None:
     if not token:
         return None
@@ -204,7 +215,11 @@ def _fail(reason: str, request: Request | None = None) -> RedirectResponse:
     # request_origin only returns a configured origin, so this cannot be
     # steered by a spoofed Host header.
     base = request_origin(request) if request is not None else frontend_url()
-    return RedirectResponse(f"{base}/?auth={reason}", status_code=302)
+    response = RedirectResponse(f"{base}/?auth={reason}", status_code=302)
+    # A failed callback must not leave the one-time state cookie behind for
+    # its remaining max-age.
+    _clear_cookie(response, STATE_COOKIE, request)
+    return response
 
 
 @router.get("/config")
@@ -403,7 +418,10 @@ def google_callback(
     email = str(info.get("email") or "").lower()[:200]
     if not sub or not email:
         return _fail("error", request)
-    if not bool(info.get("email_verified")):
+    # Require an explicit true: a string "false" (or any other truthy value)
+    # must not pass as a verified email.
+    verified = info.get("email_verified")
+    if not (verified is True or str(verified).strip().lower() == "true"):
         return _fail("unverified", request)
 
     allowed = _allowed_emails()
@@ -445,7 +463,7 @@ def google_callback(
     # this callback came from our own flow.
     response = RedirectResponse(f"{request_origin(request)}/app", status_code=302)
     _set_session_cookie(response, token, request)
-    response.delete_cookie(STATE_COOKIE, path="/")
+    _clear_cookie(response, STATE_COOKIE, request)
     audit(
         "auth.login",
         actor=user.email,
@@ -485,7 +503,7 @@ def logout_all(
     )
     db.commit()
     forget_all_sessions()
-    response.delete_cookie(COOKIE, path="/")
+    _clear_cookie(response, COOKIE, request)
     audit(
         "auth.logout_all",
         actor=user.email,
@@ -532,5 +550,5 @@ def logout(
             user_id=user.id if user else None,
             client=request.client.host if request.client else None,
         )
-    response.delete_cookie(COOKIE, path="/")
+    _clear_cookie(response, COOKIE, request)
     return {"ok": True}

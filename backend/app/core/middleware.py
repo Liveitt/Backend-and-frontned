@@ -64,6 +64,13 @@ def _request_id(scope: Scope) -> str:
     return uuid.uuid4().hex
 
 
+def _log_path(scope: Scope) -> str:
+    """Path safe for log lines: no control characters, bounded length."""
+    raw = str(scope.get("path") or "/")
+    clean = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in raw)[:300]
+    return clean or "/"
+
+
 def _valid_ip(value: str) -> str | None:
     """Normalise one address, or return None for anything that is not an IP."""
     try:
@@ -184,7 +191,7 @@ class RequestContextMiddleware:
             if too_large:
                 logger.warning(
                     "request body too large path=%s declared=%s",
-                    scope.get("path"),
+                    _log_path(scope),
                     declared[:20],
                 )
                 response = _json_response(
@@ -209,7 +216,7 @@ class RequestContextMiddleware:
             # instead of trusting an upstream proxy that may not exist
             # (the Docker image can be exposed directly).
             logger.warning(
-                "chunked request body rejected path=%s", scope.get("path")
+                "chunked request body rejected path=%s", _log_path(scope)
             )
             response = _json_response(
                 411,
@@ -246,7 +253,7 @@ class RequestContextMiddleware:
             logger.exception(
                 "unhandled error method=%s path=%s in %.1fms: %s",
                 scope.get("method"),
-                scope.get("path"),
+                _log_path(scope),
                 elapsed,
                 exc,
             )
@@ -269,7 +276,7 @@ class RequestContextMiddleware:
             status["code"] = 500
         finally:
             duration_ms = (time.perf_counter() - started) * 1000
-            path = str(scope.get("path") or "/")
+            path = _log_path(scope)
             quiet = path in _RATE_QUIET
             level = (
                 30
@@ -434,15 +441,15 @@ class RateLimitMiddleware:
             # Never log a raw IP: a short one-way reference is enough to
             # correlate repeated 429s without storing the address.
             client_ref = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-            request_id = _raw_header(scope, "x-request-id") or uuid.uuid4().hex
+            request_id = _request_id(scope)
             logger.warning(
                 "rate limit exceeded client_ref=%s path=%s",
                 client_ref,
-                path,
+                _log_path(scope),
                 extra={
                     "event": "http.rate_limited",
                     "client_ref": client_ref,
-                    "path": path,
+                    "path": _log_path(scope),
                 },
             )
             response = _json_response(
