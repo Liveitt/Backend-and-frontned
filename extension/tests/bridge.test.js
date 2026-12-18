@@ -23,13 +23,15 @@ const source = fs.readFileSync(path.join(__dirname, "..", "bridge.js"), "utf8");
 
 // Each scenario runs bridge.js in its own context so its top-level `const ext`
 // (and the module-level listeners/state) start fresh every time.
-function newBridge(hostname, pathname) {
+function newBridge(hostname, pathname, options = {}) {
   const runtimeCalls = [];
   const sentToPage = [];
   const handlers = {};
+  const origin = options.origin || `https://${hostname}`;
+  const backendUrl = options.backendUrl || "https://liveit.site";
 
   const win = {
-    location: { hostname, pathname, origin: `https://${hostname}` },
+    location: { hostname, pathname, origin },
     addEventListener(type, fn) {
       (handlers[type] || (handlers[type] = [])).push(fn);
     },
@@ -58,7 +60,7 @@ function newBridge(hostname, pathname) {
       runtime: {
         async sendMessage(message) {
           runtimeCalls.push(message);
-          return { ok: true, backendUrl: "https://liveit.site" };
+          return { ok: true, backendUrl };
         },
       },
     },
@@ -144,6 +146,40 @@ function newBridge(hostname, pathname) {
     bridge.runtimeCalls.length,
     0,
     "subdomains of the hosted domain are not trusted, regardless of path",
+  );
+
+  // 7. Loopback pages are only trusted when paired with a loopback backend on
+  //    the same port: another local dev server must not drive the extension.
+  bridge = newBridge("localhost", "/app/settings", {
+    origin: "http://localhost:8180",
+    backendUrl: "https://liveit.site",
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    0,
+    "a local page cannot drive an extension paired with the hosted backend",
+  );
+
+  bridge = newBridge("localhost", "/app/settings", {
+    origin: "http://localhost:8180",
+    backendUrl: "http://127.0.0.1:8180",
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-sync"),
+    "a loopback alias on the paired backend's port is trusted",
+  );
+
+  bridge = newBridge("localhost", "/app/settings", {
+    origin: "http://localhost:7180",
+    backendUrl: "http://localhost:8180",
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    0,
+    "a local page on a different port is not the paired backend",
   );
 
   console.log("bridge tests passed");

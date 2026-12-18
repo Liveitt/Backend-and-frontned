@@ -19,6 +19,20 @@ let configuredOrigin = null;
  * origin are trusted; a custom self-hosted dashboard can pair once from the
  * extension Settings.
  */
+function isLoopbackHost(host) {
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "[::1]" ||
+    host === "::1" ||
+    host.endsWith(".localhost")
+  );
+}
+
+function portOf(url) {
+  return url.port || (url.protocol === "https:" ? "443" : "80");
+}
+
 async function isTrustedPage() {
   const host = window.location.hostname.toLowerCase();
   if (HOSTED_HOSTS.has(host)) return true;
@@ -38,11 +52,27 @@ async function isTrustedPage() {
     }
   }
   if (!configuredOrigin) return false;
-  return (
-    window.location.origin === configuredOrigin ||
-    host === "localhost" ||
-    host === "127.0.0.1"
-  );
+  let page;
+  try {
+    page = new URL(window.location.origin);
+  } catch {
+    return false;
+  }
+  if (page.origin === configuredOrigin) return true;
+  // A self-hosted backend paired with the dashboard may be reached through
+  // any loopback alias, but only on the paired backend's own port. Another
+  // local server on a different port is a different origin and must not be
+  // able to drive the extension.
+  try {
+    const backend = new URL(configuredOrigin);
+    return (
+      isLoopbackHost(page.hostname) &&
+      isLoopbackHost(backend.hostname) &&
+      portOf(page) === portOf(backend)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // The Liveit dashboard asks for a fresh sync when it loads or refreshes.

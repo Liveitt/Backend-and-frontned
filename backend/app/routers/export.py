@@ -187,6 +187,7 @@ def export_data(
                 "start": row.start.isoformat(),
                 "end": row.end.isoformat(),
                 "minutes": row.minutes,
+                "seconds": row.seconds,
             }
             for row in browser_sessions
         ],

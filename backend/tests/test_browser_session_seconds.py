@@ -152,6 +152,15 @@ class BrowserSessionSecondsTest(unittest.TestCase):
             "the timeline reports the exact seconds back",
         )
 
+        export = self.client.get("/api/export?days=7")
+        self.assertEqual(export.status_code, 200, export.text)
+        export_sessions = export.json()["browser_sessions"]
+        self.assertEqual(
+            [session["seconds"] for session in export_sessions],
+            [10, 10, 10],
+            "backup export preserves exact session seconds, not a minute floor",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

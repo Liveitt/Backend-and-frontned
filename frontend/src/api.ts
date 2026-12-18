@@ -98,6 +98,13 @@ export async function downloadExport(days = 365): Promise<void> {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `liveit-export-${localTodayIso()}.json`;
+  anchor.rel = "noopener";
+  anchor.style.display = "none";
+  // Firefox only starts the download for an anchor attached to the document,
+  // and revoking the object URL in the same tick can cancel it before the
+  // download has read the blob.
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

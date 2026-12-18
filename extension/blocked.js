@@ -67,8 +67,12 @@ function remainingText() {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
+
 function urlForDomain(item) {
-  return `${item === "localhost" ? "http" : "https"}://${item}`;
+  const host = String(item || "").toLowerCase();
+  const loopback = loopbackHosts.has(host) || host.endsWith(".localhost");
+  return `${loopback ? "http" : "https"}://${item}`;
 }
 
 /** Where to send the tab when the block lifts. */

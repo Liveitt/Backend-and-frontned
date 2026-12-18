@@ -202,8 +202,12 @@ function downloadCsv(data: InsightsResponse) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `liveit-insights-${data.days}d-${data.end}.csv`;
+  anchor.rel = "noopener";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function InsightsPage() {

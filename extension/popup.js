@@ -150,10 +150,7 @@ stopFocus.addEventListener("click", async () => {
   stopFocus.disabled = false;
   stopFocus.textContent = "Stop focus now";
   if (!result?.ok) {
-    focusTimeLeft.textContent =
-      result?.reason === "not-paired"
-        ? "Connect this browser first"
-        : "Could not stop focus — try the dashboard";
+    focusTimeLeft.textContent = "Could not stop focus — try the dashboard";
   }
   await refresh();
 });
