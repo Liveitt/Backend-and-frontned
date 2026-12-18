@@ -200,7 +200,12 @@ export function FocusPage() {
             minutes,
             label: pending?.label ?? technique.name,
             started_at: localDateTimeIso(
-              clampFocusStartToWindow(rawStartedAt, minutes),
+              clampFocusStartToWindow(
+                rawStartedAt,
+                minutes,
+                Date.now(),
+                pending?.endAt ?? null,
+              ),
             ),
           }),
         });

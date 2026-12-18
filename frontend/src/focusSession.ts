@@ -26,13 +26,25 @@ export function focusStartOutsideWindow(
   return Math.abs(localDayNumber(now) - localDayNumber(startedAtMs)) > 2;
 }
 
-/** Keep a genuine block's minutes when its original start is too old to sync. */
+/**
+ * Keep a genuine block's minutes when its original start is too old to sync.
+ *
+ * Anchor to the block's real end when it is known (a completed block flushed
+ * later), so a visit finished two days ago is logged on the day it ended
+ * instead of being moved to the day the tab happened to reopen. If that
+ * anchored start is still outside the server window, fall back to ending now.
+ */
 export function clampFocusStartToWindow(
   startedAtMs: number,
   minutes: number,
   now = Date.now(),
+  endAtMs: number | null = null,
 ): number {
   if (!focusStartOutsideWindow(startedAtMs, now)) return startedAtMs;
+  if (endAtMs !== null && Number.isFinite(endAtMs)) {
+    const anchored = endAtMs - minutes * 60_000;
+    if (!focusStartOutsideWindow(anchored, now)) return anchored;
+  }
   return now - minutes * 60_000;
 }
 
@@ -233,7 +245,12 @@ export async function flushPendingFocus(): Promise<void> {
         minutes: pending.minutes,
         label: pending.label,
         started_at: localDateTimeIso(
-          clampFocusStartToWindow(rawStartedAt, pending.minutes),
+          clampFocusStartToWindow(
+            rawStartedAt,
+            pending.minutes,
+            Date.now(),
+            pending.endAt ?? null,
+          ),
         ),
       }),
     });

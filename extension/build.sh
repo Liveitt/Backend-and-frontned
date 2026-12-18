@@ -22,6 +22,10 @@ rm -f "$OUT/liveit-browser-extension.zip" "$OUT/liveit-firefox.zip" "$OUT/liveit
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 cp -r . "$TMP/ext"
+# Fixed timestamps keep the zips byte-identical when the sources have not
+# changed: a fresh mtime on every build made the tracked .zip files show as
+# modified in git, so every local deploy was stamped "<sha>-dirty".
+find "$TMP/ext" -exec touch -t 202001010000 {} +
 
 # Store build: only the hosted Liveit frontend/backend origin. Keep the
 # optional wildcards — a self-hosted backend is requested at runtime from the
@@ -83,10 +87,12 @@ with open(path, "w") as f:
     f.write("\n")
 EOF
 
-(cd "$TMP/ext" && zip -qr "$OUT/liveit-firefox.zip" . "${EXCLUDES[@]}")
+(cd "$TMP/ext" && find . -exec touch -t 202001010000 {} + \
+  && zip -q -X -r "$OUT/liveit-firefox.zip" . "${EXCLUDES[@]}")
 
 # Chrome/Edge package: service worker, and no Firefox-only manifest keys.
 cp "$TMP/manifest.release.json" "$TMP/ext/manifest.json"
+touch -t 202001010000 "$TMP/ext/manifest.json"
 python3 - "$TMP/ext/manifest.json" <<'EOF'
 import json, sys
 
@@ -99,7 +105,8 @@ with open(path, "w") as f:
     f.write("\n")
 EOF
 
-(cd "$TMP/ext" && zip -qr "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}")
+(cd "$TMP/ext" && find . -exec touch -t 202001010000 {} + \
+  && zip -q -X -r "$OUT/liveit-browser-extension.zip" . "${EXCLUDES[@]}")
 cp "$OUT/liveit-browser-extension.zip" "$OUT/liveit-chrome-extension.zip"
 
 # Never let a development origin slip into a published package.
