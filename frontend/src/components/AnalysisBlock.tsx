@@ -701,7 +701,7 @@ export function AnalysisBlock({
 
       <AnalysisChart
         title="Usage over time"
-        subtitle={`Minutes and check-ins · last ${data.days} {data.days === 1 ? "day" : "days"}`}
+        subtitle={`Minutes and check-ins · last ${data.days} ${data.days === 1 ? "day" : "days"}`}
         className="wide"
       >
         <ResponsiveContainer width="100%" height="100%">

@@ -504,18 +504,13 @@ def insights(
             }
         )
 
+    # Reuse the rows already fetched for ``all_days`` instead of running the
+    # same history query a second time on every insights request.
+    # Columns of all_days_stmt: day, focus, screen, focus_app, raw_screen.
     all_active_days = {
         row[0]
-        for row in db.execute(
-            select(
-                DailyStat.day,
-                DailyStat.raw_screen_minutes,
-                DailyStat.screen_minutes,
-                DailyStat.focus_app_minutes,
-                DailyStat.focus_minutes,
-            ).where(DailyStat.day <= today)
-        ).all()
-        if (row[1] or (row[2] + row[3]) or (row[4] or 0) > 0)
+        for row in all_days
+        if ((row[4] or 0) > 0 or (row[2] or 0) + (row[3] or 0) > 0 or (row[1] or 0) > 0)
     }
 
     patterns = build_patterns(

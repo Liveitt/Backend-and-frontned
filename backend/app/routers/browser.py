@@ -248,8 +248,13 @@ def ingest_browser(
     }
 
 
-def _minute_of_day(value: datetime, day: date, *, closing: bool = False) -> int:
-    if closing and value.date() > day:
+def _minute_of_day(value: datetime, day: date) -> int:
+    # Clamp to the clock position inside ``day``: a session that crosses
+    # midnight is stored under the day it started, so its start can fall on
+    # the previous day (minute 0) and its end on the next day (minute 1440).
+    if value.date() < day:
+        return 0
+    if value.date() > day:
         return 1440
     return min(1440, max(0, value.hour * 60 + value.minute))
 
@@ -458,9 +463,7 @@ def browser_report(
                     _minute_of_day(first_open, day) if first_open else None
                 ),
                 "last_close_minute": (
-                    _minute_of_day(last_close, day, closing=True)
-                    if last_close
-                    else None
+                    _minute_of_day(last_close, day) if last_close else None
                 ),
             }
         )
@@ -468,13 +471,16 @@ def browser_report(
     hourly_minutes = [0] * 24
     hourly_opens = [0] * 24
     for session in sessions:
-        hourly_opens[session.start.hour] += 1
+        open_minute = _minute_of_day(session.start, session.day)
+        hourly_opens[min(23, open_minute // 60)] += 1
         # Use the shared hour slicer so a visit crossing an hour boundary on
-        # a non-zero second offset keeps its whole-minute total.
-        for _slice_day, hour, minutes in hour_slices(
+        # a non-zero second offset keeps its whole-minute total. A spillover
+        # slice outside the selected window must not leak into its hours.
+        for slice_day, hour, minutes in hour_slices(
             session.start, session.end
         ):
-            hourly_minutes[hour] += minutes
+            if start <= slice_day <= today:
+                hourly_minutes[hour] += minutes
 
     hourly = [
         {"hour": hour, "minutes": hourly_minutes[hour], "opens": hourly_opens[hour]}
@@ -650,13 +656,13 @@ def browser_report(
     last_closed = max((session.end for session in sessions), default=None)
 
     day_first_opens = [
-        min(item.start.hour * 60 + item.start.minute for item in rows)
-        for rows in sessions_by_day.values()
+        min(_minute_of_day(item.start, day) for item in rows)
+        for day, rows in sessions_by_day.items()
         if rows
     ]
     day_last_closes = [
         max(
-            _minute_of_day(item.end, item.day, closing=True) for item in rows
+            _minute_of_day(item.end, item.day) for item in rows
         )
         for rows in sessions_by_day.values()
         if rows
@@ -713,7 +719,7 @@ def browser_report(
                         "start_minute": _minute_of_day(item.start, cursor),
                         "end_minute": max(
                             _minute_of_day(item.start, cursor) + 1,
-                            _minute_of_day(item.end, cursor, closing=True),
+                            _minute_of_day(item.end, cursor),
                         ),
                     }
                     for item in day_sessions
@@ -762,8 +768,8 @@ def browser_report(
         "has_data": True,
         "summary": {
             "total_minutes": total_minutes,
-            "sessions_total_minutes": sum(
-                session.minutes for session in sessions
+            "sessions_total_minutes": round_half_up(
+                sum(_session_minutes(session) for session in sessions)
             ),
             "daily_avg_minutes": round_half_up(total_seconds / (60 * days))
             if days

@@ -100,7 +100,7 @@ def _build(days: int) -> dict:
             "screen_minutes": _count(
                 session,
                 select(func.coalesce(func.sum(DailyStat.screen_minutes), 0)).where(
-                    DailyStat.day >= start_day
+                    DailyStat.day >= start_day, DailyStat.day <= today
                 ),
             ),
             "browser_seconds": _count(
