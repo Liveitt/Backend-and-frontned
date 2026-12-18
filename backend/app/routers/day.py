@@ -79,6 +79,8 @@ def _category_rows(apps: list[dict], total_app_minutes: int) -> list[dict]:
 
 @router.get("/day/{day}")
 def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
+    day_start = datetime.combine(day, time.min)
+    day_end = day_start + timedelta(days=1)
     stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
     apps_rows = db.scalars(
         select(AppUsage)
@@ -89,6 +91,14 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         select(AppSession)
         .where(AppSession.day == day)
         .order_by(AppSession.start.desc())
+    ).all()
+    # Sessions synced under the previous day can cross midnight into this
+    # one; include their after-midnight slices in the hourly chart.
+    spill_rows = db.scalars(
+        select(AppSession).where(
+            AppSession.day == day - timedelta(days=1),
+            AppSession.end > day_start,
+        )
     ).all()
     recent_sessions = session_rows[:12]
     hour_rows = db.scalars(
@@ -149,23 +159,23 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for hour in range(24)
     ]
 
-    day_start = datetime.combine(day, time.min)
-    day_end = day_start + timedelta(days=1)
     category_by_package = {app.package: app.category for app in apps_rows}
-    if session_rows:
+    for previous_app in db.scalars(
+        select(AppUsage).where(AppUsage.day == day - timedelta(days=1))
+    ).all():
+        category_by_package.setdefault(previous_app.package, previous_app.category)
+    all_sessions = list(session_rows) + list(spill_rows)
+    if all_sessions:
         hour_focus = [0] * 24
-        for session in session_rows:
+        for session in all_sessions:
             category = category_by_package.get(session.package, "Other")
             if not is_focus_app(session.package, category, allowed):
                 continue
-            clipped_start = max(session.start, day_start)
-            clipped_end = min(session.end, day_end)
-            if clipped_end <= clipped_start:
-                continue
-            for _slice_day, hour, minutes in hour_slices(
-                clipped_start, clipped_end
+            for slice_day, hour, minutes in hour_slices(
+                session.start, session.end
             ):
-                hour_focus[hour] += minutes
+                if slice_day == day:
+                    hour_focus[hour] += minutes
     else:
         # No app sessions to reclassify: keep the phone's hourly focus rows
         # instead of wiping them to zero.
@@ -194,7 +204,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for (_session_day, hour), minutes in parts.items():
             hour_focus[hour] += minutes
             manual_for_day += minutes
-    if session_rows or manual_for_day > 0:
+    if all_sessions or manual_for_day > 0:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly
         ]
@@ -206,6 +216,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             stat
             or apps_rows
             or session_rows
+            or spill_rows
             or manual_for_day > 0
             or any(
                 row.screen_minutes > 0 or row.focus_minutes > 0

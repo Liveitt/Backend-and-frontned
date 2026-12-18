@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
 from ..database import get_db
-from ..focus_split import focus_package_set, is_focus_app
+from ..focus_split import focus_package_set, hour_slices, is_focus_app
 from ..models import AppSession, AppUsage, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns
@@ -264,16 +264,10 @@ def _build_analysis(
     hourly_opens = [0] * 24
     for session in sessions:
         hourly_opens[session.start.hour] += 1
-        cursor = session.start
-        while cursor < session.end:
-            boundary = cursor.replace(minute=0, second=0, microsecond=0) + timedelta(
-                hours=1
-            )
-            slice_end = min(session.end, boundary)
-            hourly_minutes[cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for _slice_day, hour, minutes in hour_slices(
+            session.start, session.end
+        ):
+            hourly_minutes[hour] += minutes
 
     hourly = [
         {"hour": hour, "minutes": hourly_minutes[hour], "opens": hourly_opens[hour]}

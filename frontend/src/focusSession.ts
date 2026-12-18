@@ -4,6 +4,37 @@ import { localDateTimeIso } from "./utils";
 const PENDING_KEY = "liveit.focus.pending";
 const PAUSED_KEY = "liveit.focus.paused";
 const MAX_ATTEMPTS = 3;
+const DAY_MS = 86_400_000;
+
+function localDayNumber(ms: number): number {
+  const date = new Date(ms);
+  return Math.round(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS,
+  );
+}
+
+/**
+ * The backend refuses a focus block whose start date is more than two local
+ * days away (phantom-session guard). Paused timers and pending logs can
+ * outlive that window when a tab is closed over a long break, so callers use
+ * these helpers to avoid posting a timestamp the server will always reject.
+ */
+export function focusStartOutsideWindow(
+  startedAtMs: number,
+  now = Date.now(),
+): boolean {
+  return Math.abs(localDayNumber(now) - localDayNumber(startedAtMs)) > 2;
+}
+
+/** Keep a genuine block's minutes when its original start is too old to sync. */
+export function clampFocusStartToWindow(
+  startedAtMs: number,
+  minutes: number,
+  now = Date.now(),
+): number {
+  if (!focusStartOutsideWindow(startedAtMs, now)) return startedAtMs;
+  return now - minutes * 60_000;
+}
 
 export interface PendingFocus {
   /** Epoch ms when the focus block ends. */
@@ -193,13 +224,16 @@ export async function flushPendingFocus(): Promise<void> {
       );
       if (lock.ends_at_epoch_ms == null) return;
     }
+    const rawStartedAt =
+      pending?.startedAt ??
+      (pending?.endAt != null ? pending.endAt - pending.minutes * 60_000 : Date.now() - pending.minutes * 60_000);
     await api("/focus-sessions", {
       method: "POST",
       body: JSON.stringify({
         minutes: pending.minutes,
         label: pending.label,
         started_at: localDateTimeIso(
-          pending.startedAt ?? pending.endAt - pending.minutes * 60_000,
+          clampFocusStartToWindow(rawStartedAt, pending.minutes),
         ),
       }),
     });

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..rounding import round_half_up
 from ..core.audit import audit
 from ..database import get_db
+from ..focus_split import focus_session_daily, focus_session_hourly
 from ..models import DailyStat, FocusSession, Profile
 from ..scope import (
     ensure_profile,
@@ -129,9 +130,17 @@ def focus_stats(
     day_start = datetime.combine(start, time.min)
     day_end = datetime.combine(today + timedelta(days=1), time.min)
 
+    # Pull sessions that could overlap the window: a block started the day
+    # before `start` can still cross midnight into it, and a block started
+    # today can spill past `today`. Slices outside [start, today] are clipped
+    # below so totals, the daily series, hourly buckets and weekdays all
+    # describe the requested window (and never count tomorrow's minutes).
     sessions = db.scalars(
         select(FocusSession)
-        .where(FocusSession.started_at >= day_start, FocusSession.started_at < day_end)
+        .where(
+            FocusSession.started_at >= day_start - timedelta(days=1),
+            FocusSession.started_at < day_end,
+        )
         .order_by(FocusSession.started_at)
     ).all()
     stats = db.scalars(
@@ -146,47 +155,43 @@ def focus_stats(
     )
     by_hour = [0] * 24
     by_weekday = [0] * 7
+    visible_sessions: list[FocusSession] = []
+    total_minutes = 0
     for session in sessions:
-        day = session.started_at.date()
-        by_day[day]["sessions"] += 1
+        daily_parts = {
+            day_key: minutes
+            for day_key, minutes in focus_session_daily(
+                session.started_at, session.minutes
+            ).items()
+            if start <= day_key <= today
+        }
+        hourly_parts = focus_session_hourly(
+            session.started_at, session.minutes, start, today
+        )
+        if not daily_parts:
+            continue
+        visible_sessions.append(session)
+        session_minutes = sum(daily_parts.values())
+        total_minutes += session_minutes
         label = session.label or "Focus"
         by_technique[label]["sessions"] += 1
-        by_technique[label]["minutes"] += session.minutes
-        # Slice the block across the hours (and week days) it actually
-        # spanned: crediting the whole thing to the start hour made a
-        # 120-minute block started at 13:59 read as a 13:00-only hour.
-        cursor = session.started_at
-        block_end = cursor + timedelta(minutes=session.minutes)
-        per_day_seconds: dict[date, float] = defaultdict(float)
-        while cursor < block_end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(block_end, boundary)
-            seconds = (slice_end - cursor).total_seconds()
-            spanned = int(seconds // 60)
-            per_day_seconds[cursor.date()] += seconds
-            by_hour[cursor.hour] += spanned
-            by_weekday[cursor.date().weekday()] += spanned
-            cursor = slice_end
-        # Split the session's rounded minutes across the days it touched,
-        # keeping sum(daily) equal to total_minutes.
-        parts = {
-            day_key: int(seconds // 60)
-            for day_key, seconds in per_day_seconds.items()
-        }
-        diff = session.minutes - sum(parts.values())
-        if diff and parts:
-            last_key = max(parts)
-            parts[last_key] += diff
-        for day_key, minutes in parts.items():
+        by_technique[label]["minutes"] += session_minutes
+        # Count the block on the day it started when that day is in the
+        # window; a block carried in from the previous day is counted on its
+        # first day inside the window so active_days includes it.
+        session_day = session.started_at.date()
+        if not (start <= session_day <= today):
+            session_day = min(daily_parts)
+        by_day[session_day]["sessions"] += 1
+        for day_key, minutes in daily_parts.items():
             by_day[day_key]["minutes"] += minutes
+        for (day_key, hour), minutes in hourly_parts.items():
+            by_hour[hour] += minutes
+            by_weekday[day_key.weekday()] += minutes
 
-    total_minutes = sum(session.minutes for session in sessions)
     active_days = len(by_day)
     best_day = max(by_day.items(), key=lambda item: item[1]["minutes"], default=None)
-    recent = list(reversed(sessions[-10:]))
+    recent = list(reversed(visible_sessions[-10:]))
 
     daily = [
         {
@@ -220,20 +225,20 @@ def focus_stats(
         "days": days,
         "start": start.isoformat(),
         "end": today.isoformat(),
-        "has_data": bool(sessions or stats),
+        "has_data": bool(visible_sessions or stats),
         "summary": {
             "total_minutes": total_minutes,
-            "sessions": len(sessions),
+            "sessions": len(visible_sessions),
             "active_days": active_days,
-            "avg_session_minutes": round_half_up(total_minutes / len(sessions))
-            if sessions
+            "avg_session_minutes": round_half_up(total_minutes / len(visible_sessions))
+            if visible_sessions
             else 0,
             "avg_daily_minutes": round_half_up(total_minutes / days) if days else 0,
             "avg_active_day_minutes": round_half_up(total_minutes / active_days)
             if active_days
             else 0,
             "longest_session_minutes": max(
-                (session.minutes for session in sessions), default=0
+                (session.minutes for session in visible_sessions), default=0
             ),
             "best_day": {
                 "date": best_day[0].isoformat(),

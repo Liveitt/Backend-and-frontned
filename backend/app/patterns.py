@@ -1,5 +1,6 @@
 from collections import defaultdict
 from .rounding import round_half_up
+from .focus_split import hour_slices
 from datetime import date, datetime, timedelta
 from statistics import median
 
@@ -44,19 +45,11 @@ def _session_hourly(
 ) -> dict[tuple[date, int], int]:
     hourly: dict[tuple[date, int], int] = defaultdict(int)
     for _day, start, end, _minutes in sessions:
-        cursor = start
-        while cursor < end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(end, boundary)
-            # Bucket by the slice's own date: a session crossing midnight must
-            # not credit its after-midnight minutes to the day it started.
-            hourly[(cursor.date(), cursor.hour)] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        # Bucket by the slice's own date: a session crossing midnight must
+        # not credit its after-midnight minutes to the day it started. The
+        # helper keeps the leftover minute so hour buckets sum to the block.
+        for slice_day, hour, minutes in hour_slices(start, end):
+            hourly[(slice_day, hour)] += minutes
     return hourly
 
 

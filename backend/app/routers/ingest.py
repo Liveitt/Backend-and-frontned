@@ -251,14 +251,17 @@ def ingest_usage(
     if derived is not None:
         derived = {key: min(60, value) for key, value in derived.items()}
 
-    def _spillover(session_rows, categories):
+    def _spillover(session_rows, categories, source_day=day):
         spill: dict[tuple[date, int], int] = defaultdict(int)
         for row in session_rows:
             category = categories.get(row.package, "Other")
             if not is_focus_app(row.package, category, allowed):
                 continue
             for slice_day, hour, minutes in hour_slices(row.start, row.end):
-                if slice_day != day and abs((slice_day - day).days) <= 1:
+                if (
+                    slice_day != source_day
+                    and abs((slice_day - source_day).days) <= 1
+                ):
                     spill[(slice_day, hour)] += minutes
         return {key: min(60, value) for key, value in spill.items()}
 
@@ -301,6 +304,57 @@ def ingest_usage(
                 )
             )
 
+        # Replacing today's hourly rows must not erase the cross-midnight
+        # spillover from yesterday's stored sessions. Those minutes were
+        # added to this day's clock hours when yesterday synced, and are not
+        # part of today's own payload.
+        previous_day = day - timedelta(days=1)
+        previous_sessions = db.scalars(
+            select(AppSession).where(
+                AppSession.day == previous_day,
+                AppSession.user_id == user_id,
+            )
+        ).all()
+        if previous_sessions:
+            previous_categories = {
+                row.package: row.category
+                for row in db.scalars(
+                    select(AppUsage).where(
+                        AppUsage.day == previous_day,
+                        AppUsage.user_id == user_id,
+                    )
+                ).all()
+            }
+            spill_in = {
+                key: value
+                for key, value in _spillover(
+                    previous_sessions, previous_categories, previous_day
+                ).items()
+                if key[0] == day
+            }
+            for (_spill_day, hour), minutes in spill_in.items():
+                existing = db.scalar(
+                    select(HourlyStat).where(
+                        HourlyStat.day == day,
+                        HourlyStat.hour == hour,
+                        HourlyStat.user_id == user_id,
+                    )
+                )
+                if existing is None:
+                    db.add(
+                        HourlyStat(
+                            user_id=user_id,
+                            day=day,
+                            hour=hour,
+                            focus_minutes=min(60, minutes),
+                            screen_minutes=0,
+                        )
+                    )
+                else:
+                    existing.focus_minutes = min(
+                        60, (existing.focus_minutes or 0) + minutes
+                    )
+
     # A session crossing midnight contributes focus to the following day's
     # clock hours too; apply only the delta against the previous spillover so
     # that day's own synced focus is preserved. This runs whenever sessions
@@ -335,8 +389,8 @@ def ingest_usage(
                         )
                     )
             else:
-                existing.focus_minutes = max(
-                    0, (existing.focus_minutes or 0) + delta
+                existing.focus_minutes = min(
+                    60, max(0, (existing.focus_minutes or 0) + delta)
                 )
 
     if payload.sessions is not None:

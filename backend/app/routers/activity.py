@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
 from ..database import gather, get_db
-from ..focus_split import focus_package_set, is_focus_app
+from ..focus_split import (
+    focus_package_set,
+    focus_session_hourly,
+    hour_slices,
+    is_focus_app,
+)
 from ..models import (
     AppSession,
     AppUsage,
@@ -246,12 +251,18 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
     by_key = {(row.day, row.hour): row for row in hour_rows}
 
     sessions = db.scalars(
-        select(AppSession).where(AppSession.day >= start, AppSession.day <= today)
+        select(AppSession).where(
+            AppSession.day >= start - timedelta(days=1),
+            AppSession.day <= today,
+        )
     ).all()
     category_by_package = {
         row.package: row.category
         for row in db.scalars(
-            select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
+            select(AppUsage).where(
+                AppUsage.day >= start - timedelta(days=1),
+                AppUsage.day <= today,
+            )
         ).all()
     }
     focus_by_day: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
@@ -259,43 +270,28 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
         category = category_by_package.get(session.package, "Other")
         if not is_focus_app(session.package, category, allowed):
             continue
-        cursor = session.start
-        while cursor < session.end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(session.end, boundary)
-            # Slice by the bucket's own day so midnight-crossing sessions do
-            # not credit after-midnight minutes to the previous day.
-            focus_by_day[cursor.date()][cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        # Slice by the bucket's own day/hour so midnight-crossing sessions
+        # credit the right day and keep every whole minute.
+        for slice_day, hour, minutes in hour_slices(session.start, session.end):
+            if start <= slice_day <= today:
+                focus_by_day[slice_day][hour] += minutes
 
     # Manual focus-timer minutes are focus time but never phone screen time,
     # so they raise the hourly focus value without lowering the phone total.
     manual_by_day: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
     manual_sessions = db.scalars(
         select(FocusSession).where(
-            FocusSession.started_at >= datetime.combine(start, time.min),
+            FocusSession.started_at
+            >= datetime.combine(start - timedelta(days=1), time.min),
             FocusSession.started_at
             < datetime.combine(today + timedelta(days=1), time.min),
         )
     ).all()
     for session in manual_sessions:
-        cursor = session.started_at
-        end = cursor + timedelta(minutes=session.minutes)
-        while cursor < end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(end, boundary)
-            manual_by_day[cursor.date()][cursor.hour] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for (day_key, hour), minutes in focus_session_hourly(
+            session.started_at, session.minutes, start, today
+        ).items():
+            manual_by_day[day_key][hour] += minutes
 
     # Sessions only exist for days the tracker sliced; days without them
     # must keep the phone's own hourly focus instead of reading zero.

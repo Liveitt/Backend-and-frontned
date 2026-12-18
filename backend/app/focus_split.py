@@ -72,26 +72,33 @@ def focus_session_hourly(
 ) -> dict[tuple[date, int], int]:
     """Split a manual focus session into per-day/hour whole minutes.
 
-    Each day's total matches ``manual_focus_minutes`` (floored overlap with
-    that calendar day), and each day's hourly slices sum to that same total.
-    Boundary days can be filtered with ``first_day``/``last_day`` inclusive.
+    Slices are computed over the *whole* session before filtering so a block
+    that crosses midnight on a non-zero second offset does not lose its
+    leftover minute once per day — the sum always equals the session's
+    ``minutes``. Boundary days can be filtered with ``first_day``/``last_day``
+    inclusive.
     """
     end = started_at + timedelta(minutes=int(minutes or 0))
     result: dict[tuple[date, int], int] = defaultdict(int)
-    day = started_at.date()
-    last = end.date()
-    while day <= last:
-        day_start = datetime.combine(day, time.min)
-        day_end = day_start + timedelta(days=1)
-        overlap_start = max(started_at, day_start)
-        overlap_end = min(end, day_end)
-        if overlap_end > overlap_start and (
-            (first_day is None or day >= first_day)
-            and (last_day is None or day <= last_day)
-        ):
-            for slice_day, hour, value in hour_slices(overlap_start, overlap_end):
-                result[(slice_day, hour)] += value
-        day += timedelta(days=1)
+    for slice_day, hour, value in hour_slices(started_at, end):
+        if first_day is not None and slice_day < first_day:
+            continue
+        if last_day is not None and slice_day > last_day:
+            continue
+        result[(slice_day, hour)] += value
+    return dict(result)
+
+
+def focus_session_daily(started_at: datetime, minutes: int) -> dict[date, int]:
+    """Whole minutes per calendar day for a manual focus session.
+
+    Uses the same whole-session slicing as ``focus_session_hourly`` so the
+    daily and hourly totals always reconcile, including across midnight.
+    """
+    end = started_at + timedelta(minutes=int(minutes or 0))
+    result: dict[date, int] = defaultdict(int)
+    for slice_day, _hour, value in hour_slices(started_at, end):
+        result[slice_day] += value
     return dict(result)
 
 
@@ -106,13 +113,9 @@ def manual_focus_minutes(
 ) -> int:
     day_start = datetime.combine(day, time.min)
     day_end = day_start + timedelta(days=1)
-    statement = select(FocusSession.started_at, FocusSession.minutes).where(
-        FocusSession.started_at < day_end,
-        FocusSession.started_at + timedelta(minutes=0) < day_end,
-    )
     # SQLite/Postgres cannot portably add a dynamic interval in SQL, so pull
     # sessions that started on this day or could overlap it from the previous
-    # day and sum the overlap in Python.
+    # day and sum this day's share in Python.
     statement = select(FocusSession.started_at, FocusSession.minutes).where(
         FocusSession.started_at >= day_start - timedelta(days=1),
         FocusSession.started_at < day_end,
@@ -121,11 +124,7 @@ def manual_focus_minutes(
         statement = statement.where(FocusSession.user_id == user_id)
     total = 0
     for started_at, minutes in db.execute(statement).all():
-        end = started_at + timedelta(minutes=int(minutes or 0))
-        overlap_start = max(started_at, day_start)
-        overlap_end = min(end, day_end)
-        if overlap_end > overlap_start:
-            total += int((overlap_end - overlap_start).total_seconds() // 60)
+        total += focus_session_daily(started_at, int(minutes or 0)).get(day, 0)
     return max(0, total)
 
 
@@ -165,17 +164,10 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             FocusSession.user_id == profile.user_id
         )
     ).all():
-        cursor = started_at
-        end = cursor + timedelta(minutes=int(minutes or 0))
-        while cursor < end:
-            next_midnight = datetime.combine(
-                cursor.date() + timedelta(days=1), time.min
-            )
-            slice_end = min(end, next_midnight)
-            manual_by_day[cursor.date()] += int(
-                (slice_end - cursor).total_seconds() // 60
-            )
-            cursor = slice_end
+        for session_day, value in focus_session_daily(
+            started_at, int(minutes or 0)
+        ).items():
+            manual_by_day[session_day] += value
 
     stat_days = {stat.day for stat in stats}
     for stat in stats:
@@ -185,19 +177,22 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             # No per-app detail to reclassify; preserve stored screen totals
             # but still apply manual focus overlap (including cross-midnight).
             stat.raw_screen_minutes = stat.raw_screen_minutes or stat.screen_minutes
-            stat.focus_minutes = min(
-                1440, (stat.focus_app_minutes or 0) + manual
-            )
+            stored_focus_app = min(1440, stat.focus_app_minutes or 0)
+            stat.focus_app_minutes = stored_focus_app
+            stat.focus_minutes = min(1440, stored_focus_app + manual)
             stat.score = focus_score(
                 stat.focus_minutes,
                 stat.screen_minutes,
                 stat.distractions,
             )
             continue
-        focus_app = sum(
-            app.minutes
-            for app in apps
-            if is_focus_app(app.package, app.category, allowed)
+        focus_app = min(
+            1440,
+            sum(
+                app.minutes
+                for app in apps
+                if is_focus_app(app.package, app.category, allowed)
+            ),
         )
         raw = stat.raw_screen_minutes or stat.screen_minutes
         if not raw:
@@ -207,7 +202,7 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
         stat.raw_screen_minutes = raw
         stat.focus_app_minutes = focus_app
         stat.screen_minutes = max(0, raw - focus_app)
-        stat.focus_minutes = focus_app + manual
+        stat.focus_minutes = min(1440, focus_app + manual)
         stat.distractions = sum(
             app.opens
             for app in apps
@@ -267,25 +262,17 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             focus_session = is_focus_app(
                 package, category_by_package.get(package, "Other"), allowed
             )
-            cursor = start
-            while cursor < end:
-                boundary = (
-                    cursor.replace(minute=0, second=0, microsecond=0)
-                    + timedelta(hours=1)
-                )
-                slice_end = min(end, boundary)
-                slice_day = cursor.date()
+            for slice_day, hour, value in hour_slices(start, end):
                 days_with_sessions.add(slice_day)
                 if focus_session:
-                    focus_by_key[(slice_day, cursor.hour)] += int(
-                        (slice_end - cursor).total_seconds() // 60
-                    )
-                cursor = slice_end
+                    focus_by_key[(slice_day, hour)] += value
         for row in hourly_rows:
             # Days without sessions keep the phone's own split — there is
             # nothing to reclassify from.
             if row.day in days_with_sessions:
-                row.focus_minutes = focus_by_key.get((row.day, row.hour), 0)
+                row.focus_minutes = min(
+                    60, focus_by_key.get((row.day, row.hour), 0)
+                )
 
 
 def recompute_daily_stats(db: Session, user_id: int | None = None) -> None:

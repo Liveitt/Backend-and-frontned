@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
 from ..database import gather, get_db
-from ..focus_split import focus_package_set, is_focus_app
+from ..focus_split import focus_package_set, hour_slices, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns, late_hours
@@ -47,16 +47,9 @@ def _duration(minutes: int) -> str:
 def _late_session_minutes(session: AppSession, late_set: set[int]) -> int:
     """Minutes of one session that fall inside the configured late window."""
     total = 0
-    cursor = session.start
-    while cursor < session.end:
-        boundary = (
-            cursor.replace(minute=0, second=0, microsecond=0)
-            + timedelta(hours=1)
-        )
-        slice_end = min(session.end, boundary)
-        if cursor.hour in late_set:
-            total += int((slice_end - cursor).total_seconds() // 60)
-        cursor = slice_end
+    for _slice_day, hour, minutes in hour_slices(session.start, session.end):
+        if hour in late_set:
+            total += minutes
     return total
 
 

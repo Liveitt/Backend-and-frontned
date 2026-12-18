@@ -31,8 +31,10 @@ import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api } from "../api";
 import {
+  clampFocusStartToWindow,
   clearPausedFocus,
   clearPendingFocus,
+  focusStartOutsideWindow,
   notifyFocusComplete,
   readPausedFocus,
   readPendingFocus,
@@ -119,20 +121,35 @@ export function FocusPage() {
   // start until that extension is actually present in this browser.
   const extensionBlocked = platform.isDesktop && extension.status !== "installed";
 
-  const [initialPaused] = useState(readPausedFocus);
-  const [techniqueId, setTechniqueId] = useState(() =>
-    initialPaused &&
-    TECHNIQUES.some((item) => item.id === initialPaused.techniqueId)
-      ? initialPaused.techniqueId
-      : "pomodoro",
+  const [initialPaused] = useState(() => {
+    const stored = readPausedFocus();
+    if (!stored) return null;
+    const technique = TECHNIQUES.find(
+      (item) => item.id === stored.techniqueId,
+    );
+    if (!technique) {
+      // A technique removed in a newer build must not pair its stored
+      // countdown with the fallback Pomodoro duration/phase.
+      clearPausedFocus();
+      return null;
+    }
+    const fullSeconds =
+      (stored.phase === "focus" ? technique.focus : technique.break) * 60;
+    return {
+      ...stored,
+      secondsLeft: Math.min(stored.secondsLeft, fullSeconds),
+    };
+  });
+  const [techniqueId, setTechniqueId] = useState(
+    () => initialPaused?.techniqueId ?? "pomodoro",
   );
-  const [phase, setPhase] = useState<"focus" | "break">(() =>
-    initialPaused?.phase === "break" ? "break" : "focus",
+  const [phase, setPhase] = useState<"focus" | "break">(
+    () => initialPaused?.phase ?? "focus",
   );
   const initialTechnique =
     TECHNIQUES.find((item) => item.id === techniqueId) ?? TECHNIQUES[0];
   const [secondsLeft, setSecondsLeft] = useState(() => {
-    if (initialPaused?.secondsLeft) return initialPaused.secondsLeft;
+    if (initialPaused) return initialPaused.secondsLeft;
     return (
       (phase === "focus" ? initialTechnique.focus : initialTechnique.break) *
       60
@@ -141,7 +158,9 @@ export function FocusPage() {
   const [paused, setPaused] = useState(() => Boolean(initialPaused));
   // Original start of the current focus block, kept across pauses and
   // reloads so a resumed block is logged where it began, not where it resumed.
-  const startedAt = useRef<number | null>(initialPaused?.startedAt ?? null);
+  const startedAt = useRef<number | null>(
+    initialPaused?.phase === "focus" ? (initialPaused.startedAt ?? null) : null,
+  );
   const [running, setRunning] = useState(false);
   const [rounds, setRounds] = useState(0);
   const completing = useRef(false);
@@ -169,17 +188,19 @@ export function FocusPage() {
       blockStartedAt: number | null = null,
     ) => {
       try {
+        const rawStartedAt =
+          pending?.startedAt ??
+          blockStartedAt ??
+          (pending?.endAt != null
+            ? pending.endAt - minutes * 60_000
+            : Date.now() - minutes * 60_000);
         await api("/focus-sessions", {
           method: "POST",
           body: JSON.stringify({
             minutes,
             label: pending?.label ?? technique.name,
             started_at: localDateTimeIso(
-              pending?.startedAt ??
-                blockStartedAt ??
-                (pending?.endAt != null
-                  ? pending.endAt - minutes * 60_000
-                  : Date.now() - minutes * 60_000),
+              clampFocusStartToWindow(rawStartedAt, minutes),
             ),
           }),
         });
@@ -484,7 +505,14 @@ export function FocusPage() {
     if (secondsLeft <= 0) setSecondsLeft(remaining);
     const resuming = paused;
     if (phase === "focus") {
-      if (!resuming || startedAt.current === null) {
+      if (
+        !resuming ||
+        startedAt.current === null ||
+        focusStartOutsideWindow(startedAt.current)
+      ) {
+        // Keep the elapsed-before-pause time when re-anchoring a stale pause
+        // so the logged block still lasts `technique.focus` minutes ending
+        // when the resumed countdown finishes.
         startedAt.current = resuming
           ? Date.now() - (technique.focus * 60_000 - remaining * 1000)
           : Date.now();

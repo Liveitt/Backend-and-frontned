@@ -3,11 +3,12 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..focus_split import focus_session_daily
 from ..models import DailyStat, DayPlan, FocusSession, Goal
 from ..scope import current_user_id
 from ..scoring import focus_score
@@ -287,46 +288,44 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
         db.refresh(created)
         return created
 
-    # A block that runs past local midnight belongs to BOTH days. The
-    # authoritative manual_focus_minutes splits on exactly this boundary, so the
-    # write must too — otherwise the number shown right after finishing (whole
-    # block on the start day) silently drops on the next recompute, and the
-    # after-midnight minutes appear in no day's stat until then.
-    block_end = started_at + timedelta(minutes=minutes)
-    midnight = datetime.combine(today + timedelta(days=1), datetime.min.time())
-
-    def whole_minutes(a: datetime, b: datetime) -> int:
-        return int(max(0.0, (b - a).total_seconds()) // 60)
-
-    pre = whole_minutes(started_at, min(block_end, midnight))
-    post = whole_minutes(midnight, block_end) if block_end > midnight else 0
-
-    stat = get_or_create_stat(today)
-    if pre > 0:
-        db.execute(
-            update(DailyStat)
-            .where(DailyStat.id == stat.id)
-            .values(focus_minutes=DailyStat.focus_minutes + pre)
-        )
-    next_stat = None
-    if post > 0:
-        next_day = (midnight).date()
-        next_stat = get_or_create_stat(next_day)
-        db.execute(
-            update(DailyStat)
-            .where(DailyStat.id == next_stat.id)
-            .values(focus_minutes=DailyStat.focus_minutes + post)
-        )
-    db.flush()
-    for row in (stat, next_stat):
-        if row is None:
+    # A block that runs past local midnight belongs to BOTH days, in the
+    # same day/hour split the reports use (see focus_split.hour_slices), so
+    # the number shown right after finishing never drifts on recompute.
+    parts = focus_session_daily(started_at, minutes)
+    touched: dict[date, DailyStat] = {}
+    for stat_day, add_minutes in sorted(parts.items()):
+        if add_minutes <= 0:
             continue
+        row = get_or_create_stat(stat_day)
+        # Atomic increment, capped at a full day: two focus blocks finishing
+        # together must not lose one, and manual focus on top of all-day phone
+        # focus must not push the stored total past 1440.
+        capped = case(
+            (
+                DailyStat.focus_minutes + add_minutes > 1440,
+                1440,
+            ),
+            else_=DailyStat.focus_minutes + add_minutes,
+        )
+        db.execute(
+            update(DailyStat)
+            .where(DailyStat.id == row.id)
+            .values(focus_minutes=capped)
+        )
+        touched[stat_day] = row
+    db.flush()
+    for row in touched.values():
         db.refresh(row)
         row.score = focus_score(
             row.focus_minutes or 0,
             row.screen_minutes or 0,
             row.distractions or 0,
         )
+    stat = touched.get(today)
+    if stat is None:
+        # Defensive: `parts` always covers the start day for minutes >= 1.
+        stat = get_or_create_stat(today)
+        db.refresh(stat)
     session = FocusSession(
         user_id=user_id,
         label=payload.label,
