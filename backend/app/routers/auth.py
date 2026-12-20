@@ -11,6 +11,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
@@ -445,6 +446,21 @@ def google_callback(
                 client=request.client.host if request.client else None,
             )
             return _fail("email_taken", request)
+    else:
+        # The account is known by its Google identity, but the Google email
+        # now matches another account's address. Writing it would break the
+        # unique email constraint (a 500 on sign-in); refuse instead.
+        conflict = db.scalar(
+            select(User).where(User.email == email, User.id != user.id)
+        )
+        if conflict is not None:
+            audit(
+                "auth.sub_conflict",
+                actor=email,
+                method="google",
+                client=request.client.host if request.client else None,
+            )
+            return _fail("email_taken", request)
     if user is None:
         user = User(google_sub=sub, email=email)
         db.add(user)
@@ -455,7 +471,19 @@ def google_callback(
     picture = info.get("picture")
     user.picture = str(picture)[:500] if picture else None
     user.last_login = utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two sign-ins raced to claim the same email or identity. Roll back
+        # and fail cleanly instead of returning a 500 from the callback.
+        db.rollback()
+        audit(
+            "auth.sub_conflict",
+            actor=email,
+            method="google",
+            client=request.client.host if request.client else None,
+        )
+        return _fail("email_taken", request)
     db.refresh(user)
 
     token = _create_session(db, user)

@@ -148,6 +148,40 @@ class EmailTakeoverTest(unittest.TestCase):
         self.assertIn(auth_mod.COOKIE, response.cookies)
         self.assertEqual(self._victim_sub(), VICTIM_SUB)
 
+    def test_known_account_cannot_claim_another_accounts_email(self) -> None:
+        # A signed-in Google identity whose Google email changed to an address
+        # another account already owns must be refused, not hit a 500 on the
+        # unique email constraint.
+        other_email = f"other-{self.suffix}@example.com"
+        with SessionLocal() as db:
+            db.add(
+                User(
+                    google_sub=f"google-sub-other-{self.suffix}",
+                    email=other_email,
+                    name="Other",
+                )
+            )
+            db.commit()
+        response = self._callback(
+            {
+                "sub": VICTIM_SUB,
+                "email": other_email,
+                "email_verified": True,
+                "name": "Owner",
+            }
+        )
+        self.assertEqual(response.status_code, 302, response.text)
+        self.assertTrue(
+            response.headers["location"].endswith("/?auth=email_taken"),
+            response.headers["location"],
+        )
+        self.assertNotIn(auth_mod.COOKIE, response.cookies)
+        with SessionLocal() as db:
+            victim = db.query(User).filter(User.google_sub == VICTIM_SUB).one()
+            self.assertEqual(victim.email, EMAIL)
+            other = db.query(User).filter(User.email == other_email).one()
+            self.assertEqual(other.google_sub, f"google-sub-other-{self.suffix}")
+
     def test_new_identity_creates_account(self) -> None:
         new_email = f"fresh-{self.suffix}@example.com"
         response = self._callback(
