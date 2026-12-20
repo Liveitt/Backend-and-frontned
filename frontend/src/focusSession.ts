@@ -165,7 +165,10 @@ export function readPendingFocus(): PendingFocus | null {
     const parsed = JSON.parse(raw) as Partial<PendingFocus>;
     if (
       typeof parsed.endAt !== "number" ||
+      !Number.isFinite(parsed.endAt) ||
       typeof parsed.minutes !== "number" ||
+      !Number.isFinite(parsed.minutes) ||
+      parsed.minutes <= 0 ||
       (parsed.startedAt !== undefined &&
         (typeof parsed.startedAt !== "number" ||
           !Number.isFinite(parsed.startedAt)))
@@ -215,13 +218,17 @@ export function notifyFocusComplete(minutes: number, label: string): void {
  * focus history, streaks and goal days missed it. The app shell runs this
  * on a short interval; a block that has not finished yet is left alone.
  */
+let flushing = false;
+
 export async function flushPendingFocus(): Promise<void> {
+  if (flushing) return;
   const pending = readPendingFocus();
   if (!pending || Date.now() < pending.endAt) return;
   if ((pending.attempts ?? 0) >= MAX_ATTEMPTS) {
     clearPendingFocus();
     return;
   }
+  flushing = true;
   // Clear before posting so a second tab cannot log the same block too.
   clearPendingFocus();
   // Only a block that already completed or whose live lock we confirmed may
@@ -268,11 +275,16 @@ export async function flushPendingFocus(): Promise<void> {
     // only ever here for a block whose deadline has passed. Mark it completed
     // only once the lock check succeeded (or it already had): a later stop
     // must not make a genuinely finished block look like an early stop, but a
-    // failed lock read must still be re-checked.
-    rememberPendingFocus({
-      ...pending,
-      completed: confirmedActive,
-      attempts: (pending.attempts ?? 0) + 1,
-    });
+    // failed lock read must still be re-checked. Do not overwrite a newer
+    // focus block if the user already started one while this request failed.
+    if (readPendingFocus() === null) {
+      rememberPendingFocus({
+        ...pending,
+        completed: confirmedActive,
+        attempts: (pending.attempts ?? 0) + 1,
+      });
+    }
+  } finally {
+    flushing = false;
   }
 }

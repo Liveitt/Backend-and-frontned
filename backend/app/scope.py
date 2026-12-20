@@ -105,15 +105,25 @@ def non_secret_placeholder() -> str:
     return f"hashed_{secrets.token_hex(16)}"
 
 
-def issue_device_token(db: Session, user_id: int, name: str) -> tuple[Device, str]:
+def issue_device_token(
+    db: Session,
+    user_id: int,
+    name: str,
+    *,
+    expires_in: timedelta | None = None,
+) -> tuple[Device, str]:
     raw = new_device_token()
+    ttl = (
+        expires_in
+        if expires_in is not None
+        else timedelta(days=settings.DEVICE_TOKEN_DAYS)
+    )
     device = Device(
         user_id=user_id,
         name=(name.strip() or "Device")[:80],
         token_hash=hash_token(raw),
         token_hint=token_hint(raw),
-        expires_at=utcnow()
-        + timedelta(days=settings.DEVICE_TOKEN_DAYS),
+        expires_at=utcnow() + ttl,
     )
     db.add(device)
     db.commit()

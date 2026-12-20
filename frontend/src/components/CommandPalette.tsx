@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { lockBodyScroll, unlockBodyScroll } from "../scrollLock";
 import { useFocusTrap } from "../hooks";
@@ -374,7 +375,7 @@ export function CommandPalette() {
 
   let cursor = -1;
 
-  return (
+  return createPortal(
     <div
       className="command-backdrop"
       onMouseDown={() => setOpen(false)}
@@ -476,6 +477,7 @@ export function CommandPalette() {
           <span className="command-foot-brand">liveit quick search</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -33,12 +33,21 @@ export function ExtensionPage() {
   const detected = extension.status === "installed";
   const [linkState, setLinkState] = useState<LinkState>("checking");
   const linked = linkState === "paired";
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const connect = async (quiet = false) => {
     setLinkState("checking");
     // Manual retries bypass the failure backoff — the person is asking
     // for it — while the automatic pairing above still waits it out.
     const result = await ensureExtensionPaired(user?.email ?? null, true);
+    if (!mounted.current) return;
     if (result === "paired") {
       setLinkState("paired");
       if (!quiet) toast("Browser connected — tracking starts now");
@@ -231,7 +240,7 @@ export function ExtensionPage() {
                         className="btn btn-primary"
                         href={primary.href}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                       >
                         <ExternalLink size={14} /> {primary.label}
                       </a>
@@ -249,7 +258,7 @@ export function ExtensionPage() {
                         className="btn"
                         href={secondary.href}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                       >
                         <ExternalLink size={14} /> {secondary.label}
                       </a>
@@ -309,7 +318,7 @@ export function ExtensionPage() {
                   <a
                     href={FIREFOX_ADDON_URL}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Liveit page on Mozilla Add-ons
                   </a>
@@ -340,7 +349,7 @@ export function ExtensionPage() {
                   <a
                     href={CHROME_STORE_URL}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Liveit page on the Chrome Web Store
                   </a>

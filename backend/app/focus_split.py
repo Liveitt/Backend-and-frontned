@@ -176,7 +176,9 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
         if not apps:
             # No per-app detail to reclassify; preserve stored screen totals
             # but still apply manual focus overlap (including cross-midnight).
-            stat.raw_screen_minutes = stat.raw_screen_minutes or stat.screen_minutes
+            stat.raw_screen_minutes = stat.raw_screen_minutes or (
+                (stat.screen_minutes or 0) + (stat.focus_app_minutes or 0)
+            )
             stored_focus_app = min(1440, stat.focus_app_minutes or 0)
             stat.focus_app_minutes = stored_focus_app
             stat.focus_minutes = min(1440, stored_focus_app + manual)
@@ -194,7 +196,9 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
                 if is_focus_app(app.package, app.category, allowed)
             ),
         )
-        raw = stat.raw_screen_minutes or stat.screen_minutes
+        raw = stat.raw_screen_minutes or (
+            (stat.screen_minutes or 0) + (stat.focus_app_minutes or 0)
+        )
         if not raw:
             raw = sum(app.minutes for app in apps)
         raw = min(1440, max(raw, focus_app))

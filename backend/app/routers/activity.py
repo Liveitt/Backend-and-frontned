@@ -297,8 +297,8 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
     # must keep the phone's own hourly focus instead of reading zero.
     days_with_sessions: set[date] = set()
     for session in sessions:
-        cursor_day = session.start.date()
-        last_day = session.end.date()
+        cursor_day = max(start, session.start.date())
+        last_day = min(today, session.end.date())
         while cursor_day <= last_day:
             days_with_sessions.add(cursor_day)
             cursor_day += timedelta(days=1)
@@ -315,8 +315,9 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
                 value = session_focus + manual
                 screen = max(0, phone - session_focus)
             else:
-                value = (stat.focus_minutes if stat else 0) + manual
-                screen = phone
+                hourly_focus = stat.focus_minutes if stat else 0
+                value = hourly_focus + manual
+                screen = max(0, phone - hourly_focus)
             hours.append(
                 {
                     "date": day.isoformat(),

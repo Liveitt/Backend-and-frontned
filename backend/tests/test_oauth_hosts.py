@@ -10,9 +10,11 @@ Run from `backend/`:
     .venv/bin/python -m unittest tests.test_oauth_hosts
 """
 
+import io
 import os
 import tempfile
 import unittest
+import urllib.error
 from dataclasses import replace
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
@@ -230,6 +232,26 @@ class OAuthHostTest(unittest.TestCase):
         query = _query(response)
         self.assertEqual(query["redirect_uri"], [f"{CANONICAL}{CALLBACK}"])
         self.assertIsNotNone(response.cookies.get("liveit_oauth_state"))
+
+    def test_preflight_detects_http_400_redirect_mismatch(self) -> None:
+        """Google returns HTTP 400 on redirect_uri_mismatch; HTTPError must not fail open."""
+        err = urllib.error.HTTPError(
+            url="https://accounts.google.com/signin/oauth/error?authError=x",
+            code=400,
+            msg="Bad Request",
+            hdrs=None,
+            fp=io.BytesIO(b"Error 400: redirect_uri_mismatch"),
+        )
+        with mock.patch(
+            "app.routers.auth.urllib.request.urlopen", side_effect=err
+        ):
+            self.assertFalse(
+                auth._redirect_uri_registered(f"{CUSTOM}{CALLBACK}")
+            )
+
+    def test_empty_frontend_url_falls_back_to_default(self) -> None:
+        with mock.patch.dict(os.environ, {"FRONTEND_URL": ""}, clear=False):
+            self.assertEqual(auth.frontend_url(), "http://localhost:8180")
 
 
 if __name__ == "__main__":

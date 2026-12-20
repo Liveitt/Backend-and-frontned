@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+/**
+ * Proves blocked.js validates release URLs strictly, formats IPv6 loopback
+ * hosts cleanly, sends force:true on "Check again", and never leaves the
+ * "Check again" button stuck disabled when no release URL is present.
+ *
+ * Run from extension/:  node tests/blocked.test.js
+ */
+
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(
+  path.join(__dirname, "..", "blocked.js"),
+  "utf8",
+);
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function makeElement(id) {
+  const listeners = {};
+  return {
+    id,
+    textContent: "",
+    href: "",
+    disabled: false,
+    className: "",
+    children: [],
+    replaceChildren() {
+      this.children = [];
+    },
+    appendChild(child) {
+      this.children.push(child);
+    },
+    addEventListener(type, fn) {
+      listeners[type] = fn;
+    },
+    async click() {
+      if (listeners.click) await listeners.click();
+    },
+  };
+}
+
+function loadBlocked(search, focusReply) {
+  const elements = new Map();
+  for (const id of [
+    "domain",
+    "domainNote",
+    "label",
+    "countdown",
+    "allowed",
+    "allowedCount",
+    "dashboard",
+    "check",
+  ]) {
+    elements.set(id, makeElement(id));
+  }
+
+  const sent = [];
+  const replaced = [];
+  const win = {
+    location: {
+      search,
+      replace(url) {
+        replaced.push(url);
+      },
+    },
+    setInterval() {
+      return 1;
+    },
+  };
+  const doc = {
+    title: "",
+    visibilityState: "visible",
+    getElementById(id) {
+      return elements.get(id) || null;
+    },
+    createElement(tag) {
+      return makeElement(tag);
+    },
+  };
+  const ext = {
+    runtime: {
+      async sendMessage(message) {
+        sent.push(message);
+        return typeof focusReply === "function" ? focusReply(message) : focusReply;
+      },
+    },
+    storage: {
+      onChanged: {
+        addListener() {},
+      },
+    },
+  };
+
+  const sandbox = {
+    window: win,
+    document: doc,
+    browser: ext,
+    URL,
+    URLSearchParams,
+    Date,
+    Number,
+    String,
+    Array,
+    Math,
+    Promise,
+    Set,
+    console,
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: "blocked.js" });
+  return { elements, sent, replaced };
+}
+
+(async () => {
+  // 1. Malformed/non-origin return param falls back cleanly to blockedDomain,
+  //    and bare IPv6 loopback "::1" is bracketed to a valid http://[::1] URL.
+  let page = loadBlocked("?domain=::1&return=https:javascript:alert(1)", {
+    active: false,
+    allowedDomains: [],
+    backendUrl: "https://liveit.site",
+  });
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["http://[::1]"],
+    "malformed return falls back to properly bracketed IPv6 loopback URL",
+  );
+
+  // 2. Valid return origin is preserved as origin only (no path/query leak).
+  page = loadBlocked("?domain=example.com&return=https://example.com:8443/secret", {
+    active: false,
+    allowedDomains: [],
+    backendUrl: "https://liveit.site",
+  });
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://example.com:8443"],
+    "releaseUrl normalizes return to its http(s) origin",
+  );
+
+  // 3. Clicking "Check again" sends force:true, and even if opened without
+  //    domain/return when focus is inactive, the button is not stuck disabled.
+  page = loadBlocked("", {
+    active: false,
+    allowedDomains: [],
+    backendUrl: "https://liveit.site",
+  });
+  await flush();
+  await flush();
+  page.sent.length = 0;
+  await page.elements.get("check").click();
+  assert.strictEqual(
+    page.sent[0]?.force,
+    true,
+    "Check again requests a forced refresh",
+  );
+  assert.strictEqual(
+    page.elements.get("check").disabled,
+    false,
+    "Check again button is re-enabled when no redirect target exists",
+  );
+  assert.strictEqual(page.elements.get("check").textContent, "Check again");
+
+  console.log("blocked tests passed");
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -26,7 +26,11 @@ import { ToastProvider } from "./components/Toast";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { NetworkStatus } from "./components/NetworkStatus";
 import { PageSkeleton } from "./components/States";
-import { ensureExtensionPaired } from "./extension";
+import {
+  ensureExtensionPaired,
+  isSameOriginWindowMessage,
+  postExtensionMessage,
+} from "./extension";
 import { flushPendingFocus } from "./focusSession";
 
 /**
@@ -225,7 +229,7 @@ function Shell() {
     const pair = (force = false) =>
       ensureExtensionPaired(account, force).then((result) => {
         if (alive && result === "paired") {
-          window.postMessage({ type: "liveit-sync-now" }, "*");
+          postExtensionMessage({ type: "liveit-sync-now" });
         }
         return result;
       });
@@ -244,7 +248,7 @@ function Shell() {
     // with 401/403. Re-pair this browser once, automatically, instead of
     // leaving the user with "Sync didn't finish" forever.
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window) return;
+      if (!isSameOriginWindowMessage(event)) return;
       if (event.data?.type !== "liveit-sync-done") return;
       const reason = String(event.data?.reason || "");
       if (

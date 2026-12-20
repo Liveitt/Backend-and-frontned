@@ -58,17 +58,22 @@ def _first_last_open(sessions: list[AppSession]) -> tuple[int | None, int | None
     for session in sessions:
         by_day[session.day].append(session)
     firsts = [
-        min(item.start.hour * 60 + item.start.minute for item in rows)
-        for rows in by_day.values()
+        min(
+            0
+            if item.start.date() < day
+            else item.start.hour * 60 + item.start.minute
+            for item in rows
+        )
+        for day, rows in by_day.items()
     ]
     lasts = [
         max(
             1440
-            if item.end.date() > item.day
+            if item.end.date() > day
             else item.end.hour * 60 + item.end.minute
             for item in rows
         )
-        for rows in by_day.values()
+        for day, rows in by_day.items()
     ]
     avg_first = round_half_up(sum(firsts) / len(firsts)) if firsts else None
     avg_last = round_half_up(sum(lasts) / len(lasts)) if lasts else None

@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -24,6 +25,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMessage(null), 2600);
   }, []);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
   return (
     <ToastContext.Provider value={push}>

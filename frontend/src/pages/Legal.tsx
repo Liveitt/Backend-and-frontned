@@ -235,7 +235,7 @@ export function PrivacyPage() {
           <a
             href="https://policies.google.com/privacy"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             privacy policy
           </a>
@@ -672,7 +672,7 @@ export function CookiePolicyPage() {
           <a
             href="https://policies.google.com/technologies/cookies"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             Google cookie policy
           </a>{" "}

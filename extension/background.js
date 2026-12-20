@@ -197,10 +197,12 @@ function normalizeStoredSessions(sessions) {
   if (!Array.isArray(sessions)) return;
   for (const session of sessions) {
     if (typeof session.start === "string" && session.start.endsWith("Z")) {
-      session.start = localIso(Date.parse(session.start));
+      const parsed = Date.parse(session.start);
+      if (Number.isFinite(parsed)) session.start = localIso(parsed);
     }
     if (typeof session.end === "string" && session.end.endsWith("Z")) {
-      session.end = localIso(Date.parse(session.end));
+      const parsed = Date.parse(session.end);
+      if (Number.isFinite(parsed)) session.end = localIso(parsed);
     }
   }
 }
@@ -245,7 +247,10 @@ function hostOf(url) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+    const host = parsed.hostname
+      .replace(/^www\./i, "")
+      .replace(/\.+$/, "")
+      .toLowerCase();
     return host || null;
   } catch {
     return null;
@@ -296,6 +301,20 @@ async function setSettings(partial) {
 }
 
 let settingsChain = Promise.resolve();
+
+async function clearTokenIfMatches(expectedToken) {
+  // Compare-and-clear inside settingsChain so a stale 401/403 from an old
+  // sync can never wipe a fresh token that liveit-pair saved meanwhile.
+  const run = settingsChain.then(async () => {
+    const current = await getSettings();
+    if (!current.token || current.token !== expectedToken) return false;
+    const next = { ...current, token: "", account: "" };
+    await ext.storage.local.set({ [SETTINGS_KEY]: next });
+    return true;
+  });
+  settingsChain = run.catch(() => undefined);
+  return run;
+}
 
 let deviceIdTask = null;
 
@@ -554,21 +573,25 @@ async function getFocusLock(force = false) {
 
 function focusAllows(host, focus, settings, url) {
   if (!focus?.active) return true;
-  if (isDashboardHost(host, settings)) return true;
-  // The dashboard may be opened through any loopback alias (localhost,
-  // 127.0.0.1, [::1]) while the paired backendUrl names another one.
-  // Exempt a loopback target only when the backend is also on loopback
-  // and serves that same port, so any other local server stays blocked.
-  if (url && isLoopbackHost(host) && isLoopbackHost(hostOf(settings.backendUrl))) {
-    try {
-      const target = new URL(url);
-      const backend = new URL(settings.backendUrl);
-      const portOf = (parsed) =>
-        parsed.port || (parsed.protocol === "https:" ? "443" : "80");
-      if (portOf(target) === portOf(backend)) return true;
-    } catch {
-      /* fall through to the allowlist */
+  if (url && isLoopbackHost(host)) {
+    // The dashboard may be opened through any loopback alias (localhost,
+    // 127.0.0.1, [::1]) while the paired backendUrl names another one.
+    // Exempt a loopback target only when the backend is also on loopback
+    // and serves that same port, so any other local server (even on the same
+    // loopback hostname like localhost:5173) stays blocked unless allowlisted.
+    if (isLoopbackHost(hostOf(settings.backendUrl))) {
+      try {
+        const target = new URL(url);
+        const backend = new URL(settings.backendUrl);
+        const portOf = (parsed) =>
+          parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+        if (portOf(target) === portOf(backend)) return true;
+      } catch {
+        /* fall through to the allowlist */
+      }
     }
+  } else if (isDashboardHost(host, settings)) {
+    return true;
   }
   return (focus.allowedDomains || []).some((domain) =>
     domainMatches(host, domain),
@@ -710,7 +733,16 @@ function updateDay(day, mutate) {
  * never be uploaded under a token that belongs to someone else.
  */
 let trackingEpoch = 0;
-let credentialChanging = false;
+let credentialChangeCount = 0;
+
+function beginCredentialChange() {
+  credentialChangeCount += 1;
+  trackingEpoch += 1;
+}
+
+function endCredentialChange() {
+  credentialChangeCount = Math.max(0, credentialChangeCount - 1);
+}
 
 function clearLocalBrowsingRecords() {
   return chainDayWrites(async () => {
@@ -768,8 +800,7 @@ async function updateBadge() {
   // The toolbar badge always represents today, even when an old day is being
   // synced or flushed after midnight.
   const day = dayKey();
-  const data = await readDay(day);
-  const current = await readCurrent();
+  const { data, current } = await readDaySnapshot(day);
   // Sum milliseconds before rounding: adding rounded per-site minutes
   // over-counted short visits (five 40-second sites became 5m, not 3m).
   let totalMs = Object.values(data.sites).reduce(
@@ -889,8 +920,13 @@ async function flush(endMs = Date.now()) {
   }
   const touchedDays = new Set(segments.map((segment) => segment.day));
 
+  let flushed = false;
   if (segments.length === 0) {
-    await writeCurrent(null);
+    await chainDayWrites(async () => {
+      if (epoch !== trackingEpoch) return;
+      await writeCurrent(null);
+      flushed = true;
+    });
   } else {
     // Book every touched day and clear the live session in ONE storage.set.
     // A separate clear could be lost if the worker was killed in between, and
@@ -951,8 +987,10 @@ async function flush(endMs = Date.now()) {
       }
       writes[CURRENT_KEY] = null;
       await ext.storage.local.set(writes);
+      flushed = true;
     });
   }
+  if (!flushed) return;
   // Always paint today's badge: flushing a post-midnight segment that ended
   // before midnight must not show yesterday's total after 00:00.
   try {
@@ -964,6 +1002,7 @@ async function flush(endMs = Date.now()) {
   // (the moment the tab closed or lost focus) waited for the next minute
   // alarm — and never reached the server at all when the browser was closed
   // right after.
+  if (epoch !== trackingEpoch) return;
   for (const day of touchedDays) {
     void scheduleSync(day).catch(() => {});
   }
@@ -974,7 +1013,10 @@ async function start(host, label, category, now = Date.now(), options = {}) {
   await flush(now);
   if (epoch !== trackingEpoch) return;
   const day = dayKey(new Date(now));
-  await updateDay(day, (data) => {
+  let wrote = false;
+  await chainDayWrites(async () => {
+    if (epoch !== trackingEpoch) return;
+    const data = await readDay(day);
     const site = data.sites[host] || {
       domain: host,
       label,
@@ -990,16 +1032,20 @@ async function start(host, label, category, now = Date.now(), options = {}) {
     if (options.countOpen !== false) site.opens += 1;
     data.sites[host] = site;
     data.changedAt = Date.now();
+    await ext.storage.local.set({
+      [`${DAY_PREFIX}${day}`]: data,
+      [CURRENT_KEY]: {
+        domain: host,
+        label,
+        category,
+        start: now,
+        lastSeen: now,
+        countsOpen: options.countOpen !== false,
+      },
+    });
+    wrote = true;
   });
-  await writeCurrent({
-    domain: host,
-    label,
-    category,
-    start: now,
-    lastSeen: now,
-    countsOpen: options.countOpen !== false,
-  });
-  await updateBadge();
+  if (wrote) await updateBadge();
 }
 
 let queue = Promise.resolve();
@@ -1052,6 +1098,7 @@ function scheduleSync(day = dayKey()) {
 }
 
 async function tick() {
+  const epoch = trackingEpoch;
   const current = await readCurrent();
   const today = dayKey();
   let resumedHost = null;
@@ -1060,11 +1107,19 @@ async function tick() {
     // The visit continues across midnight: book the time split, then
     // restart it on the new day without counting a second "open" for a
     // site the person never left (same rule as the missed-alarm gap).
+    // If the screen is locked, close at lastSeen so locked time does not
+    // spill into the new day.
     resumedHost = current.domain;
-    await flush(Date.now());
+    const rolloverIdle = await idleState();
+    await flush(
+      rolloverIdle === "locked"
+        ? current.lastSeen || current.start
+        : Date.now(),
+    );
     // Do not await the network here: this runs inside the tracking queue.
-    void syncDay(dayKey(new Date(current.start))).catch(() => {});
-    await writeCurrent(null);
+    if (epoch === trackingEpoch) {
+      void syncDay(dayKey(new Date(current.start))).catch(() => {});
+    }
   } else if (current && Date.now() - current.lastSeen > 120_000) {
     // The worker slept or an alarm was missed, not a new visit. If the
     // machine is locked, the gap was screen-locked time and must not count.
@@ -1125,13 +1180,21 @@ async function tick() {
     return;
   }
 
-  const latest = await readCurrent();
-  if (latest && latest.domain === active.host) {
-    latest.lastSeen = Date.now();
-    await writeCurrent(latest);
+  let refreshed = false;
+  await chainDayWrites(async () => {
+    if (epoch !== trackingEpoch) return;
+    const latest = await readCurrent();
+    if (latest && latest.domain === active.host) {
+      latest.lastSeen = Date.now();
+      await writeCurrent(latest);
+      refreshed = true;
+    }
+  });
+  if (refreshed) {
     await updateBadge();
     return;
   }
+  if (epoch !== trackingEpoch) return;
 
   await start(active.host, active.label, active.category, Date.now(), {
     countOpen: active.host !== resumedHost,
@@ -1180,7 +1243,7 @@ function syncDay(day = dayKey()) {
 }
 
 async function performSync(day = dayKey()) {
-  if (credentialChanging) {
+  if (credentialChangeCount > 0) {
     return { ok: false, reason: "credential-changing" };
   }
   const epoch = trackingEpoch;
@@ -1199,6 +1262,7 @@ async function performSync(day = dayKey()) {
       // Drop them rather than uploading another account's browsing.
       await clearLocalBrowsingRecords();
       await ext.storage.local.remove(DATA_OWNER_KEY);
+      void updateBadge().catch(() => {});
       return { ok: false, reason: "account-mismatch" };
     }
   }
@@ -1292,17 +1356,27 @@ async function performSync(day = dayKey()) {
     return { ok: false, reason: "empty" };
   }
 
-  const sessions = [...data.sessions].map((session) => ({
-    domain: clampDomain(session.domain),
-    label: clampLabel(session.label || session.domain),
-    start: session.start,
-    end: session.end,
-    minutes: Math.min(1440, Math.max(1, Math.round(session.minutes || 1))),
-    seconds:
-      typeof session.seconds === "number"
-        ? Math.min(172800, Math.max(1, Math.round(session.seconds)))
-        : null,
-  }));
+  const sessions = [...data.sessions]
+    .filter(
+      (session) =>
+        session &&
+        clampDomain(session.domain) &&
+        typeof session.start === "string" &&
+        typeof session.end === "string" &&
+        Number.isFinite(Date.parse(session.start)) &&
+        Number.isFinite(Date.parse(session.end)),
+    )
+    .map((session) => ({
+      domain: clampDomain(session.domain),
+      label: clampLabel(session.label || session.domain),
+      start: session.start,
+      end: session.end,
+      minutes: Math.min(1440, Math.max(1, Math.round(Number(session.minutes) || 1))),
+      seconds:
+        typeof session.seconds === "number" && Number.isFinite(session.seconds)
+          ? Math.min(172800, Math.max(1, Math.round(session.seconds)))
+          : null,
+    }));
   if (live && liveMs > 0) {
     sessions.push({
       domain: clampDomain(live.domain),
@@ -1317,7 +1391,7 @@ async function performSync(day = dayKey()) {
   if (!settings.token) {
     return { ok: false, reason: "missing-token" };
   }
-  if (credentialChanging || epoch !== trackingEpoch) {
+  if (credentialChangeCount > 0 || epoch !== trackingEpoch) {
     return { ok: false, reason: "credential-changed" };
   }
 
@@ -1345,12 +1419,9 @@ async function performSync(day = dayKey()) {
     );
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        // Only clear the token this request actually used: a slow sync can
-        // finish after the dashboard paired a fresh token, and clearing
-        // blindly wiped the new pairing (repeated unpair/re-pair loops).
-        const latest = await getSettings();
-        if (latest.token && latest.token === settings.token) {
-          await setSettings({ token: "", account: "" });
+        // Only clear the token this request actually used, checked atomically
+        // inside settingsChain so a slow sync can never wipe a fresh pairing.
+        if (await clearTokenIfMatches(settings.token)) {
           // Never leave a block active after the session is gone: the
           // emergency stop would refuse without a token.
           await clearFocusLock();
@@ -1379,14 +1450,18 @@ async function performSync(day = dayKey()) {
       };
     }
     // Stamp the sync only if nothing changed while the request was in
-    // flight. Writing the pre-fetch snapshot back used to revert minutes
-    // flush() had added meanwhile — they were already sent and then lost
-    // locally, so the next sync re-uploaded the corrupted aggregate.
-    await updateDay(day, (latest) => {
-      if ((latest.changedAt || 0) <= snapshotChangedAt) {
-        latest.lastSync = Date.now();
-      }
-    });
+    // flight and the credential epoch is still the same. Writing into a new
+    // account's cleared storage would create a phantom day or skip its sync.
+    if (epoch === trackingEpoch) {
+      await chainDayWrites(async () => {
+        if (epoch !== trackingEpoch) return;
+        const latest = await readDay(day);
+        if ((latest.changedAt || 0) <= snapshotChangedAt) {
+          latest.lastSync = Date.now();
+          await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: latest });
+        }
+      });
+    }
     await updateBadge();
     return {
       ok: true,
@@ -1407,9 +1482,8 @@ async function status() {
   // next poll shows the fresh state.
   const focus = await peekFocusLock();
   void refreshFocusLock().catch(() => undefined);
-  const current = await readCurrent();
   const day = dayKey();
-  const data = await readDay(day);
+  const { data, current } = await readDaySnapshot(day);
   const siteMap = new Map(
     Object.values(data.sites).map((site) => [
       site.domain,
@@ -1537,14 +1611,15 @@ function requestUpdateCheckOnce() {
       return;
     }
     let settled = false;
+    let timer = null;
     const finish = (value) => {
       if (settled) return;
       settled = true;
+      if (timer !== null) clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => finish({ status: "timeout" }), 15_000);
+    timer = setTimeout(() => finish({ status: "timeout" }), 15_000);
     const done = (result) => {
-      clearTimeout(timer);
       if (typeof result === "string") finish({ status: result });
       else if (result && typeof result.status === "string") finish(result);
       else finish({ status: "unknown" });
@@ -1555,7 +1630,6 @@ function requestUpdateCheckOnce() {
         maybe.then(done, () => finish({ status: "error" }));
       }
     } catch {
-      clearTimeout(timer);
       finish({ status: "error" });
     }
   });
@@ -1692,7 +1766,9 @@ function isDashboardUrl(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-    if (!url.pathname.startsWith("/app")) return false;
+    if (url.pathname !== "/app" && !url.pathname.startsWith("/app/")) {
+      return false;
+    }
     const host = url.hostname.toLowerCase();
     if (DASHBOARD_HOSTS.has(host)) return true;
     // Unpacked development builds pair with the local dashboard.
@@ -1751,10 +1827,12 @@ ext.runtime.onStartup.addListener(() => {
     const current = await readCurrent();
     if (current) await flush(current.lastSeen || current.start);
     await tick();
-  }).finally(() => {
-    void scheduleSync().catch(() => {});
-    void syncUnsyncedDays().catch(() => {});
-  });
+  })
+    .catch(() => {})
+    .finally(() => {
+      void scheduleSync().catch(() => {});
+      void syncUnsyncedDays().catch(() => {});
+    });
 });
 
 if (ext.runtime.onUpdateAvailable?.addListener) {
@@ -1772,10 +1850,13 @@ ext.alarms.onAlarm.addListener((alarm) => {
     void pruneDays().catch(() => {});
   }
   if (alarm.name === FOCUS_ALARM) {
-    enqueue(async () => {
-      await getFocusLock(true);
-      await tick();
-    });
+    // Keep the network fetch off the tracking queue so a slow or offline
+    // backend cannot stall tab switches or cached focus blocks for 10 s.
+    void getFocusLock(true)
+      .catch(() => undefined)
+      .finally(() => {
+        scheduleTick();
+      });
   }
   if (alarm.name === UPDATE_ALARM) {
     void checkForExtensionUpdate().catch(() => undefined);
@@ -1808,7 +1889,7 @@ if (ext.webNavigation?.onBeforeNavigate) {
 
 ext.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === ext.windows.WINDOW_ID_NONE) {
-    enqueue(() => flush());
+    enqueue(() => flush()).catch(() => {});
   } else {
     scheduleTick();
   }
@@ -1816,24 +1897,100 @@ ext.windows.onFocusChanged.addListener((windowId) => {
 
 ext.idle.onStateChanged.addListener(() => scheduleTick());
 
+function isForeignExtensionSender(sender) {
+  return Boolean(
+    sender?.id && ext.runtime?.id && sender.id !== ext.runtime.id,
+  );
+}
+
+function isContentScriptSender(sender) {
+  // Extension pages opened in tabs (options.html, blocked.html) also have
+  // sender.tab, but carry an extension URL. Anything with a web URL (or a
+  // tab without an extension URL) is a content script.
+  const senderUrl = sender?.url || sender?.tab?.url || "";
+  if (senderUrl) return !isExtensionUrl(senderUrl);
+  return Boolean(sender?.tab);
+}
+
+function isTrustedBridgeSender(sender, settings, allowAnyPath = false) {
+  if (typeof sender?.frameId === "number" && sender.frameId !== 0) {
+    return false;
+  }
+  const senderUrl = sender?.url || sender?.tab?.url || "";
+  if (!senderUrl) return false;
+  let parsed;
+  try {
+    parsed = new URL(senderUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return false;
+  }
+  if (
+    !allowAnyPath &&
+    parsed.pathname !== "/app" &&
+    !parsed.pathname.startsWith("/app/")
+  ) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (DASHBOARD_HOSTS.has(host)) return true;
+  if (host.endsWith(".fastapicloud.dev") || host.endsWith(".liveit.site")) {
+    return false;
+  }
+  if (!settings?.backendUrl) return false;
+  try {
+    const backend = new URL(settings.backendUrl);
+    if (parsed.origin === backend.origin) return true;
+    const portOf = (url) =>
+      url.port || (url.protocol === "https:" ? "443" : "80");
+    return (
+      isLoopbackHost(host) &&
+      isLoopbackHost(backend.hostname.toLowerCase()) &&
+      portOf(parsed) === portOf(backend)
+    );
+  } catch {
+    return false;
+  }
+}
+
 ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (isForeignExtensionSender(_sender)) return false;
   // Every async handler answers even when its promise rejects: the
   // senders await these replies, and a silent rejection left the popup's
   // sync button and the blocked page's "Check again" hanging.
   const failWith = (reason) => ({ ok: false, reason });
+  const fromContentScript = isContentScriptSender(_sender);
   if (message?.type === "liveit-sync") {
-    scheduleSync().then(sendResponse, (error) =>
+    void (async () => {
+      if (fromContentScript) {
+        const settings = await getSettings();
+        if (!isTrustedBridgeSender(_sender, settings)) {
+          return failWith("unauthorized");
+        }
+      }
+      return scheduleSync();
+    })().then(sendResponse, (error) =>
       sendResponse(failWith(String(error?.message || error))),
     );
     return true;
   }
   if (message?.type === "liveit-status") {
+    if (fromContentScript) {
+      sendResponse(null);
+      return true;
+    }
     status().then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (message?.type === "liveit-extension-status") {
     getSettings().then(
       (settings) => {
+        if (fromContentScript && !isTrustedBridgeSender(_sender, settings)) {
+          sendResponse(null);
+          return;
+        }
         sendResponse({
           tokenSet: Boolean(settings.token),
           account: settings.account || "",
@@ -1854,9 +2011,18 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     void (async () => {
       try {
-        const account = String(payload.account || "").trim();
-        const backendUrl = normalizeBackend(payload.backendUrl || DEFAULT_BACKEND);
         const previous = await getSettings();
+        if (fromContentScript && !isTrustedBridgeSender(_sender, previous)) {
+          sendResponse({ ok: false, reason: "unauthorized" });
+          return;
+        }
+        const account = String(payload.account || "").trim();
+        // Content scripts may only pair the verified origin they actually run
+        // on, never an arbitrary caller-supplied backendUrl.
+        const rawBackend = fromContentScript
+          ? new URL(_sender.url || _sender.tab?.url || "").origin
+          : payload.backendUrl || DEFAULT_BACKEND;
+        const backendUrl = normalizeBackend(rawBackend);
         const stored = await ext.storage.local.get(DATA_OWNER_KEY);
         const owner = parseDataOwner(stored[DATA_OWNER_KEY]);
         const previousOwner = owner?.account || previous.account || "";
@@ -1865,11 +2031,13 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // kept and attributed to this first account.
         const hadCredential = Boolean(previous.token || owner);
         const mustClear =
-          account && hadCredential && previousOwner !== account;
-        credentialChanging = true;
-        trackingEpoch += 1;
+          hadCredential && (!account || previousOwner !== account);
+        beginCredentialChange();
         try {
-          if (mustClear) await clearLocalBrowsingRecords();
+          if (mustClear) {
+            await clearLocalBrowsingRecords();
+            void updateBadge().catch(() => {});
+          }
           const settings = await setSettings({
             backendUrl,
             token,
@@ -1883,7 +2051,13 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                 backendUrl: settings.backendUrl,
               },
             });
+          } else {
+            await ext.storage.local.remove(DATA_OWNER_KEY);
           }
+          // Never inherit the previous account's cached focus lock, even
+          // when the backend is unreachable right now. Clear before answering
+          // so a dashboard focus-now right after pairing cannot race this reset.
+          await clearFocusLock();
           sendResponse({
             ok: true,
             tokenSet: true,
@@ -1891,12 +2065,9 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             backendUrl: settings.backendUrl,
           });
         } finally {
-          credentialChanging = false;
+          endCredentialChange();
         }
         void (async () => {
-          // Never inherit the previous account's cached focus lock, even
-          // when the backend is unreachable right now.
-          await clearFocusLock();
           await scheduleSync();
           await getFocusLock(true);
           const [tab] = await ext.tabs.query({
@@ -1908,47 +2079,85 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
         })().catch(() => undefined);
       } catch (error) {
-        credentialChanging = false;
         sendResponse({ ok: false, reason: String(error?.message || error) });
       }
     })();
     return true;
   }
   if (message?.type === "liveit-unpair") {
-    trackingEpoch += 1;
-    setSettings({ token: "", account: "" })
-      .then(async () => {
+    void (async () => {
+      const previous = await getSettings();
+      if (
+        fromContentScript &&
+        !isTrustedBridgeSender(_sender, previous, true)
+      ) {
+        sendResponse({ ok: false, reason: "unauthorized" });
+        return;
+      }
+      beginCredentialChange();
+      try {
+        const stored = await ext.storage.local.get(DATA_OWNER_KEY);
+        const owner = parseDataOwner(stored[DATA_OWNER_KEY]);
+        // If this browser was paired with a manual token (no account owner),
+        // clear its local records on unpair so a different account signing in
+        // later cannot inherit them as "fresh pre-pair browsing".
+        if (previous.token && !previous.account && !owner) {
+          await clearLocalBrowsingRecords();
+          void updateBadge().catch(() => {});
+        }
+        await setSettings({ token: "", account: "" });
         // Write an inactive local lock before refreshing: an offline refresh
         // keeps the previous lock, which left the user stuck in a block they
         // could not stop (the emergency stop refuses without a token).
         await clearFocusLock();
         sendResponse({ ok: true });
-      })
-      .catch((error) =>
-        sendResponse({ ok: false, reason: String(error?.message || error) }),
-      );
+      } catch (error) {
+        sendResponse({ ok: false, reason: String(error?.message || error) });
+      } finally {
+        endCredentialChange();
+      }
+    })();
     return true;
   }
   if (message?.type === "liveit-focus-now") {
-    enqueue(async () => {
-      const focus = await getFocusLock(true);
-      // Enforce every open tab, not only the active one: already-open
-      // background tabs kept playing/loading blocked sites until touched.
-      const tabs = await ext.tabs.query({});
-      for (const tab of tabs) {
-        const url = tab.url || tab.pendingUrl;
-        if (tab.id != null && url) {
-          await enforceFocus(tab.id, url);
+    void (async () => {
+      if (fromContentScript) {
+        const settings = await getSettings();
+        if (!isTrustedBridgeSender(_sender, settings)) {
+          return failWith("unauthorized");
         }
       }
+      // Drop any in-flight refresh started before the dashboard's PUT so
+      // start/stop/allowlist changes always fetch post-mutation lock state.
+      invalidateFocusRefresh();
+      const focus = await getFocusLock(true);
+      await enqueue(async () => {
+        // Enforce every open tab, not only the active one: already-open
+        // background tabs kept playing/loading blocked sites until touched.
+        const tabs = await ext.tabs.query({});
+        for (const tab of tabs) {
+          const url = tab.url || tab.pendingUrl;
+          if (tab.id != null && url) {
+            try {
+              await enforceFocus(tab.id, url);
+            } catch {
+              /* tab closed or cannot be updated; keep enforcing remaining tabs */
+            }
+          }
+        }
+      });
       return { ok: true, active: Boolean(focus?.active) };
-    }).then(
+    })().then(
       sendResponse,
       (error) => sendResponse(failWith(String(error?.message || error))),
     );
     return true;
   }
   if (message?.type === "liveit-check-update") {
+    if (fromContentScript) {
+      sendResponse(null);
+      return true;
+    }
     checkForExtensionUpdate().then(sendResponse, () =>
       sendResponse({
         supported: false,
@@ -1961,6 +2170,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "liveit-apply-update") {
+    if (fromContentScript) {
+      sendResponse(failWith("unauthorized"));
+      return true;
+    }
     applyPendingUpdate().then(
       (applied) =>
         sendResponse(
@@ -1981,13 +2194,17 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           // Content scripts (the bridge) only need the backend origin to
           // decide whether a page is trusted. Never hand the device token
           // to an isolated world that posts messages to the page.
-          _sender.tab ? { backendUrl: settings.backendUrl } : settings,
+          fromContentScript ? { backendUrl: settings.backendUrl } : settings,
         ),
       () => sendResponse(null),
     );
     return true;
   }
   if (message?.type === "liveit-settings") {
+    if (fromContentScript) {
+      sendResponse(null);
+      return true;
+    }
     void (async () => {
       const before = await getSettings();
       const payload = { ...(message.settings || {}) };
@@ -2003,8 +2220,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         payload.account = "";
       }
       if (credentialChanged) {
-        credentialChanging = true;
-        trackingEpoch += 1;
+        beginCredentialChange();
       }
       let next;
       try {
@@ -2014,6 +2230,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           // account can ever be uploaded under the new token.
           await clearLocalBrowsingRecords();
           await ext.storage.local.remove(DATA_OWNER_KEY);
+          void updateBadge().catch(() => {});
         }
         next = await setSettings(payload);
         if (
@@ -2030,7 +2247,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           });
         }
       } finally {
-        if (credentialChanged) credentialChanging = false;
+        if (credentialChanged) endCredentialChange();
       }
       if (credentialChanged || !next.token) {
         await clearFocusLock();
@@ -2042,17 +2259,25 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       sendResponse(next);
     })().catch(() => {
-      credentialChanging = false;
       sendResponse(null);
     });
     return true;
   }
   if (message?.type === "liveit-focus") {
+    if (fromContentScript) {
+      sendResponse(null);
+      return true;
+    }
+    if (message.force) invalidateFocusRefresh();
     getFocusLock(true).then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (message?.type === "liveit-stop-focus") {
-    enqueue(async () => {
+    if (fromContentScript) {
+      sendResponse(failWith("unauthorized"));
+      return true;
+    }
+    void (async () => {
       const settings = await getSettings();
       // An emergency stop must work even when the backend does not: write an
       // inactive lock so the tabs release immediately.
@@ -2104,19 +2329,13 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // could write active=true again right after the emergency stop.
         invalidateFocusRefresh();
         await writeInactiveLock();
-        // Release every tab that was showing the blocked page.
-        const tabs = await ext.tabs.query({});
-        for (const tab of tabs) {
-          if (!tab.id || !tab.url) continue;
-          await enforceFocus(tab.id, tab.url).catch(() => {});
-        }
         return { ok: true };
       } catch (error) {
         invalidateFocusRefresh();
         await writeInactiveLock();
         return { ok: false, reason: String(error.message || error) };
       }
-    }).then(
+    })().then(
       sendResponse,
       (error) =>
         sendResponse({

@@ -167,8 +167,11 @@ export function FocusPage() {
   const resumeChecked = useRef(false);
   const lockWasActive = useRef(false);
   // Guards the async pairing step of Start: while it is in flight a second
-  // click must not re-anchor the timer or issue a duplicate lock request.
+  // click must not re-anchor the timer or issue a duplicate lock request, and
+  // switching methods, resetting or unmounting must cancel the pending start.
   const starting = useRef(false);
+  const startGeneration = useRef(0);
+  const completeTimer = useRef<number | null>(null);
   // Absolute wall-clock end of the current interval. Deriving the countdown
   // from this keeps it accurate when a background tab throttles timers.
   const endAt = useRef<number | null>(null);
@@ -251,6 +254,17 @@ export function FocusPage() {
         });
     },
     [technique.name, toast],
+  );
+
+  useEffect(
+    () => () => {
+      startGeneration.current += 1;
+      if (completeTimer.current !== null) {
+        window.clearTimeout(completeTimer.current);
+        completeTimer.current = null;
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -425,7 +439,11 @@ export function FocusPage() {
       toast("Break over — ready for the next block");
     }
 
-    window.setTimeout(() => {
+    if (completeTimer.current !== null) {
+      window.clearTimeout(completeTimer.current);
+    }
+    completeTimer.current = window.setTimeout(() => {
+      completeTimer.current = null;
       completing.current = false;
     }, 300);
   }, [running, secondsLeft, phase, technique, logFocus, setFocusLock, toast]);
@@ -433,6 +451,7 @@ export function FocusPage() {
   const chooseTechnique = (id: string) => {
     const next = TECHNIQUES.find((item) => item.id === id);
     if (!next) return;
+    startGeneration.current += 1;
     if (running || lock.data?.active) void setFocusLock(false);
     lockWasActive.current = false;
     endAt.current = null;
@@ -494,12 +513,14 @@ export function FocusPage() {
       }
       if (starting.current) return;
       starting.current = true;
+      const gen = ++startGeneration.current;
       let link: "paired" | "missing" | "error";
       try {
         link = await ensureExtensionPaired(user?.email ?? null);
       } finally {
         starting.current = false;
       }
+      if (gen !== startGeneration.current) return;
       if (link !== "paired") {
         toast(
           link === "missing"
@@ -562,6 +583,7 @@ export function FocusPage() {
   };
 
   const reset = () => {
+    startGeneration.current += 1;
     if (running || lock.data?.active) void setFocusLock(false);
     lockWasActive.current = false;
     endAt.current = null;

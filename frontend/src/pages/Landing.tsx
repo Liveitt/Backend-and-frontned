@@ -71,6 +71,8 @@ const ERRORS: Record<string, string> = {
   not_configured: "Sign-in is temporarily unavailable. Please try again later.",
   email_taken:
     "This email is already linked to a different Google account. Sign in with that account.",
+  unverified:
+    "Your Google email address isn’t verified. Verify it with Google and try again.",
   error: "We couldn’t complete sign-in. Sign in to try again.",
   state: "Your sign-in session expired. Sign in to continue.",
   redirect_mismatch: "Sign-in is temporarily unavailable. Please try again.",
@@ -326,8 +328,9 @@ export function LandingPage() {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 50);
     };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   const signOut = async () => {

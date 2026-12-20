@@ -78,6 +78,7 @@ def build_patterns(
     range can never report a streak longer than 7).
     """
     period = [start + timedelta(days=offset) for offset in range(days)]
+    period_set = set(period)
     values = [max(0, daily_minutes.get(day, 0)) for day in period]
     focus_map = daily_focus or {}
     active = [day for day in period if daily_minutes.get(day, 0) > 0]
@@ -149,7 +150,7 @@ def build_patterns(
 
     grid: list[list[int]] = [[0 for _ in range(24)] for _ in range(7)]
     for (day, hour), minutes in hourly.items():
-        if day in period:
+        if day in period_set:
             grid[day.weekday()][hour] += minutes
     weekday_hours = [
         [
@@ -207,13 +208,18 @@ def build_patterns(
         by_day: dict[date, list[tuple[datetime, datetime, int]]] = defaultdict(list)
         for day, session_start, session_end, minutes in sessions:
             by_day[day].append((session_start, session_end, minutes))
-        for rows in by_day.values():
+        for day, rows in by_day.items():
             ordered = sorted(rows, key=lambda item: item[0])
-            firsts.append(ordered[0][0].hour * 60 + ordered[0][0].minute)
-            last_end = ordered[-1][1]
+            first_start = ordered[0][0]
+            firsts.append(
+                0
+                if first_start.date() < day
+                else first_start.hour * 60 + first_start.minute
+            )
+            last_end = max(item[1] for item in ordered)
             lasts.append(
                 1440
-                if last_end.date() > ordered[0][0].date()
+                if last_end.date() > day
                 else last_end.hour * 60 + last_end.minute
             )
             for left, right in zip(ordered, ordered[1:]):
@@ -224,14 +230,14 @@ def build_patterns(
     late_set = set(late_hours(late_start, late_end))
     wraps = late_end <= late_start
     late_minutes = sum(
-        minutes for (day, hour), minutes in hourly.items() if day in period and hour in late_set
+        minutes for (day, hour), minutes in hourly.items() if day in period_set and hour in late_set
     )
     # One night spans midnight: after-midnight hours belong to the evening
     # that started the night, so a single 23:30–00:30 session is 1 night.
     late_days = {
         (day - timedelta(days=1) if wraps and hour < late_end else day)
         for (day, hour), minutes in hourly.items()
-        if day in period and hour in late_set and minutes > 0
+        if day in period_set and hour in late_set and minutes > 0
     }
 
     under_budget = (

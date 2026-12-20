@@ -20,7 +20,11 @@ router = APIRouter(prefix="/api", tags=["browser"])
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DURATION_LABELS = ["<1m", "1–5m", "5–15m", "15–30m", "30–60m", "60m+"]
-PRIVATE_DOMAINS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+PRIVATE_DOMAINS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"}
+
+
+def _is_private_domain(domain: str) -> bool:
+    return domain in PRIVATE_DOMAINS or domain.endswith(".localhost")
 
 
 class BrowserSitePayload(BaseModel):
@@ -67,7 +71,12 @@ def _clean_domain(value: str) -> str:
     if "://" in domain:
         domain = domain.split("://", 1)[1]
     domain = domain.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-    domain = domain.removeprefix("www.")
+    if domain.startswith("["):
+        if "]" in domain:
+            domain = domain[: domain.index("]") + 1]
+    elif domain.count(":") == 1:
+        domain = domain.split(":", 1)[0]
+    domain = domain.removeprefix("www.").rstrip(".")
     return domain[:180]
 
 
@@ -135,7 +144,7 @@ def ingest_browser(
     site_map: dict[str, tuple[str, str, str, int, int, int]] = {}
     for site in payload.sites:
         domain = _clean_domain(site.domain)
-        if not domain or domain in PRIVATE_DOMAINS:
+        if not domain or _is_private_domain(domain):
             continue
         minutes = min(1440, site.minutes)
         seconds = (
@@ -196,7 +205,7 @@ def ingest_browser(
             domain = _clean_domain(session.domain)
             if (
                 not domain
-                or domain in PRIVATE_DOMAINS
+                or _is_private_domain(domain)
                 or session.end <= session.start
                 # Sessions are stored under `day` and drive first/last-open and
                 # the hourly timeline; a timestamp from an unrelated era would
@@ -217,7 +226,7 @@ def ingest_browser(
                     browser=browser,
                     device=device,
                     domain=domain,
-                    label=(session.label or domain)[:120],
+                    label=_label_text(session.label, domain),
                     start=session.start,
                     end=session.end,
                     minutes=min(1440, session.minutes),
@@ -717,9 +726,12 @@ def browser_report(
                         "app_name": item.domain,
                         "package": f"web:{item.domain}",
                         "start_minute": _minute_of_day(item.start, cursor),
-                        "end_minute": max(
-                            _minute_of_day(item.start, cursor) + 1,
-                            _minute_of_day(item.end, cursor),
+                        "end_minute": min(
+                            1440,
+                            max(
+                                _minute_of_day(item.start, cursor) + 1,
+                                _minute_of_day(item.end, cursor),
+                            ),
                         ),
                     }
                     for item in day_sessions

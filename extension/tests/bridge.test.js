@@ -28,7 +28,8 @@ function newBridge(hostname, pathname, options = {}) {
   const sentToPage = [];
   const handlers = {};
   const origin = options.origin || `https://${hostname}`;
-  const backendUrl = options.backendUrl || "https://liveit.site";
+  let backendUrl = options.backendUrl || "https://liveit.site";
+  let failSettingsOnce = Boolean(options.failSettingsOnce);
 
   const win = {
     location: { hostname, pathname, origin },
@@ -60,6 +61,10 @@ function newBridge(hostname, pathname, options = {}) {
       runtime: {
         async sendMessage(message) {
           runtimeCalls.push(message);
+          if (message.type === "liveit-get-settings" && failSettingsOnce) {
+            failSettingsOnce = false;
+            throw new Error("worker waking");
+          }
           return { ok: true, backendUrl };
         },
       },
@@ -76,7 +81,15 @@ function newBridge(hostname, pathname, options = {}) {
     for (let i = 0; i < 8; i++) await Promise.resolve();
   };
 
-  return { win, runtimeCalls, sentToPage, fire };
+  return {
+    win,
+    runtimeCalls,
+    sentToPage,
+    fire,
+    setBackendUrl(next) {
+      backendUrl = next;
+    },
+  };
 }
 
 (async () => {
@@ -180,6 +193,48 @@ function newBridge(hostname, pathname, options = {}) {
     bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
     0,
     "a local page on a different port is not the paired backend",
+  );
+
+  // 8. Unrelated window messages (including bridge's own -done replies) never
+  //    trigger a liveit-get-settings IPC round-trip.
+  bridge = newBridge("localhost", "/app/browser", {
+    origin: "http://localhost:8180",
+    backendUrl: "http://localhost:8180",
+  });
+  await bridge.fire({ type: "liveit-sync-done", ok: true });
+  await bridge.fire({ type: "vite-hmr-ping" });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "unknown messages and bridge replies do not query extension settings",
+  );
+
+  // 9. A transient settings lookup failure does not permanently poison the tab,
+  //    and changing backendUrl in Options takes effect without a page reload.
+  bridge = newBridge("localhost", "/app/settings", {
+    origin: "http://localhost:8180",
+    backendUrl: "https://liveit.site",
+    failSettingsOnce: true,
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    0,
+    "transient settings error refuses the command safely",
+  );
+  bridge.setBackendUrl("http://localhost:8180");
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    1,
+    "updating backendUrl in Options enables the already-open tab immediately",
+  );
+  bridge.setBackendUrl("https://liveit.site");
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    1,
+    "moving backendUrl away immediately revokes trust from the old origin",
   );
 
   console.log("bridge tests passed");

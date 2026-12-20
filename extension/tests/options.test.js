@@ -33,7 +33,7 @@ function makeElement(id) {
   };
 }
 
-function makePage(initialSettings) {
+function makePage(initialSettings, options = {}) {
   const elements = new Map();
   const ids = [
     "status",
@@ -60,6 +60,7 @@ function makePage(initialSettings) {
 
   const sent = [];
   let settings = { ...initialSettings };
+  let syncReply = options.syncReply || { ok: true, sites: 1, minutes: 2 };
   let onChanged = null;
   const document = {
     activeElement: null,
@@ -103,6 +104,9 @@ function makePage(initialSettings) {
           settings = { ...settings, ...(message.settings || {}) };
           return { ...settings };
         }
+        if (message.type === "liveit-sync") {
+          return syncReply;
+        }
         return { ok: true };
       },
     },
@@ -123,6 +127,9 @@ function makePage(initialSettings) {
     elements,
     sent,
     getSettings: () => settings,
+    setSyncReply(next) {
+      syncReply = next;
+    },
     emitStorageChange(next) {
       settings = { ...next };
       assert.ok(onChanged, "options must listen for storage changes");
@@ -186,6 +193,23 @@ function makePage(initialSettings) {
   assert.ok(idleSave);
   assert.strictEqual("token" in idleSave.settings, false);
   assert.strictEqual("backendUrl" in idleSave.settings, false);
+
+  // 3. When saving a custom backend fails its immediate sync (e.g. host
+  //    permission denied or unreachable backend), the error is surfaced in
+  //    #status and the setup dashboard link updates to the new origin.
+  page.elements.get("backendUrl").value = "https://selfhosted.example";
+  page.setSyncReply({ ok: false, reason: "Failed to fetch" });
+  await page.elements.get("save").click();
+  assert.strictEqual(
+    page.elements.get("setupDashboardLink").href,
+    "https://selfhosted.example/app/browser",
+    "setup dashboard link updates after saving a new backend URL",
+  );
+  assert.strictEqual(
+    page.elements.get("status").textContent,
+    "Sync failed: Failed to fetch",
+    "post-save sync failure is surfaced to the user",
+  );
   console.log("options tests passed");
 })().catch((error) => {
   console.error(error);

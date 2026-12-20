@@ -4,6 +4,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import timedelta
@@ -59,7 +60,9 @@ def google_enabled() -> bool:
 
 
 def frontend_url() -> str:
-    return os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
+    return (
+        os.getenv("FRONTEND_URL") or "http://localhost:8180"
+    ).strip().rstrip("/")
 
 
 def _first_header(request: Request, name: str) -> str:
@@ -275,6 +278,22 @@ def _redirect_uri_registered(redirect: str) -> bool:
             "signin/oauth/error" not in final_url
             and "redirect_uri_mismatch" not in body
         )
+    except urllib.error.HTTPError as exc:
+        # Google responds with HTTP 400 on signin/oauth/error for
+        # redirect_uri_mismatch; urllib raises HTTPError for 4xx, so read the
+        # error body instead of treating it as a transient network failure.
+        try:
+            body = exc.read(8192).decode("utf-8", "replace")
+            final_url = exc.geturl() or ""
+        finally:
+            exc.close()
+        if (
+            "signin/oauth/error" in final_url
+            or "redirect_uri_mismatch" in body
+        ):
+            registered = False
+        else:
+            return True
     except Exception:
         # Do not cache a transient network failure as a mismatch.
         return True
@@ -416,7 +435,7 @@ def google_callback(
         return _fail("error", request)
 
     sub = str(info.get("sub") or "")[:120]
-    email = str(info.get("email") or "").lower()[:200]
+    email = str(info.get("email") or "").strip().lower()[:200]
     if not sub or not email:
         return _fail("error", request)
     # Require an explicit true: a string "false" (or any other truthy value)
@@ -564,7 +583,6 @@ def logout(
         )
     token = request.cookies.get(COOKIE)
     if token:
-        user = session_user(db, token)
         db.execute(
             delete(AuthSession).where(
                 AuthSession.token_hash == hash_token(token)

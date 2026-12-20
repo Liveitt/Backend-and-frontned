@@ -92,6 +92,9 @@ export async function downloadExport(days = 365): Promise<void> {
       "We couldn't reach Liveit. Check your connection and try again.",
     );
   }
+  if (response.status === 401) {
+    window.dispatchEvent(new Event("liveit:unauthorized"));
+  }
   if (!response.ok) throw new ApiError(response.status, "Export failed");
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

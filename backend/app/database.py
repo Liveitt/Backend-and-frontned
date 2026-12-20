@@ -4,10 +4,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, TypeVar
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/liveit.db")
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip() or "sqlite:///./data/liveit.db"
 
 # SQLAlchemy 2.1 prefers psycopg 3 for a bare postgresql:// URL. Pin the
 # classic psycopg2 driver so the Neon URL can be pasted unchanged.
@@ -17,12 +17,30 @@ elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
 
 if DATABASE_URL.startswith("sqlite"):
-    path = DATABASE_URL.replace("sqlite:///", "", 1).replace("sqlite://", "", 1)
-    if path and path != ":memory:":
+    path = (
+        DATABASE_URL.replace("sqlite:///", "", 1)
+        .replace("sqlite://", "", 1)
+        .split("?", 1)[0]
+    )
+    is_memory = not path or path == ":memory:"
+    if not is_memory:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(
-        DATABASE_URL, connect_args={"check_same_thread": False}, future=True
+        DATABASE_URL,
+        connect_args={"check_same_thread": False, "timeout": 15},
+        future=True,
     )
+
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite(dbapi_connection, _connection_record) -> None:
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA busy_timeout=15000")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            cursor.close()
 else:
     engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 

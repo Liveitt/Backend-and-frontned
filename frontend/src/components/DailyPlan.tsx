@@ -75,8 +75,15 @@ export function DailyPlan() {
   }, [data]);
 
   const saveIntention = async () => {
-    const value = intention.trim().slice(0, 280);
-    if (value === savedIntention.current) return;
+    const raw = intentionRef.current;
+    const value = raw.trim().slice(0, 280);
+    if (value === savedIntention.current) {
+      if (raw !== value) {
+        setIntention(value);
+        intentionRef.current = value;
+      }
+      return;
+    }
     setIntentionSaving(true);
     try {
       await api("/intention", {
@@ -84,8 +91,11 @@ export function DailyPlan() {
         body: JSON.stringify({ text: value }),
       });
       savedIntention.current = value;
+      // Keep the in-memory /goals cache in sync so switching pages and
+      // coming back does not flash the previous intention before refetch.
+      editPlan((bundle) => ({ ...bundle, intention: value }));
       // Only mirror the saved value when nothing new was typed meanwhile.
-      if (intentionRef.current === value) {
+      if (intentionRef.current === raw) {
         setIntention(value);
         intentionRef.current = value;
       }
@@ -154,7 +164,18 @@ export function DailyPlan() {
         method: "POST",
         body: JSON.stringify({ title: value, category: CATEGORY }),
       });
-      replaceGoal(tempId, saved);
+      editPlan((bundle) => {
+        if (bundle.goals.some((goal) => goal.id === tempId)) {
+          return withGoals(
+            bundle,
+            bundle.goals.map((goal) => (goal.id === tempId ? saved : goal)),
+          );
+        }
+        if (bundle.goals.some((goal) => goal.id === saved.id)) {
+          return bundle;
+        }
+        return withGoals(bundle, [...bundle.goals, saved]);
+      });
     } catch {
       editPlan((bundle) =>
         withGoals(

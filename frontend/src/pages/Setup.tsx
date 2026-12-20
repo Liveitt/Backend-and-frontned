@@ -18,6 +18,7 @@ import { PageHeader } from "../components/PageHeader";
 import {
   CHROME_STORE_URL,
   FIREFOX_ADDON_URL,
+  postExtensionMessage,
   useExtensionStatus,
   useExtensionSync,
 } from "../extension";
@@ -253,7 +254,7 @@ export function SetupPage() {
                   type="button"
                   className="btn btn-primary"
                   onClick={() =>
-                    window.postMessage({ type: "liveit-sync-now" }, "*")
+                    postExtensionMessage({ type: "liveit-sync-now" })
                   }
                 >
                   <RefreshCw size={14} />
@@ -305,7 +306,7 @@ export function SetupPage() {
                         platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL
                       }
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                     >
                       <ExternalLink size={14} />
                       {platform.isFirefox ? "Add to Firefox" : "Add to Chrome"}
@@ -316,7 +317,7 @@ export function SetupPage() {
                         platform.isFirefox ? CHROME_STORE_URL : FIREFOX_ADDON_URL
                       }
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                     >
                       <ExternalLink size={14} />
                       {platform.isFirefox
@@ -338,7 +339,7 @@ export function SetupPage() {
                       className="btn"
                       href={FIREFOX_ADDON_URL}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                     >
                       <ExternalLink size={14} />
                       Firefox Add-ons

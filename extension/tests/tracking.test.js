@@ -46,6 +46,9 @@ let updateCheckStatus = "no_update";
 let reloadCalls = 0;
 let manifestVersion = "test";
 let messageListener = null;
+let alarmListener = null;
+let mockTabs = null;
+let failingTabIds = new Set();
 
 const mkListener = () => ({ addListener() {}, removeListener() {} });
 
@@ -91,7 +94,12 @@ globalThis.browser = {
     getManifest: () => ({ version: manifestVersion }),
   },
   alarms: {
-    onAlarm: mkListener(),
+    onAlarm: {
+      addListener(fn) {
+        alarmListener = fn;
+      },
+      removeListener() {},
+    },
     async get() {
       return null;
     },
@@ -102,13 +110,26 @@ globalThis.browser = {
     onCreated: mkListener(),
     onUpdated: mkListener(),
     onRemoved: mkListener(),
-    async query() {
+    async query(queryInfo) {
+      if (mockTabs) {
+        if (queryInfo && queryInfo.active) {
+          return mockTabs.filter((t) => t.active);
+        }
+        return mockTabs;
+      }
       return [{ id: 1, url: activeUrl, active: true, audible: tabAudible }];
     },
     async get(id) {
+      if (mockTabs) {
+        const found = mockTabs.find((t) => t.id === id);
+        if (found) return found;
+      }
       return { id, url: activeUrl, active: true, audible: tabAudible };
     },
     async update(id, props) {
+      if (failingTabIds.has(id)) {
+        throw new Error(`Tab ${id} was closed`);
+      }
       tabUpdates.push({ id, props });
     },
     async reload(id) {
@@ -885,6 +906,385 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     heavyData.sessions.length,
     "the payload keeps every session of a heavy day",
   );
+
+  // 23. Loopback port isolation: when paired with http://localhost:8181,
+  //     http://localhost:5173/ (same hostname, different port) must still be
+  //     blocked during focus mode, while http://localhost:8181/app is allowed.
+  await setSettings({
+    backendUrl: "http://localhost:8181",
+    token: "lv1_local",
+    account: "local@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["github.com"],
+      backendUrl: "http://localhost:8181",
+      fetchedAt: Date.now(),
+    },
+  });
+  assert.strictEqual(
+    await enforceFocus(20, "http://localhost:8181/app/focus"),
+    false,
+    "dashboard on its own loopback port is allowed",
+  );
+  assert.strictEqual(
+    await enforceFocus(21, "http://localhost:5173/"),
+    true,
+    "another server on localhost with a different port is blocked",
+  );
+
+  // 24. Trailing DNS root dots are stripped by hostOf so allowlists, skip
+  //     lists, and domain labels treat "github.com." and "github.com" alike.
+  assert.strictEqual(hostOf("https://github.com./repo"), "github.com");
+  assert.strictEqual(hostOf("http://localhost.:8180/"), "localhost");
+  assert.strictEqual(
+    await enforceFocus(22, "https://github.com./repo"),
+    false,
+    "allowlisted site with trailing root dot stays allowed",
+  );
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_focus_now",
+    account: "focus@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+
+  // 25. liveit-focus-now invalidates any stale pre-PUT in-flight focus fetch
+  //     and keeps blocking remaining tabs even if one open tab throws (closed).
+  const savedFetchFocusNow = globalThis.fetch;
+  let releasePrePut = null;
+  let focusCalls = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      focusCalls += 1;
+      const callNum = focusCalls;
+      if (callNum === 1) {
+        // Stale pre-PUT poll still in flight returning active: false
+        await new Promise((resolve) => {
+          releasePrePut = resolve;
+        });
+        const body = { active: false, allowed_domains: [] };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => body,
+          text: async () => JSON.stringify(body),
+        };
+      }
+      // Fresh post-PUT fetch returning active: true
+      const body = {
+        active: true,
+        label: "Sprint",
+        ends_at_epoch_ms: Date.now() + 600_000,
+        allowed_domains: [],
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }
+    return savedFetchFocusNow(url, opts);
+  };
+  const prePutPromise = refreshFocusLock();
+  await settle();
+  mockTabs = [
+    { id: 101, url: "https://closing.example/", active: false },
+    { id: 102, url: "https://distraction.example/", active: true },
+  ];
+  failingTabIds = new Set([101]);
+  const updatesBeforeFocusNow = tabUpdates.length;
+  const focusNowResult = await new Promise((resolve) => {
+    messageListener({ type: "liveit-focus-now" }, {}, resolve);
+  });
+  assert.strictEqual(focusNowResult.ok, true, "liveit-focus-now succeeds");
+  assert.strictEqual(
+    focusNowResult.active,
+    true,
+    "liveit-focus-now fetches post-PUT active state instead of stale in-flight poll",
+  );
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforeFocusNow)
+      .some((u) => u.id === 102 && u.props.url.includes("distraction.example")),
+    "remaining tabs are still blocked when an earlier tab throws on update",
+  );
+  // Now resolve the stale pre-PUT poll — it must NOT overwrite the active lock.
+  releasePrePut();
+  await prePutPromise;
+  const lockAfterStale = (await browser.storage.local.get("liveit:focus"))[
+    "liveit:focus"
+  ];
+  assert.strictEqual(
+    lockAfterStale.active,
+    true,
+    "stale pre-PUT focus response does not overwrite active lock",
+  );
+  mockTabs = null;
+  failingTabIds = new Set();
+  globalThis.fetch = savedFetchFocusNow;
+
+  // 26. FOCUS_ALARM runs its network fetch off the tracking queue so a hanging
+  //     focus endpoint does not stall tab tracking or cached focus enforcement.
+  let releaseAlarmHang = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      await new Promise((resolve) => {
+        releaseAlarmHang = resolve;
+      });
+    }
+    return savedFetchFocusNow(url, opts);
+  };
+  assert.ok(alarmListener, "background registers alarms.onAlarm listener");
+  alarmListener({ name: "liveit:focus" });
+  await settle();
+  let queuedResolved = false;
+  const queuedP = enforceFocusQueued(30, "https://blocked-during-hang.test/").then(
+    (blocked) => {
+      queuedResolved = true;
+      return blocked;
+    },
+  );
+  await settle();
+  assert.strictEqual(
+    queuedResolved,
+    true,
+    "queued focus enforcement does not stall behind a hanging FOCUS_ALARM fetch",
+  );
+  assert.strictEqual(
+    await queuedP,
+    true,
+    "cached focus lock still blocks tabs while FOCUS_ALARM fetch hangs",
+  );
+  if (releaseAlarmHang) releaseAlarmHang();
+  globalThis.fetch = savedFetchFocusNow;
+  await settle();
+
+  // Clear focus lock for subsequent tracking tests.
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+
+  // 27. Midnight rollover while screen is locked closes the visit at lastSeen
+  //     instead of crediting locked screen time into the new day.
+  fakeNow = Date.parse("2099-07-01T23:56:00");
+  idleStateValue = "active";
+  windowFocused = true;
+  activeUrl = "https://locked-midnight.example/";
+  await start("locked-midnight.example", "locked-midnight.example", "Browsing");
+  fakeNow = Date.parse("2099-07-02T00:00:30"); // 4.5m gap (<5m cap) while locked
+  idleStateValue = "locked";
+  await tick();
+  await settle();
+  const lockedNewDay = await readDay("2099-07-02");
+  assert.strictEqual(
+    lockedNewDay.sites["locked-midnight.example"],
+    undefined,
+    "locked screen time across midnight must not spill into the new day",
+  );
+  idleStateValue = "active";
+
+  // 28. Stale 401 from an old token does NOT clear a fresh token paired while
+  //     the old sync was in flight, and a stale-epoch 200 does NOT write a
+  //     phantom day record into the new account's cleared storage.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_old_token",
+    account: "old@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:dataOwner": {
+      account: "old@example.com",
+      tokenTag: "ld_token",
+      backendUrl: "https://backend.test",
+    },
+    "liveit:day:2099-08-01": {
+      day: "2099-08-01",
+      sites: {
+        "old-account.example": {
+          domain: "old-account.example",
+          label: "old-account.example",
+          category: "Browsing",
+          minutes: 1,
+          ms: 60_000,
+          opens: 1,
+        },
+      },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  const savedFetch401 = globalThis.fetch;
+  let release401 = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/ingest/browser")) {
+      await new Promise((resolve) => {
+        release401 = resolve;
+      });
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: "revoked" }),
+        text: async () => JSON.stringify({ detail: "revoked" }),
+      };
+    }
+    return savedFetch401(url, opts);
+  };
+  const oldSyncP = performSync("2099-08-01");
+  await settle();
+  assert.strictEqual(
+    typeof release401,
+    "function",
+    "old sync reached fetch before pairing new account",
+  );
+  // Pair a new account while the old sync is still awaiting its 401 response.
+  await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: {
+          backendUrl: "https://backend.test",
+          token: "lv1_fresh_token",
+          account: "new@example.com",
+        },
+      },
+      {},
+      resolve,
+    );
+  });
+  release401();
+  await oldSyncP;
+  await settle();
+  const settingsAfter401 = await getSettings();
+  assert.strictEqual(
+    settingsAfter401.token,
+    "lv1_fresh_token",
+    "stale 401 never wipes a freshly paired token",
+  );
+
+  // Also test stale-epoch 200: must NOT stamp lastSync into cleared storage.
+  await browser.storage.local.set({
+    "liveit:day:2099-08-03": {
+      day: "2099-08-03",
+      sites: {
+        "stale-200.example": {
+          domain: "stale-200.example",
+          label: "stale-200.example",
+          category: "Browsing",
+          minutes: 1,
+          ms: 60_000,
+          opens: 1,
+        },
+      },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  let release200 = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/ingest/browser")) {
+      await new Promise((resolve) => {
+        release200 = resolve;
+      });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true }),
+        text: async () => JSON.stringify({ ok: true }),
+      };
+    }
+    return savedFetch401(url, opts);
+  };
+  const stale200P = performSync("2099-08-03");
+  await settle();
+  assert.strictEqual(typeof release200, "function");
+  await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: {
+          backendUrl: "https://backend.test",
+          token: "lv1_third_token",
+          account: "third@example.com",
+        },
+      },
+      {},
+      resolve,
+    );
+  });
+  release200();
+  await stale200P;
+  await settle();
+  const afterStale200 = await browser.storage.local.get(null);
+  assert.strictEqual(
+    "liveit:day:2099-08-03" in afterStale200,
+    false,
+    "stale-epoch 200 sync must not recreate a cleared day record",
+  );
+  globalThis.fetch = savedFetch401;
+
+  // 29. Unpairing a manual-token session (no account owner) clears local day
+  //     records so a different account pairing later cannot inherit them.
+  await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-settings",
+        settings: { token: "lv1_manual_only" },
+      },
+      {},
+      resolve,
+    );
+  });
+  await browser.storage.local.set({
+    "liveit:day:2099-08-02": {
+      day: "2099-08-02",
+      sites: {
+        "manual-private.example": {
+          domain: "manual-private.example",
+          minutes: 4,
+          ms: 240_000,
+          opens: 1,
+        },
+      },
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  await new Promise((resolve) => {
+    messageListener({ type: "liveit-unpair" }, {}, resolve);
+  });
+  const afterManualUnpair = await browser.storage.local.get(null);
+  assert.ok(
+    !Object.keys(afterManualUnpair).some((key) => key.startsWith("liveit:day:")),
+    "unpairing an unattributed manual token drops local day records",
+  );
+
+  // 30. isDashboardUrl requires /app or /app/*, not /apple.
+  assert.strictEqual(isDashboardUrl("https://liveit.site/app"), true);
+  assert.strictEqual(isDashboardUrl("https://liveit.site/apple"), false);
 
   console.log("tracking tests passed");
 })().catch((error) => {

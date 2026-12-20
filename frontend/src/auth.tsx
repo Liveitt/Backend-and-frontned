@@ -3,11 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { unpairExtension } from "./extension";
-import { clearPendingFocus } from "./focusSession";
+import { clearPausedFocus, clearPendingFocus } from "./focusSession";
 import { API_BASE } from "./api";
 import {
   apiCacheUser,
@@ -46,8 +47,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
+  userRef.current = user;
+  const refreshSeq = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeq.current;
+    // Keep Protected on the loading splash while retrying after an initial
+    // failure instead of briefly showing (loading=false, error=null, user=null)
+    // and redirecting away to "/".
+    if (!userRef.current) setLoading(true);
     setError(null);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -59,10 +68,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             "Cache-Control": "no-cache",
           },
         });
+        if (seq !== refreshSeq.current) return;
         if (response.ok) {
           const payload = (await response.json()) as { user: AuthUser | null };
+          if (seq !== refreshSeq.current) return;
           const nextId = payload.user?.id ?? null;
           const previous = apiCacheUser();
+          if (previous && previous !== nextId) {
+            clearPendingFocus();
+            clearPausedFocus();
+          }
           if (nextId === null || (previous && previous !== nextId)) {
             // Never let one account see the previous account's in-memory
             // pages on a shared browser. The cache is memory-only, so a
@@ -75,6 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (response.status === 401 || response.status === 403) {
+          if (apiCacheUser() !== null) {
+            clearPendingFocus();
+            clearPausedFocus();
+          }
           clearApiCache();
           setApiCacheUser(null);
           setUser(null);
@@ -85,10 +104,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // Network blip: retry below.
       }
+      if (seq !== refreshSeq.current) return;
       if (attempt < 2) {
         await new Promise((resolve) =>
           setTimeout(resolve, 1200 * (attempt + 1)),
         );
+        if (seq !== refreshSeq.current) return;
       }
     }
     // Keep the last known user; only surface the failure when we never had
@@ -100,17 +121,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     const drop = () => {
+      refreshSeq.current += 1;
       unpairExtension();
-      // A pending focus block belongs to the session that recorded it.
-      // Leaving it behind could log it into whichever account signs in
-      // next on this browser.
+      // Pending and paused focus blocks belong to the session that recorded
+      // them. Leaving either behind could log into or cancel the focus lock
+      // of whichever account signs in next on this browser.
       clearPendingFocus();
+      clearPausedFocus();
       clearApiCache();
       setApiCacheUser(null);
       setUser(null);
     };
     window.addEventListener("liveit:unauthorized", drop);
-    return () => window.removeEventListener("liveit:unauthorized", drop);
+    return () => {
+      refreshSeq.current += 1;
+      window.removeEventListener("liveit:unauthorized", drop);
+    };
   }, [refresh]);
 
   const logout = useCallback(async () => {
@@ -128,8 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw new Error(detail);
     }
+    refreshSeq.current += 1;
     unpairExtension();
     clearPendingFocus();
+    clearPausedFocus();
     clearApiCache();
     setApiCacheUser(null);
     setUser(null);

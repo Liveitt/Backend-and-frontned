@@ -2601,7 +2601,7 @@ ol {
   top: max(18px, env(safe-area-inset-top));
   left: 50%;
   translate: -50% 0;
-  z-index: 300;
+  z-index: 1300;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -12520,7 +12520,7 @@ samp {
 .command-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: 1200;
   display: flex;
   align-items: flex-start;
   justify-content: center;

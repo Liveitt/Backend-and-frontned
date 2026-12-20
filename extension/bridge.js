@@ -7,7 +7,13 @@ document.documentElement.dataset.liveitExtension = "1";
 window.dispatchEvent(new Event("liveit-extension-ready"));
 
 const HOSTED_HOSTS = new Set(["liveit.site", "liveit.fastapicloud.dev"]);
-let configuredOrigin = null;
+const BRIDGE_COMMANDS = new Set([
+  "liveit-extension-status",
+  "liveit-pair",
+  "liveit-unpair",
+  "liveit-focus-now",
+  "liveit-sync-now",
+]);
 
 /**
  * Only the real Liveit dashboard may drive the extension.
@@ -39,17 +45,19 @@ async function isTrustedPage() {
   if (host.endsWith(".fastapicloud.dev") || host.endsWith(".liveit.site")) {
     return false;
   }
-  if (configuredOrigin === null) {
-    try {
-      const value = await ext.runtime.sendMessage({
-        type: "liveit-get-settings",
-      });
-      configuredOrigin = value?.backendUrl
-        ? new URL(value.backendUrl).origin
-        : "";
-    } catch {
-      configuredOrigin = "";
-    }
+  // Read the configured backend origin fresh on non-hosted pages so a
+  // settings change in Options (or a transient service-worker wake error)
+  // takes effect immediately without requiring a full page reload.
+  let configuredOrigin = "";
+  try {
+    const value = await ext.runtime.sendMessage({
+      type: "liveit-get-settings",
+    });
+    configuredOrigin = value?.backendUrl
+      ? new URL(value.backendUrl).origin
+      : "";
+  } catch {
+    return false;
   }
   if (!configuredOrigin) return false;
   let page;
@@ -75,14 +83,24 @@ async function isTrustedPage() {
   }
 }
 
+function postToPage(message) {
+  const targetOrigin =
+    window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : null;
+  if (!targetOrigin) return;
+  window.postMessage(message, targetOrigin);
+}
+
 // The Liveit dashboard asks for a fresh sync when it loads or refreshes.
 // The page can't call the extension directly, so this content script bridges
 // the request and reports back when the sync finishes.
 window.addEventListener("message", async (event) => {
   if (event.source !== window) return;
+  if (event.origin && event.origin !== window.location.origin) return;
 
   if (event.data?.type === "liveit-ping") {
-    window.postMessage({ type: "liveit-pong" }, "*");
+    postToPage({ type: "liveit-pong" });
     return;
   }
 
@@ -100,6 +118,7 @@ window.addEventListener("message", async (event) => {
   // signed out of. Releasing a pairing can only reduce access, so it is safe
   // to honour from anywhere the content script runs.
   const type = event.data?.type;
+  if (!BRIDGE_COMMANDS.has(type)) return;
   const path = window.location.pathname;
   const appScoped = path === "/app" || path.startsWith("/app/");
   if (!appScoped && type !== "liveit-unpair") return;
@@ -110,16 +129,10 @@ window.addEventListener("message", async (event) => {
     ext.runtime
       .sendMessage({ type: "liveit-extension-status" })
       .then((value) => {
-        window.postMessage(
-          { type: "liveit-extension-status-done", value: value || null },
-          "*",
-        );
+        postToPage({ type: "liveit-extension-status-done", value: value || null });
       })
       .catch(() => {
-        window.postMessage(
-          { type: "liveit-extension-status-done", value: null },
-          "*",
-        );
+        postToPage({ type: "liveit-extension-status-done", value: null });
       });
     return;
   }
@@ -136,16 +149,10 @@ window.addEventListener("message", async (event) => {
         },
       })
       .then((value) => {
-        window.postMessage(
-          { type: "liveit-pair-done", value: value || { ok: false } },
-          "*",
-        );
+        postToPage({ type: "liveit-pair-done", value: value || { ok: false } });
       })
       .catch(() => {
-        window.postMessage(
-          { type: "liveit-pair-done", value: { ok: false } },
-          "*",
-        );
+        postToPage({ type: "liveit-pair-done", value: { ok: false } });
       });
     return;
   }
@@ -154,16 +161,10 @@ window.addEventListener("message", async (event) => {
     ext.runtime
       .sendMessage({ type: "liveit-unpair" })
       .then((value) => {
-        window.postMessage(
-          { type: "liveit-unpair-done", value: value || null },
-          "*",
-        );
+        postToPage({ type: "liveit-unpair-done", value: value || null });
       })
       .catch(() => {
-        window.postMessage(
-          { type: "liveit-unpair-done", value: null },
-          "*",
-        );
+        postToPage({ type: "liveit-unpair-done", value: null });
       });
     return;
   }
@@ -172,13 +173,10 @@ window.addEventListener("message", async (event) => {
     ext.runtime
       .sendMessage({ type: "liveit-focus-now" })
       .then((value) => {
-        window.postMessage(
-          { type: "liveit-focus-done", value: value || null },
-          "*",
-        );
+        postToPage({ type: "liveit-focus-done", value: value || null });
       })
       .catch(() => {
-        window.postMessage({ type: "liveit-focus-done", value: null }, "*");
+        postToPage({ type: "liveit-focus-done", value: null });
       });
     return;
   }
@@ -187,20 +185,18 @@ window.addEventListener("message", async (event) => {
   ext.runtime
     .sendMessage({ type: "liveit-sync" })
     .then((result) => {
-      window.postMessage(
-        {
-          type: "liveit-sync-done",
-          ok: Boolean(result?.ok),
-          reason: result?.reason || null,
-          detail: result?.detail || null,
-        },
-        "*",
-      );
+      postToPage({
+        type: "liveit-sync-done",
+        ok: Boolean(result?.ok),
+        reason: result?.reason || null,
+        detail: result?.detail || null,
+      });
     })
     .catch(() => {
-      window.postMessage(
-        { type: "liveit-sync-done", ok: false, reason: "extension-unavailable" },
-        "*",
-      );
+      postToPage({
+        type: "liveit-sync-done",
+        ok: false,
+        reason: "extension-unavailable",
+      });
     });
 });

@@ -128,7 +128,7 @@ def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
         user_id=current_user_id(),
         day=day,
         title=title,
-        category=payload.category,
+        category=payload.category.strip() or "Work",
         position=position,
     )
     db.add(goal)
@@ -292,11 +292,19 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
     # same day/hour split the reports use (see focus_split.hour_slices), so
     # the number shown right after finishing never drifts on recompute.
     parts = focus_session_daily(started_at, minutes)
-    touched: dict[date, DailyStat] = {}
+    # Ensure every affected day's DailyStat row exists before running the
+    # atomic increments below: get_or_create_stat commits/rolls back on a
+    # concurrent-insert race, which would otherwise roll back an earlier
+    # day's uncommitted increment on a cross-midnight block.
+    touched: dict[date, DailyStat] = {
+        stat_day: get_or_create_stat(stat_day)
+        for stat_day, add_minutes in sorted(parts.items())
+        if add_minutes > 0
+    }
     for stat_day, add_minutes in sorted(parts.items()):
         if add_minutes <= 0:
             continue
-        row = get_or_create_stat(stat_day)
+        row = touched[stat_day]
         # Atomic increment, capped at a full day: two focus blocks finishing
         # together must not lose one, and manual focus on top of all-day phone
         # focus must not push the stored total past 1440.
@@ -312,7 +320,6 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
             .where(DailyStat.id == row.id)
             .values(focus_minutes=capped)
         )
-        touched[stat_day] = row
     db.flush()
     for row in touched.values():
         db.refresh(row)

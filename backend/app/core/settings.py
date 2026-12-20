@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
-    if raw is None:
+    if raw is None or not raw.strip():
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
@@ -178,9 +178,11 @@ _APP_ENV_ALIASES = {
 
 
 def _load() -> Settings:
-    env = os.getenv("APP_ENV", os.getenv("ENV", "dev")).strip().lower()
+    env = (os.getenv("APP_ENV") or os.getenv("ENV") or "dev").strip().lower()
     env = _APP_ENV_ALIASES.get(env, env)
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:8180").rstrip("/")
+    frontend_url = (
+        os.getenv("FRONTEND_URL") or "http://localhost:8180"
+    ).strip().rstrip("/")
     cors_origins = _cors_origins(frontend_url, env)
     return Settings(
         APP_NAME=os.getenv("APP_NAME", "Liveit"),

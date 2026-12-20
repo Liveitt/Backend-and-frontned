@@ -72,14 +72,15 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     # 30-day summary report one recorded day as the period average.
     avg_score = round_half_up(sum(row.score for row in rows) / max(1, days))
     prev_focus = sum(row.focus_minutes for row in previous)
-    prev_avg = prev_focus / days if days else 0
-    # Same rule as insights._pct: no previous focus means there is nothing
-    # to compare against. Dividing by max(1, prev_avg) turned a single
-    # 900-minute day into "+90000%".
+    # Same rule as insights._pct: compare exact totals (same `days` denominator)
+    # so rounding `avg_focus` to 0 on small totals does not turn equal periods
+    # into -100%, and no previous focus returns None instead of +90000%.
     if prev_focus > 0:
-        focus_delta: int | None = round_half_up((avg_focus - prev_avg) / prev_avg * 100)
+        focus_delta: int | None = round_half_up(
+            (total_focus - prev_focus) / prev_focus * 100
+        )
     else:
-        focus_delta = 0 if avg_focus <= 0 else None
+        focus_delta = 0 if total_focus <= 0 else None
 
     best = max(rows, key=lambda row: row.focus_minutes, default=None)
     best_day = (

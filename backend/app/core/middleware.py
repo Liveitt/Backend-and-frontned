@@ -508,7 +508,9 @@ class HeadToGetMiddleware:
 
         async def send_without_body(message: Message) -> None:
             if message["type"] == "http.response.body":
-                message = {**message, "body": b""}
+                if message.get("more_body", False):
+                    return
+                message = {**message, "body": b"", "more_body": False}
             await send(message)
 
         await self.app(get_scope, receive, send_without_body)
@@ -516,10 +518,11 @@ class HeadToGetMiddleware:
 
 def configure_middleware(app: FastAPI) -> None:
     """Wire core middleware. CORS is added last by the app factory."""
-    # Innermost: rewrite HEAD to GET before routing, then strip the body,
-    # so GZip never compresses a payload that HEAD must not send.
-    app.add_middleware(HeadToGetMiddleware)
+    # GZip runs inside HeadToGet so HEAD sees the exact headers GET would
+    # emit (including Content-Encoding) while HeadToGet strips every body
+    # byte — including any gzip header/trailer from streamed responses.
     app.add_middleware(GZipMiddleware, minimum_size=settings.GZIP_MIN_BYTES)
+    app.add_middleware(HeadToGetMiddleware)
     if settings.TRUSTED_HOSTS:
         app.add_middleware(
             TrustedHostMiddleware,

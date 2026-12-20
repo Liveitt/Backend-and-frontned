@@ -8,7 +8,7 @@ export function NetworkStatus() {
   // The offline flag and the hide timer live in refs so the listeners
   // subscribe once. Re-subscribing on every state change (the old
   // behaviour) leaked the "Back online" timeout on each transition.
-  const wasOffline = useRef(false);
+  const wasOffline = useRef(!navigator.onLine);
   const hideTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -26,6 +26,8 @@ export function NetworkStatus() {
     };
 
     const handleOffline = () => {
+      window.clearTimeout(hideTimer.current);
+      setShowReconnected(false);
       setIsOnline(false);
       wasOffline.current = true;
     };

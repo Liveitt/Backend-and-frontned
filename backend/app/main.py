@@ -14,7 +14,7 @@ from fastapi.responses import (
     PlainTextResponse,
     RedirectResponse,
 )
-from sqlalchemy import MetaData, UniqueConstraint, inspect, text
+from sqlalchemy import DateTime, MetaData, UniqueConstraint, bindparam, inspect, text
 
 from . import seo
 from .core import (
@@ -370,6 +370,10 @@ def _missing_column_literal(column) -> str:
     default = getattr(column, "default", None)
     arg = getattr(default, "arg", None)
     if arg is not None and not callable(arg):
+        if isinstance(arg, bool):
+            return "1" if arg else "0"
+        if isinstance(arg, (int, float)):
+            return str(arg)
         return "'" + str(arg).replace("'", "''") + "'"
     try:
         python_type = column.type.python_type
@@ -741,7 +745,8 @@ def _quarantine_legacy_data() -> None:
         connection.execute(
             text(
                 "INSERT INTO schema_meta (key, value) "
-                "VALUES ('legacy_quarantine_v1', '1')"
+                "VALUES ('legacy_quarantine_v1', '1') "
+                "ON CONFLICT (key) DO NOTHING"
             )
         )
 
@@ -832,7 +837,8 @@ def _migrate_legacy_device_tokens() -> None:
         connection.execute(
             text(
                 "INSERT INTO schema_meta (key, value) "
-                "VALUES ('device_tokens_v1', '1')"
+                "VALUES ('device_tokens_v1', '1') "
+                "ON CONFLICT (key) DO NOTHING"
             )
         )
 
@@ -860,7 +866,7 @@ def _ensure_device_expiry() -> None:
             text(
                 "UPDATE devices SET expires_at = :expires "
                 "WHERE expires_at IS NULL AND device_id IS NOT NULL"
-            ),
+            ).bindparams(bindparam("expires", type_=DateTime)),
             {
                 "expires": utcnow()
                 + timedelta(days=settings.DEVICE_TOKEN_DAYS)
@@ -874,7 +880,7 @@ def _ensure_device_expiry() -> None:
             text(
                 "UPDATE devices SET expires_at = :expires "
                 "WHERE expires_at IS NULL AND device_id IS NULL"
-            ),
+            ).bindparams(bindparam("expires", type_=DateTime)),
             {"expires": utcnow() + devices.UNBOUND_TOKEN_GRACE},
         )
 
@@ -1109,8 +1115,9 @@ async def csrf_guard(request: Request, call_next):
             # example a custom domain). A write from that host is same-origin
             # and safe; CORS_ORIGINS only lists the canonical one.
             same_origin = auth.request_origin(request)
-            if site == "cross-site" or (
-                site and site not in {"same-origin", "none"}
+            if not (origin and origin in allowed) and (
+                site == "cross-site"
+                or (site and site not in {"same-origin", "none"})
             ):
                 return JSONResponse(
                     status_code=403,

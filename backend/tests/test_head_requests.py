@@ -10,6 +10,7 @@ Run from `backend/`:
     .venv/bin/python -m unittest tests.test_head_requests
 """
 
+import asyncio
 import os
 import tempfile
 import unittest
@@ -68,6 +69,50 @@ class HeadRequestTest(unittest.TestCase):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
             self.assertTrue(response.content, path)
+
+    def test_head_with_gzip_emits_zero_raw_body_bytes(self) -> None:
+        """GZip must not emit gzip framing bytes on a HEAD response."""
+
+        async def raw_head(path: str) -> tuple[int, int]:
+            messages: list[dict] = []
+
+            async def receive() -> dict:
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message: dict) -> None:
+                messages.append(message)
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "HEAD",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode("ascii"),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [
+                    (b"host", b"localhost:8180"),
+                    (b"accept-encoding", b"gzip"),
+                ],
+                "client": ("127.0.0.1", 12345),
+                "server": ("localhost", 8180),
+            }
+            await app(scope, receive, send)
+            start = next(m for m in messages if m["type"] == "http.response.start")
+            total_bytes = sum(
+                len(m.get("body", b""))
+                for m in messages
+                if m["type"] == "http.response.body"
+            )
+            return int(start["status"]), total_bytes
+
+        for path in ("/api/health", "/", "/robots.txt"):
+            with self.subTest(path=path):
+                status, raw_bytes = asyncio.run(raw_head(path))
+                self.assertEqual(status, 200)
+                self.assertEqual(raw_bytes, 0)
 
 
 if __name__ == "__main__":

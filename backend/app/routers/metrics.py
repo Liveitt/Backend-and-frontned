@@ -76,16 +76,19 @@ def _build(days: int) -> dict:
             "connected_users": _count(
                 session,
                 select(func.count(distinct(Device.user_id))).where(
-                    Device.revoked.is_(False)
+                    Device.user_id > 0, Device.revoked.is_(False)
                 ),
             ),
             "paired_devices": _count(
                 session,
-                select(func.count(Device.id)).where(Device.revoked.is_(False)),
+                select(func.count(Device.id)).where(
+                    Device.user_id > 0, Device.revoked.is_(False)
+                ),
             ),
             "focus_sessions": _count(
                 session,
                 select(func.count(FocusSession.id)).where(
+                    FocusSession.user_id > 0,
                     FocusSession.started_at >= start_dt,
                     FocusSession.started_at < end_dt,
                 ),
@@ -93,6 +96,7 @@ def _build(days: int) -> dict:
             "focus_minutes": _count(
                 session,
                 select(func.coalesce(func.sum(FocusSession.minutes), 0)).where(
+                    FocusSession.user_id > 0,
                     FocusSession.started_at >= start_dt,
                     FocusSession.started_at < end_dt,
                 ),
@@ -100,7 +104,9 @@ def _build(days: int) -> dict:
             "screen_minutes": _count(
                 session,
                 select(func.coalesce(func.sum(DailyStat.screen_minutes), 0)).where(
-                    DailyStat.day >= start_day, DailyStat.day <= today
+                    DailyStat.user_id > 0,
+                    DailyStat.day >= start_day,
+                    DailyStat.day <= today,
                 ),
             ),
             "browser_seconds": _count(
@@ -115,7 +121,9 @@ def _build(days: int) -> dict:
                         0,
                     )
                 ).where(
-                    BrowserUsage.day >= start_day, BrowserUsage.day <= today
+                    BrowserUsage.user_id > 0,
+                    BrowserUsage.day >= start_day,
+                    BrowserUsage.day <= today,
                 ),
             ),
         }
@@ -126,12 +134,17 @@ def _build(days: int) -> dict:
                 User.last_login >= start_dt, User.last_login < end_dt
             ),
             select(DailyStat.user_id.label("uid")).where(
-                DailyStat.day >= start_day, DailyStat.day <= today
+                DailyStat.user_id > 0,
+                DailyStat.day >= start_day,
+                DailyStat.day <= today,
             ),
             select(BrowserUsage.user_id.label("uid")).where(
-                BrowserUsage.day >= start_day, BrowserUsage.day <= today
+                BrowserUsage.user_id > 0,
+                BrowserUsage.day >= start_day,
+                BrowserUsage.day <= today,
             ),
             select(FocusSession.user_id.label("uid")).where(
+                FocusSession.user_id > 0,
                 FocusSession.started_at >= start_dt,
                 FocusSession.started_at < end_dt,
             ),
@@ -142,8 +155,10 @@ def _build(days: int) -> dict:
         # "Activated" means the account ever produced data, from either the
         # phone or the extension — the honest denominator for sign-up quality.
         statement = _union_user_ids(
-            select(DailyStat.user_id.label("uid")),
-            select(BrowserUsage.user_id.label("uid")),
+            select(DailyStat.user_id.label("uid")).where(DailyStat.user_id > 0),
+            select(BrowserUsage.user_id.label("uid")).where(
+                BrowserUsage.user_id > 0
+            ),
         )
         return _count(session, statement)
 
@@ -160,14 +175,23 @@ def _build(days: int) -> dict:
         merged = union_all(
             select(
                 DailyStat.day.label("day"), DailyStat.user_id.label("uid")
-            ).where(DailyStat.day >= start_day, DailyStat.day <= today),
+            ).where(
+                DailyStat.user_id > 0,
+                DailyStat.day >= start_day,
+                DailyStat.day <= today,
+            ),
             select(
                 BrowserUsage.day.label("day"), BrowserUsage.user_id.label("uid")
-            ).where(BrowserUsage.day >= start_day, BrowserUsage.day <= today),
+            ).where(
+                BrowserUsage.user_id > 0,
+                BrowserUsage.day >= start_day,
+                BrowserUsage.day <= today,
+            ),
             select(
                 func.date(FocusSession.started_at).label("day"),
                 FocusSession.user_id.label("uid"),
             ).where(
+                FocusSession.user_id > 0,
                 FocusSession.started_at >= start_dt,
                 FocusSession.started_at < end_dt,
             ),

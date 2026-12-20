@@ -85,11 +85,11 @@ export function AboutPage() {
             no credit card, no setup fee.
           </li>
           <li>
-            <a href={CHROME_STORE_URL} target="_blank" rel="noreferrer">
+            <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer">
               Install the Liveit extension for Chrome
             </a>{" "}
             from the Chrome Web Store, or{" "}
-            <a href={FIREFOX_ADDON_URL} target="_blank" rel="noreferrer">
+            <a href={FIREFOX_ADDON_URL} target="_blank" rel="noopener noreferrer">
               add it to Firefox
             </a>{" "}
             from Mozilla Add-ons.

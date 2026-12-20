@@ -32,7 +32,11 @@ function formatMinutes(value) {
 
 function dashboardFor(url) {
   try {
-    return `${new URL(url).origin}/app/browser`;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return `${DEFAULT_BACKEND}/app/browser`;
+    }
+    return `${parsed.origin}/app/browser`;
   } catch {
     return `${DEFAULT_BACKEND}/app/browser`;
   }
@@ -136,11 +140,9 @@ save.addEventListener("click", async () => {
   // needs host permission at runtime. This click is a user gesture; asking
   // anywhere else is ignored by the browser.
   try {
-    const origin = new URL(
-      backendUrl.value.trim() || DEFAULT_BACKEND,
-    ).origin;
-    if (origin.startsWith("http")) {
-      await ext.permissions.request({ origins: [`${origin}/*`] });
+    const parsed = new URL(backendUrl.value.trim() || DEFAULT_BACKEND);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      await ext.permissions.request({ origins: [`${parsed.origin}/*`] });
     }
   } catch {
     /* keep saving: sync will surface a permission failure */
@@ -165,12 +167,27 @@ save.addEventListener("click", async () => {
   loadedToken = result.token || "";
   backendUrl.value = loadedBackend;
   token.value = loadedToken;
+  setupDashboardLink.href = dashboardFor(loadedBackend);
 
   if (result.token) {
     connectionStatus.textContent = "Connection saved. Syncing now…";
     connectionStatus.style.color = "#30d158";
     setupGuide.style.display = "none";
-    await send({ type: "liveit-sync" });
+    const syncResult = await send({ type: "liveit-sync" });
+    if (!syncResult) {
+      status.textContent = "The tracker service is starting…";
+    } else if (syncResult.ok) {
+      status.textContent = syncResult.skipped
+        ? "Already up to date — nothing new."
+        : `Synced ${syncResult.sites ?? 0} sites · ${formatMinutes(
+            syncResult.minutes ?? 0,
+          )}.`;
+    } else if (
+      syncResult.reason !== "empty" &&
+      syncResult.reason !== "missing-token"
+    ) {
+      status.textContent = `Sync failed: ${syncResult.reason}`;
+    }
   } else {
     connectionStatus.textContent =
       "Saved without a token. Connect from the dashboard or paste one below.";

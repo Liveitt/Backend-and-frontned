@@ -229,8 +229,10 @@ def _build_analysis(
     for session in sessions:
         sessions_by_day[session.day].append(session)
 
-    def minute_of_day(value: datetime, day: date, *, closing: bool = False) -> int:
-        if closing and value.date() > day:
+    def minute_of_day(value: datetime, day: date) -> int:
+        if value.date() < day:
+            return 0
+        if value.date() > day:
             return 1440
         return min(1440, max(0, value.hour * 60 + value.minute))
 
@@ -253,7 +255,7 @@ def _build_analysis(
                     minute_of_day(first_open, day) if first_open else None
                 ),
                 "last_close_minute": (
-                    minute_of_day(last_close, day, closing=True)
+                    minute_of_day(last_close, day)
                     if last_close
                     else None
                 ),
@@ -263,7 +265,8 @@ def _build_analysis(
     hourly_minutes = [0] * 24
     hourly_opens = [0] * 24
     for session in sessions:
-        hourly_opens[session.start.hour] += 1
+        open_minute = minute_of_day(session.start, session.day)
+        hourly_opens[min(23, open_minute // 60)] += 1
         for slice_day, hour, minutes in hour_slices(
             session.start, session.end
         ):
@@ -317,7 +320,9 @@ def _build_analysis(
     session_minutes = [session.minutes for session in sessions]
     total_minutes = sum(row.minutes for row in usage)
     peak_hour = (
-        max(range(24), key=lambda hour: hourly_minutes[hour]) if sessions else 0
+        max(range(24), key=lambda hour: hourly_minutes[hour])
+        if sessions and max(hourly_minutes) > 0
+        else None
     )
     last_closed = max((session.end for session in sessions), default=None)
     first_opened = min((session.start for session in sessions), default=None)
@@ -348,16 +353,13 @@ def _build_analysis(
 
     active_days = len({row.day for row in usage} | {item.day for item in sessions})
     day_first_opens = [
-        min(item.start.hour * 60 + item.start.minute for item in rows)
-        for rows in sessions_by_day.values()
+        min(minute_of_day(item.start, day) for item in rows)
+        for day, rows in sessions_by_day.items()
         if rows
     ]
     day_last_closes = [
-        max(
-            minute_of_day(item.end, item.day, closing=True)
-            for item in rows
-        )
-        for rows in sessions_by_day.values()
+        max(minute_of_day(item.end, day) for item in rows)
+        for day, rows in sessions_by_day.items()
         if rows
     ]
     avg_first_open = (
@@ -393,9 +395,12 @@ def _build_analysis(
                         "app_name": item.app_name,
                         "package": item.package,
                         "start_minute": minute_of_day(item.start, cursor),
-                        "end_minute": max(
-                            minute_of_day(item.start, cursor) + 1,
-                            minute_of_day(item.end, cursor, closing=True),
+                        "end_minute": min(
+                            1440,
+                            max(
+                                minute_of_day(item.start, cursor) + 1,
+                                minute_of_day(item.end, cursor),
+                            ),
                         ),
                     }
                     for item in day_sessions

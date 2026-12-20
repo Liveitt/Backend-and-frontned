@@ -91,12 +91,12 @@ def set_focus_lock(
     # only *stop* a lock; starting one needs a signed-in browser session, so a
     # stolen extension token cannot trap the user in a focus block.
     session_user = session_user_from_request(request, db)
+    user = session_user or resolve_request_user(request, db)
     if payload.active and session_user is None:
         raise HTTPException(
             status_code=403,
             detail="Device tokens can only stop focus mode.",
         )
-    user = session_user or resolve_request_user(request, db)
     set_user_scope(user.id)
     profile = ensure_profile(db)
     if payload.active:

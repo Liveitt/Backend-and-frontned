@@ -202,7 +202,7 @@ export function DayPage() {
 
   const pTrend = phoneTrend.data;
   const pTrendData = pTrend?.has_data ? pTrend : null;
-  const pToday = pTrendData?.end ?? localTodayIso();
+  const pToday = pTrendData?.today ?? localTodayIso();
   const phoneProjection = trailingAverage(
     pTrendData?.daily ?? [],
     (d) => d.phone,
@@ -264,6 +264,16 @@ export function DayPage() {
       );
     }
     if (browserReport.loading) return <PageSkeleton />;
+  }
+  // If today has no rows yet, wait for the 30-day trend before falling back to
+  // the "waiting for first sync" screen so existing history does not flash empty.
+  if (
+    !data.has_data &&
+    !browserReport.data?.has_data &&
+    !bTrend &&
+    browserTrend.loading
+  ) {
+    return <PageSkeleton />;
   }
 
   if (

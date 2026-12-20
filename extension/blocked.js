@@ -69,15 +69,46 @@ function remainingText() {
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
 
+function dashboardFor(url) {
+  try {
+    const parsed = new URL(url || "https://liveit.site");
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "https://liveit.site/app/focus";
+    }
+    return `${parsed.origin}/app/focus`;
+  } catch {
+    return "https://liveit.site/app/focus";
+  }
+}
+
 function urlForDomain(item) {
-  const host = String(item || "").toLowerCase();
+  const raw = String(item || "").trim();
+  if (!raw || /[\s/?#@\\]/.test(raw)) return "";
+  const host = raw.toLowerCase();
   const loopback = loopbackHosts.has(host) || host.endsWith(".localhost");
-  return `${loopback ? "http" : "https"}://${item}`;
+  const authority = host === "::1" ? "[::1]" : host;
+  try {
+    const parsed = new URL(`${loopback ? "http" : "https"}://${authority}`);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (!parsed.hostname || parsed.username || parsed.password) return "";
+    return parsed.origin;
+  } catch {
+    return "";
+  }
 }
 
 /** Where to send the tab when the block lifts. */
 function releaseUrl() {
-  if (returnUrl && /^https?:/i.test(returnUrl)) return returnUrl;
+  if (returnUrl) {
+    try {
+      const parsed = new URL(returnUrl);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+      /* fall back to blockedDomain */
+    }
+  }
   return blockedDomain ? urlForDomain(blockedDomain) : "";
 }
 
@@ -93,9 +124,11 @@ function renderAllowed() {
     return;
   }
   for (const item of domains) {
+    const href = urlForDomain(item);
+    if (!href) continue;
     const li = document.createElement("li");
     const link = document.createElement("a");
-    link.href = urlForDomain(item);
+    link.href = href;
     link.textContent = item;
     li.appendChild(link);
     allowed.appendChild(li);
@@ -105,7 +138,7 @@ function renderAllowed() {
 function render() {
   label.textContent = focus.label || "Focus";
   countdown.textContent = remainingText();
-  dashboard.href = `${focus.backendUrl || "https://liveit.site"}/app/focus`;
+  dashboard.href = dashboardFor(focus.backendUrl);
   document.title = `Focus mode · ${blockedDomain || "Liveit"}`;
   domain.textContent = blockedDomain || "This site";
   domainNote.textContent = blockedDomain || "this site";
@@ -115,7 +148,7 @@ function render() {
 async function refresh(force = false) {
   let result = null;
   try {
-    result = await send({ type: "liveit-focus" });
+    result = await send({ type: "liveit-focus", force });
   } catch {
     // The service worker can reject (or time out); keep the current view
     // instead of leaving "Check again" stuck on "Checking…".
@@ -124,8 +157,10 @@ async function refresh(force = false) {
   if (result) focus = { ...focus, ...result };
   if (!focus.active) {
     const target = releaseUrl();
-    if (target) window.location.replace(target);
-    return;
+    if (target) {
+      window.location.replace(target);
+      return;
+    }
   }
   if (
     blockedDomain &&
@@ -134,8 +169,10 @@ async function refresh(force = false) {
     )
   ) {
     const target = releaseUrl();
-    if (target) window.location.replace(target);
-    return;
+    if (target) {
+      window.location.replace(target);
+      return;
+    }
   }
   render();
   if (force) {

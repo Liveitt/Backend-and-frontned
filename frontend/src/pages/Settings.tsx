@@ -11,6 +11,7 @@ import { PageSkeleton, ErrorState } from "../components/States";
 import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api, downloadExport } from "../api";
+import { refreshExtensionFocus } from "../extension";
 import type {
   DeviceCreateResponse,
   DeviceListResponse,
@@ -111,6 +112,8 @@ export function SettingsPage() {
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
   const [domainDraft, setDomainDraft] = useState("");
   const allowQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const lastSavedDomains = useRef<string[]>([]);
+  const domainSaveSeq = useRef(0);
   // Editable goal fields are hydrated once. Reloading the profile after an
   // unrelated toggle used to overwrite whatever the user was still editing.
   const hydratedSettings = useRef(false);
@@ -147,7 +150,9 @@ export function SettingsPage() {
     if (!data) return;
     if (!hydratedDomains.current) {
       hydratedDomains.current = true;
-      setAllowedDomains(data.focus_allowed_domains ?? []);
+      const initial = data.focus_allowed_domains ?? [];
+      lastSavedDomains.current = initial;
+      setAllowedDomains(initial);
     }
     if (!hydratedSettings.current) {
       hydratedSettings.current = true;
@@ -163,25 +168,26 @@ export function SettingsPage() {
 
   const saveGoals = async () => {
     setSavingGoals(true);
+    const nextFocus = Math.min(720, Math.max(30, Number(goals.focus) || 30));
+    const nextBudget = Math.min(1440, Math.max(30, Number(goals.budget) || 30));
     try {
       await api("/profile", {
         method: "PATCH",
         body: JSON.stringify({
           // Coerce here as well: the API accepts 30-720 / 30-1440 and a
           // raw half-typed value used to fail with a generic error.
-          daily_focus_goal: Math.min(
-            720,
-            Math.max(30, Number(goals.focus) || 30),
-          ),
-          screen_budget: Math.min(
-            1440,
-            Math.max(30, Number(goals.budget) || 30),
-          ),
+          daily_focus_goal: nextFocus,
+          screen_budget: nextBudget,
           late_night_start: goals.lateStart,
           late_night_end: goals.lateEnd,
           week_start: goals.weekStart,
         }),
       });
+      setGoals((value) => ({
+        ...value,
+        focus: String(nextFocus),
+        budget: String(nextBudget),
+      }));
       toast("Goals and rhythm preferences saved");
       reload();
     } catch {
@@ -238,8 +244,12 @@ export function SettingsPage() {
       // and caches too so the landing page does not still look signed in.
       await logout();
       navigate("/", { replace: true });
-    } catch {
-      toast("Could not sign out everywhere");
+    } catch (cause) {
+      toast(
+        cause instanceof Error
+          ? cause.message
+          : "Could not sign out everywhere",
+      );
     } finally {
       setSigningOutAll(false);
     }
@@ -258,21 +268,31 @@ export function SettingsPage() {
       .replace(/\.$/, "");
 
   const saveDomains = (next: string[]) => {
+    const seq = ++domainSaveSeq.current;
     setAllowedDomains(next);
     allowQueue.current = allowQueue.current
       .catch(() => undefined)
       .then(() =>
-        api("/profile", {
+        api<ProfileResponse>("/profile", {
           method: "PATCH",
           body: JSON.stringify({ focus_allowed_domains: next }),
         }),
       )
-      .then(() => {
+      .then((updated) => {
+        const confirmed = updated.focus_allowed_domains ?? [];
+        lastSavedDomains.current = confirmed;
+        if (seq === domainSaveSeq.current) {
+          setAllowedDomains(confirmed);
+        }
+        refreshExtensionFocus();
+        window.dispatchEvent(new Event("liveit:focus-lock-changed"));
         reload();
       })
       .catch(() => {
         toast("Could not update focus sites");
-        setAllowedDomains(data?.focus_allowed_domains ?? []);
+        if (seq === domainSaveSeq.current) {
+          setAllowedDomains(lastSavedDomains.current);
+        }
         reload();
       });
   };
@@ -281,11 +301,18 @@ export function SettingsPage() {
     event.preventDefault();
     const domain = normalizeDomain(domainDraft);
     if (!domain) return;
+    if (allowedDomains.length >= 200) {
+      toast("You can exempt up to 200 sites");
+      return;
+    }
+    // Mirror backend/app/routers/profile.py (DOMAIN_PATTERN + 180-char cap) so
+    // the UI never displays a chip the server will silently discard.
     const valid =
       domain === "localhost" ||
-      /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(
-        domain,
-      );
+      (domain.length <= 180 &&
+        /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+          domain,
+        ));
     if (!valid || allowedDomains.includes(domain)) {
       toast("Enter a valid site like github.com");
       return;

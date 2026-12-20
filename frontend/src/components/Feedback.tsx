@@ -168,7 +168,7 @@ export function FeedbackForm({
           className="btn"
           href={storeUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           onClick={() => {
             markRated(account);
             onRated?.();
@@ -212,7 +212,7 @@ export function FeedbackForm({
             className="btn"
             href={storeUrl}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={() => {
               markRated(account);
               onRated?.();

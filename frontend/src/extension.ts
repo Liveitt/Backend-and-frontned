@@ -75,7 +75,9 @@ export function useExtensionStatus() {
       setStatus(next);
     };
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window || event.data?.type !== "liveit-pong") return;
+      if (!isSameOriginWindowMessage(event) || event.data?.type !== "liveit-pong") {
+        return;
+      }
       finish("installed");
     };
     cancelProbe.current = () => {
@@ -88,7 +90,7 @@ export function useExtensionStatus() {
     timer = window.setTimeout(() => {
       finish(markerPresent() ? "installed" : "missing");
     }, PING_TIMEOUT_MS);
-    window.postMessage({ type: "liveit-ping" }, "*");
+    postExtensionMessage({ type: "liveit-ping" });
   }, []);
 
   useEffect(() => {
@@ -118,6 +120,20 @@ export function useExtensionStatus() {
  * Ask the extension a question through the content-script bridge. Resolves
  * null when the extension is not installed or does not answer in time.
  */
+export function isSameOriginWindowMessage(event: MessageEvent): boolean {
+  if (event.source !== window) return false;
+  const origin = window.location.origin;
+  return !origin || origin === "null" || event.origin === origin;
+}
+
+export function postExtensionMessage(message: unknown): void {
+  const targetOrigin =
+    window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : "*";
+  window.postMessage(message, targetOrigin);
+}
+
 function askExtension<T>(
   type: string,
   responseType: string,
@@ -134,16 +150,19 @@ function askExtension<T>(
       resolve(value);
     };
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window || event.data?.type !== responseType) return;
+      if (!isSameOriginWindowMessage(event) || event.data?.type !== responseType) {
+        return;
+      }
       finish((event.data.value ?? null) as T | null);
     };
     const timer = window.setTimeout(() => finish(null), timeout);
     window.addEventListener("message", onMessage);
-    window.postMessage({ type, payload }, "*");
+    postExtensionMessage({ type, payload });
   });
 }
 
-function sameOrigin(value: string): boolean {
+function sameOrigin(value: unknown): boolean {
+  if (typeof value !== "string" || !value) return false;
   return value.replace(/\/+$/, "") === window.location.origin;
 }
 
@@ -245,7 +264,7 @@ export function ensureExtensionPaired(
       paired = await pairExtension(created.token, account);
       if (paired) {
         setPairRetryAt(account, 0);
-        window.postMessage({ type: "liveit-sync-now" }, "*");
+        postExtensionMessage({ type: "liveit-sync-now" });
       }
     } catch {
       paired = false;
@@ -287,11 +306,11 @@ export function useExtensionSync(reload: () => void) {
       const now = Date.now();
       if (!force && now - lastRequest < 500) return;
       lastRequest = now;
-      window.postMessage({ type: "liveit-sync-now" }, "*");
+      postExtensionMessage({ type: "liveit-sync-now" });
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window) return;
+      if (!isSameOriginWindowMessage(event)) return;
       const type = event.data?.type;
       if (type !== "liveit-sync-done" && type !== "liveit-pair-done") return;
       const now = Date.now();
@@ -322,10 +341,10 @@ export function useExtensionSync(reload: () => void) {
 
 /** Tell the extension to re-read the focus lock and enforce it right now. */
 export function refreshExtensionFocus() {
-  window.postMessage({ type: "liveit-focus-now" }, "*");
+  postExtensionMessage({ type: "liveit-focus-now" });
 }
 
 /** Stop the extension from syncing when the user signs out. */
 export function unpairExtension() {
-  window.postMessage({ type: "liveit-unpair" }, "*");
+  postExtensionMessage({ type: "liveit-unpair" });
 }

@@ -369,18 +369,23 @@ def daily_report(
         return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
     first_open_minutes = [
-        min(item.start.hour * 60 + item.start.minute for item in rows)
-        for rows in sessions_by_day.values()
+        min(
+            0
+            if item.start.date() < day
+            else item.start.hour * 60 + item.start.minute
+            for item in rows
+        )
+        for day, rows in sessions_by_day.items()
         if rows
     ]
     last_close_minutes = [
         max(
             1440
-            if item.end.date() > item.day
+            if item.end.date() > day
             else item.end.hour * 60 + item.end.minute
             for item in rows
         )
-        for rows in sessions_by_day.values()
+        for day, rows in sessions_by_day.items()
         if rows
     ]
     avg_first_open_minute = (
@@ -496,7 +501,8 @@ def daily_report(
     return {
         "days": days,
         "start": start.isoformat(),
-        "end": actual_today.isoformat(),
+        "end": today.isoformat(),
+        "today": actual_today.isoformat(),
         "has_data": bool(
             usage
             or sessions

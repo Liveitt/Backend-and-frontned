@@ -303,6 +303,10 @@ def ingest_usage(
                     screen_minutes=bucket.screen_minutes,
                 )
             )
+        # SessionLocal disables autoflush; flush today's newly inserted hourly
+        # rows so the cross-midnight spillover query below updates them in
+        # place instead of inserting duplicate (user, day, hour) rows.
+        db.flush()
 
         # Replacing today's hourly rows must not erase the cross-midnight
         # spillover from yesterday's stored sessions. Those minutes were

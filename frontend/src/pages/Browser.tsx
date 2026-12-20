@@ -26,6 +26,8 @@ import {
   CHROME_STORE_URL,
   FIREFOX_ADDON_URL,
   ensureExtensionPaired,
+  isSameOriginWindowMessage,
+  postExtensionMessage,
   useExtensionStatus,
   useExtensionSync,
 } from "../extension";
@@ -43,10 +45,34 @@ function BrowserSetup() {
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const repairing = useRef(false);
+  const connecting = useRef(false);
+  const mounted = useRef(true);
   const retryTimer = useRef<number | null>(null);
   const noteTimer = useRef<number | null>(null);
+  const syncTimer = useRef<number | null>(null);
   const requestSync = () =>
-    window.postMessage({ type: "liveit-sync-now" }, "*");
+    postExtensionMessage({ type: "liveit-sync-now" });
+
+  const clearSyncTimer = () => {
+    if (syncTimer.current === null) return;
+    window.clearTimeout(syncTimer.current);
+    syncTimer.current = null;
+  };
+  const armSyncTimer = () => {
+    clearSyncTimer();
+    syncTimer.current = window.setTimeout(() => {
+      syncTimer.current = null;
+      if (mounted.current) setSyncing(false);
+    }, 8_000);
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearSyncTimer();
+    };
+  }, []);
 
   // A successful sync is not proof that today's rows exist: the extension may
   // only have yesterday's aggregate, or the request can land just before the
@@ -81,7 +107,7 @@ function BrowserSetup() {
       if (!alive) return;
       setLink(result === "paired" ? "paired" : "error");
       if (result === "paired") {
-        window.postMessage({ type: "liveit-sync-now" }, "*");
+        postExtensionMessage({ type: "liveit-sync-now" });
       }
     });
     return () => {
@@ -91,11 +117,12 @@ function BrowserSetup() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== window) return;
+      if (!isSameOriginWindowMessage(event)) return;
       if (event.data?.type !== "liveit-sync-done") return;
       // bridge.js posts { type, ok, reason } at the top level for sync-done.
       const value = event.data;
       const reason = String(value.reason || "");
+      clearSyncTimer();
       setSyncing(false);
       if (value.ok) {
         setSyncNote("Sync complete — loading your records…");
@@ -167,17 +194,26 @@ function BrowserSetup() {
   }, [user?.email]);
 
   const connect = async (force = false) => {
+    if (connecting.current) return;
+    connecting.current = true;
     setLink("checking");
     setSyncNote(force ? "Reconnecting this browser…" : null);
-    const result = await ensureExtensionPaired(user?.email ?? null, force);
+    let result: "paired" | "missing" | "error";
+    try {
+      result = await ensureExtensionPaired(user?.email ?? null, force);
+    } finally {
+      connecting.current = false;
+    }
+    if (!mounted.current) return;
     setLink(result === "paired" ? "paired" : "error");
     if (result === "paired") {
       setSyncNote("Connected. Loading your records…");
       setSyncing(true);
       startNoteTimer();
       requestSync();
-      window.setTimeout(() => setSyncing(false), 8_000);
+      armSyncTimer();
     } else {
+      clearSyncTimer();
       setSyncing(false);
       clearNoteTimer();
       setSyncNote(
@@ -272,7 +308,7 @@ function BrowserSetup() {
               requestSync();
               // The bridge always answers, but a reload in the middle can
               // eat the reply. Do not leave the button stuck on "Syncing…".
-              window.setTimeout(() => setSyncing(false), 8_000);
+              armSyncTimer();
             }}
             disabled={syncing}
           >
@@ -318,7 +354,7 @@ function BrowserSetup() {
                 className="btn btn-primary"
                 href={platform.isFirefox ? FIREFOX_ADDON_URL : CHROME_STORE_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >
                 <ExternalLink size={14} />{" "}
                 {platform.isFirefox ? "Add to Firefox" : "Add to Chrome"}
@@ -327,7 +363,7 @@ function BrowserSetup() {
                 className="btn"
                 href={platform.isFirefox ? CHROME_STORE_URL : FIREFOX_ADDON_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >
                 <ExternalLink size={14} />{" "}
                 {platform.isFirefox ? "Chrome Web Store" : "Firefox Add-ons"}
@@ -346,7 +382,7 @@ function BrowserSetup() {
                 className="btn"
                 href={FIREFOX_ADDON_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >
                 <ExternalLink size={14} /> Firefox Add-ons
               </a>
@@ -496,11 +532,8 @@ export function BrowserPage() {
 export function BrowserSitesPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get("days") ?? "1";
-  const [days, setDaysState] = useState(
-    ["1", "7", "30", "90"].includes(requested) ? requested : "1",
-  );
+  const days = ["1", "7", "30", "90"].includes(requested) ? requested : "1";
   const setDays = (value: string) => {
-    setDaysState(value);
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -646,12 +679,9 @@ export function BrowserSitesPage() {
 export function BrowserSitePage() {
   const params = useParams<{ domain?: string }>();
   const [search, setSearch] = useSearchParams();
-  const [days, setDaysState] = useState(() => {
-    const value = search.get("days") || "1";
-    return ["1", "7", "30", "90"].includes(value) ? value : "1";
-  });
+  const requested = search.get("days") || "1";
+  const days = ["1", "7", "30", "90"].includes(requested) ? requested : "1";
   const setDays = (value: string) => {
-    setDaysState(value);
     setSearch(
       (previous) => {
         const next = new URLSearchParams(previous);

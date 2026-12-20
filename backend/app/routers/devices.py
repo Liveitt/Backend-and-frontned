@@ -84,10 +84,10 @@ def create_device(
             status_code=429,
             detail="Too many devices. Revoke one before connecting another.",
         )
-    device, raw = issue_device_token(db, user_id, payload.name)
-    # Narrow the unbound window: see UNBOUND_TOKEN_GRACE.
-    device.expires_at = utcnow() + UNBOUND_TOKEN_GRACE
-    db.commit()
+    # Narrow the unbound window atomically on insert: see UNBOUND_TOKEN_GRACE.
+    device, raw = issue_device_token(
+        db, user_id, payload.name, expires_in=UNBOUND_TOKEN_GRACE
+    )
     audit(
         "device.created",
         user_id=user_id,

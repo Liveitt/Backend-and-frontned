@@ -85,6 +85,7 @@ export function Heatmap({
 
   const open = (cell: HeatCell) => {
     if (cell.future) return;
+    setTip(null);
     onSelectDay?.(cell.date);
   };
 
@@ -339,6 +340,8 @@ export function Heatmap({
                   onClick={() => open(cell)}
                   onMouseEnter={(event) => showTip(event, cell)}
                   onMouseLeave={() => setTip(null)}
+                  onFocus={(event) => showTip(event, cell)}
+                  onBlur={() => setTip(null)}
                   aria-label={cellLabel(cell, noun, !!onSelectDay)}
                   aria-disabled={cell.future}
                   tabIndex={cell.future ? -1 : 0}

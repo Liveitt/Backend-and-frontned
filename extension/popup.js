@@ -31,7 +31,11 @@ function formatMinutes(value) {
 
 function dashboardFor(url) {
   try {
-    return `${new URL(url).origin}/app/browser`;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "https://liveit.site/app/browser";
+    }
+    return `${parsed.origin}/app/browser`;
   } catch {
     return "https://liveit.site/app/browser";
   }

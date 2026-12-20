@@ -273,6 +273,8 @@ export interface ReportResponse {
   days: number;
   start: string;
   end: string;
+  /** Server's local "today" (YYYY-MM-DD), even when exclude_today=1 shifts end to yesterday. */
+  today?: string;
   has_data: boolean;
   tracked_days: number;
   patterns?: PatternMetrics;

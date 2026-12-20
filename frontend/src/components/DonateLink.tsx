@@ -38,7 +38,7 @@ export function DonateLink({
       className={`${className} donate-link`.trim()}
       href={href}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       aria-label={accessibleLabel}
       title={accessibleLabel}
       onClick={() => onDonate?.()}
