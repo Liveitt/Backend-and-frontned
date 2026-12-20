@@ -545,6 +545,7 @@ def insights(
                 (stat.raw_screen_minutes or 0) > 0
                 or (stat.screen_minutes or 0) > 0
                 or (stat.focus_app_minutes or 0) > 0
+                or (stat.focus_minutes or 0) > 0
                 for stat in stats
             )
         ),

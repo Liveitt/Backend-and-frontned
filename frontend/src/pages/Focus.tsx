@@ -358,7 +358,14 @@ export function FocusPage() {
     pendingStored.current = false;
     if (!running || phase !== "focus") return;
     setRunning(false);
-  }, [lock.data, running, phase]);
+    setPaused(false);
+    startedAt.current = null;
+    // An early stop is not a completed block. Reset the countdown so the next
+    // Start begins a fresh full block; leaving the leftover seconds made the
+    // next run count down a short timer while still logging the full
+    // technique minutes.
+    setSecondsLeft(technique.focus * 60);
+  }, [lock.data, running, phase, technique.focus]);
 
   // Derive the clock from an absolute deadline instead of decrementing once
   // per timeout. Background tabs throttle timers, which used to make the

@@ -39,10 +39,12 @@ export function BrowserDayDetail({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     };
     const focusBefore = document.activeElement as HTMLElement | null;
     lockBodyScroll();
@@ -52,7 +54,7 @@ export function BrowserDayDetail({
       window.removeEventListener("keydown", onKey);
       focusBefore?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   const day = report.daily.find((row) => row.date === date);
   const dayTimeline = report.timeline.find((row) => row.date === date);

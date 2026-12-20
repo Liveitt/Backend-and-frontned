@@ -264,10 +264,13 @@ def _build_analysis(
     hourly_opens = [0] * 24
     for session in sessions:
         hourly_opens[session.start.hour] += 1
-        for _slice_day, hour, minutes in hour_slices(
+        for slice_day, hour, minutes in hour_slices(
             session.start, session.end
         ):
-            hourly_minutes[hour] += minutes
+            # A session near midnight spills into the next day; that slice is
+            # outside the requested window and must not leak into its hours.
+            if start <= slice_day <= today:
+                hourly_minutes[hour] += minutes
 
     hourly = [
         {"hour": hour, "minutes": hourly_minutes[hour], "opens": hourly_opens[hour]}

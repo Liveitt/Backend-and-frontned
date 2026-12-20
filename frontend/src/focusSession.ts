@@ -224,6 +224,11 @@ export async function flushPendingFocus(): Promise<void> {
   }
   // Clear before posting so a second tab cannot log the same block too.
   clearPendingFocus();
+  // Only a block that already completed or whose live lock we confirmed may
+  // skip the early-stop guard on retry. If the lock read itself fails, keeping
+  // `completed` false makes the retry check again instead of logging a block
+  // the popup or phone stopped early.
+  let confirmedActive = pending.completed === true;
   try {
     // A block the Focus page saw reach zero must be logged even though
     // the completion path already released the lock: a failed POST here
@@ -235,6 +240,7 @@ export async function flushPendingFocus(): Promise<void> {
         "/focus/lock",
       );
       if (lock.ends_at_epoch_ms == null) return;
+      confirmedActive = true;
     }
     const rawStartedAt =
       pending?.startedAt ??
@@ -259,14 +265,13 @@ export async function flushPendingFocus(): Promise<void> {
   } catch {
     // Put it back with the attempt counted so the next tick retries
     // transient failures but gives up on a permanently rejected block. We are
-    // only ever here for a block whose deadline has passed (the guard at the
-    // top returns while Date.now() < endAt, and the completed:false path
-    // already confirmed the server lock was still set), so mark it completed:
-    // a subsequent stop would otherwise make the retry look like an early stop
-    // and silently drop a block that genuinely finished.
+    // only ever here for a block whose deadline has passed. Mark it completed
+    // only once the lock check succeeded (or it already had): a later stop
+    // must not make a genuinely finished block look like an early stop, but a
+    // failed lock read must still be re-checked.
     rememberPendingFocus({
       ...pending,
-      completed: true,
+      completed: confirmedActive,
       attempts: (pending.attempts ?? 0) + 1,
     });
   }

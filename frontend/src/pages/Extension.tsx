@@ -112,8 +112,12 @@ export function ExtensionPage() {
     <motion.main className="page">
       <PageHeader
         eyebrow="Browser tracker"
-        title="Install the extension first"
-        subtitle="Focus mode needs the Liveit extension to block distracting sites. Install it once on this browser, then everything opens normally."
+        title={linked ? "Your browser is connected" : "Install the extension first"}
+        subtitle={
+          linked
+            ? "Site tracking and focus blocking are active on this browser. Nothing else to set up."
+            : "Focus mode needs the Liveit extension to block distracting sites. Install it once on this browser, then everything opens normally."
+        }
         actions={
           linked ? (
             <Link to="/app" className="btn">

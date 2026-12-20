@@ -15,6 +15,12 @@ const focusEmergency = document.getElementById("focusEmergency");
 const focusTimeLeft = document.getElementById("focusTimeLeft");
 const stopFocus = document.getElementById("stopFocus");
 
+// Short-lived notices that must survive the 2.5s refresh poll.
+let focusNotice = "";
+let focusNoticeUntil = 0;
+let syncNotice = "";
+let syncNoticeUntil = 0;
+
 function formatMinutes(value) {
   const minutes = Math.max(0, Math.round(Number(value) || 0));
   if (minutes < 60) return `${minutes}m`;
@@ -86,11 +92,17 @@ async function refresh() {
   state.classList.toggle("focus", focusActive);
   
   // Show/hide emergency focus exit
-  if (focusActive) {
+  const focusNoticeActive = focusNotice && Date.now() < focusNoticeUntil;
+  if (focusActive || focusNoticeActive) {
     focusEmergency.style.display = "block";
-    const remaining = result.focus?.remainingSeconds || 0;
-    focusTimeLeft.textContent = `${formatTimeLeft(remaining)} remaining`;
+    if (focusNoticeActive) {
+      focusTimeLeft.textContent = focusNotice;
+    } else {
+      const remaining = result.focus?.remainingSeconds || 0;
+      focusTimeLeft.textContent = `${formatTimeLeft(remaining)} remaining`;
+    }
   } else {
+    focusNotice = "";
     focusEmergency.style.display = "none";
   }
   
@@ -99,14 +111,18 @@ async function refresh() {
   current.textContent = result.current
     ? `${result.current.label} · ${result.current.category}`
     : "No active site";
-  lastSync.textContent = !result.tokenSet
-    ? "add token in Settings"
-    : result.lastSync
-      ? `synced ${new Date(result.lastSync).toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-        })}`
-      : "never synced";
+  const syncNoticeActive = syncNotice && Date.now() < syncNoticeUntil;
+  if (!syncNoticeActive) syncNotice = "";
+  lastSync.textContent = syncNoticeActive
+    ? syncNotice
+    : !result.tokenSet
+      ? "add token in Settings"
+      : result.lastSync
+        ? `synced ${new Date(result.lastSync).toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`
+        : "never synced";
   renderSites(result.sites || []);
   dashboard.href = dashboardFor(result.backendUrl);
   updateNotice.style.display = result.updateReady ? "flex" : "none";
@@ -116,14 +132,21 @@ sync.addEventListener("click", async () => {
   sync.disabled = true;
   const result = await send({ type: "liveit-sync" });
   sync.disabled = false;
+  const showSyncNotice = (text) => {
+    syncNotice = text;
+    syncNoticeUntil = Date.now() + 8000;
+    lastSync.textContent = text;
+  };
   if (result?.ok) {
+    syncNotice = "";
     await refresh();
   } else if (result?.reason === "empty") {
-    lastSync.textContent = "nothing tracked yet";
+    showSyncNotice("nothing tracked yet");
   } else if (result?.reason === "missing-token") {
-    lastSync.textContent = "add token in Settings";
+    syncNotice = "";
+    await refresh();
   } else if (result?.reason) {
-    lastSync.textContent = `sync failed: ${result.reason}`;
+    showSyncNotice(`sync failed: ${result.reason}`);
   }
 });
 
@@ -150,7 +173,10 @@ stopFocus.addEventListener("click", async () => {
   stopFocus.disabled = false;
   stopFocus.textContent = "Stop focus now";
   if (!result?.ok) {
-    focusTimeLeft.textContent = "Could not stop focus — try the dashboard";
+    focusNotice = "Could not stop focus — try the dashboard";
+    focusNoticeUntil = Date.now() + 10_000;
+  } else {
+    focusNotice = "";
   }
   await refresh();
 });

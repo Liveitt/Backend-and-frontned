@@ -61,10 +61,12 @@ export function DayDetail({
   const detail = useApi<DayDetailResponse>(`/day/${date}`);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     };
     const focusBefore = document.activeElement as HTMLElement | null;
     lockBodyScroll();
@@ -74,7 +76,7 @@ export function DayDetail({
       window.removeEventListener("keydown", onKey);
       focusBefore?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   const data = detail.data;
   const summary = data?.summary;

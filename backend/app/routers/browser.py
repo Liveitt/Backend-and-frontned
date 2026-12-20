@@ -743,6 +743,8 @@ def browser_report(
             (session.day, session.start, session.end, session.minutes)
             for session in sessions
         ],
+        budget_minutes=profile.screen_budget if profile else 240,
+        focus_goal_minutes=profile.daily_focus_goal if profile else 150,
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,

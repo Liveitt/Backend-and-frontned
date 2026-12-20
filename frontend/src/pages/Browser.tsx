@@ -648,7 +648,7 @@ export function BrowserSitePage() {
   const [search, setSearch] = useSearchParams();
   const [days, setDaysState] = useState(() => {
     const value = search.get("days") || "1";
-    return ["1", "7", "30", "90", "365"].includes(value) ? value : "1";
+    return ["1", "7", "30", "90"].includes(value) ? value : "1";
   });
   const setDays = (value: string) => {
     setDaysState(value);

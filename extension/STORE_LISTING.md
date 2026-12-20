@@ -1,19 +1,19 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
-`extension/manifest.json` is now **1.0.10**: it builds on all fixes from
-1.0.3–1.0.9 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.11**: it builds on all fixes from
+1.0.3–1.0.10 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
-allowlist release, bounded response timeouts) plus the logout-safe unpair
-bridge path gate, blocked-page self-release when its timer ends, single
-midnight open count, backend-URL protocol validation, self-healing
-account-mismatch guard, tests for the bridge/rollover/URLs, and 1.0.10's
-credential-race serialization, account-bound owner marker, cache-safe focus
-lock reset on pairing, accurate midnight payload opens and strict URL
-parsing. Upload 1.0.10 to both stores; existing installs keep syncing
-through the old host, which serves the same backend and data.
+allowlist release, bounded response timeouts, logout-safe unpair gate,
+blocked-page self-release, single midnight open count, backend-URL
+validation, self-healing account-mismatch guard, credential-race
+serialization, account-bound owner marker, cache-safe focus lock reset,
+accurate midnight payload opens, strict URL parsing) plus 1.0.11's options
+page preserving a typed connection draft across external storage updates.
+Upload 1.0.11 to both stores; existing installs keep syncing through the old
+host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -372,6 +372,29 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.11 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.11 — connection settings keep your edits
+
+- Typing a server address or device token in Settings and then switching away no longer lets a background sync overwrite that draft.
+- Fields you did not edit still follow the dashboard pairing automatically, and Save sends only what you changed.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.11
+No permission, host or data-collection changes. Settings page correctness fix:
+- External storage updates (for example automatic dashboard pairing) now
+  preserve any token or server address the person has edited, even after the
+  field loses focus, while untouched fields continue to update. Save still
+  sends only fields that differ from the latest stored baseline.
+Includes all fixes through 1.0.10.
 ```
 
 ### Version 1.0.10 — submit form text

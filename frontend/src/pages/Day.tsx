@@ -114,25 +114,27 @@ export function DayPage() {
     : bTrend?.has_data
       ? bTrend
       : bTodayData;
-  const bToday = bTrend?.today ?? localTodayIso();
+  // An exclude_today trend response with has_data=false is an empty shell:
+  // it still carries zeroed summary/domains/patterns, so only trust it when
+  // it actually has completed days. Otherwise the browser-only view falls
+  // back to today's report.
+  const bTrendData = bTrend?.has_data ? bTrend : null;
+  const bToday = bTrendData?.today ?? localTodayIso();
   const bProjection = trailingAverage(
-    bTrend?.daily ?? [],
+    bTrendData?.daily ?? [],
     (d) => d.minutes,
     bToday,
   );
-  const bTrendSummary = bTrend?.summary;
-  const bAvgSites = (
-    bTrend?.domains ??
-    bdata?.domains ??
-    []
-  ).slice(0, 5);
+  const bTrendSummary = bTrendData?.summary;
+  const bWindow = bTrendData ?? bdata;
+  const bAvgSites = (bWindow?.domains ?? []).slice(0, 5);
   // Trend requests exclude today, so these averages already describe
   // completed days only.
-  const bRows = (bTrend?.domains ?? []).slice(0, 3).map((site) => ({
+  const bRows = (bTrendData?.domains ?? []).slice(0, 3).map((site) => ({
     name: site.label || site.domain,
     detail:
       site.active_days > 0
-        ? `used ${site.active_days} of the last ${bTrend?.days ?? 30} days`
+        ? `used ${site.active_days} of the last ${bTrendData?.days ?? 30} days`
         : "no completed days yet",
     predictedMinutes: site.avg_minutes,
   }));
@@ -199,13 +201,14 @@ export function DayPage() {
   }
 
   const pTrend = phoneTrend.data;
-  const pToday = pTrend?.end ?? localTodayIso();
+  const pTrendData = pTrend?.has_data ? pTrend : null;
+  const pToday = pTrendData?.end ?? localTodayIso();
   const phoneProjection = trailingAverage(
-    pTrend?.daily ?? [],
+    pTrendData?.daily ?? [],
     (d) => d.phone,
     pToday,
   );
-  const pTrendSummary = pTrend?.summary;
+  const pTrendSummary = pTrendData?.summary;
   const phoneShareTotal = apps.reduce((sum, app) => sum + app.total_minutes, 0);
   const phoneShare = [
     ...apps.slice(0, 7).map((app) => ({
@@ -238,11 +241,11 @@ export function DayPage() {
       : []),
   ];
   const peakHourVal = Math.max(0, ...hours.map((h) => h.avg_minutes));
-  const phoneRows = (pTrend?.apps ?? []).slice(0, 3).map((app) => ({
+  const phoneRows = (pTrendData?.apps ?? []).slice(0, 3).map((app) => ({
     name: app.app_name,
     detail:
       app.active_days > 0
-        ? `used ${app.active_days} of the last ${pTrend?.days ?? 30} days`
+        ? `used ${app.active_days} of the last ${pTrendData?.days ?? 30} days`
         : "no completed days yet",
     predictedMinutes: app.avg_minutes,
   }));
@@ -419,9 +422,8 @@ export function DayPage() {
                 <h2 className="card-title">Your average laptop day</h2>
                 <p className="card-sub">
                   Averaged across{" "}
-                  {(bTrend ? bTrendSummary : bSummary)?.active_days ?? 0}{" "}
-                  browsing{" "}
-                  {((bTrend ? bTrendSummary : bSummary)?.active_days ?? 0) === 1
+                  {bWindow?.summary?.active_days ?? 0} browsing{" "}
+                  {(bWindow?.summary?.active_days ?? 0) === 1
                     ? "day"
                     : "days"}
                 </p>
@@ -433,22 +435,18 @@ export function DayPage() {
             <div className="forecast-total">
               <strong>
                 {formatMinutes(
-                  (bTrend
-                    ? bTrendSummary?.active_daily_avg_minutes
-                    : bSummary?.active_daily_avg_minutes) ?? 0,
+                  bWindow?.summary?.active_daily_avg_minutes ?? 0,
                 )}
               </strong>
               <span>
                 {/* average and total must describe the SAME window: use the
-                    30-day trend once it loads, otherwise today only. The old
-                    code paired today's total with bTrend?.days (30) and printed
-                    "45m in 30 days" for a 45-minute day. */}
+                    30-day trend once it has completed days, otherwise today
+                    only. The old code paired today's total with bTrend?.days
+                    (30) and printed "45m in 30 days" for a 45-minute day. */}
                 a day ·{" "}
-                {formatMinutes(
-                  (bTrend ? bTrendSummary?.total_minutes : bTotal) ?? 0,
-                )}{" "}
-                in {bTrend?.days ?? bdata?.days ?? 1}{" "}
-                {(bTrend?.days ?? bdata?.days ?? 1) === 1 ? "day" : "days"}
+                {formatMinutes(bWindow?.summary?.total_minutes ?? bTotal ?? 0)}{" "}
+                in {bWindow?.days ?? bdata?.days ?? 1}{" "}
+                {(bWindow?.days ?? bdata?.days ?? 1) === 1 ? "day" : "days"}
               </span>
             </div>
             {bAvgSites.length > 0 && (
@@ -505,16 +503,16 @@ export function DayPage() {
               </ul>
             )}
           </section>
-          {bTrend?.patterns && (
+          {bTrendData?.patterns && (
             <section className="card">
               <PatternPanel
-                patterns={bTrend.patterns}
+                patterns={bTrendData.patterns}
                 title="When you browse"
                 subtitle="Your usual laptop browsing hours"
               />
             </section>
           )}
-          {bTrend && (
+          {bTrendData && (
             <ForecastCard
               title="Tomorrow, probably"
               total={
@@ -642,17 +640,17 @@ export function DayPage() {
           </section>
         </div>
 
-        {pTrend?.patterns && (
+        {pTrendData?.patterns && (
           <section className="card">
             <PatternPanel
-              patterns={pTrend.patterns}
+              patterns={pTrendData.patterns}
               title="Your typical week"
               subtitle="Average weekday and hour, with consistency and streaks"
             />
           </section>
         )}
 
-        {pTrend && (
+        {pTrendData && (
           <ForecastCard
             title="Tomorrow, probably"
             total={

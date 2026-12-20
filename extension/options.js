@@ -52,11 +52,19 @@ async function send(message) {
 let loadedToken = "";
 let loadedBackend = DEFAULT_BACKEND;
 
-function applyStored(value) {
-  loadedBackend = value.backendUrl || DEFAULT_BACKEND;
-  loadedToken = value.token || "";
-  backendUrl.value = loadedBackend;
-  token.value = loadedToken;
+function applyStored(value, preserveEdits = false) {
+  const nextBackend = value.backendUrl || DEFAULT_BACKEND;
+  const nextToken = value.token || "";
+  // On an external update, leave fields the person has edited alone (even
+  // after the field loses focus) while still updating the baseline so Save
+  // compares their draft against the latest stored credential.
+  const backendEdited =
+    preserveEdits && backendUrl.value.trim() !== loadedBackend;
+  const tokenEdited = preserveEdits && token.value.trim() !== loadedToken;
+  loadedBackend = nextBackend;
+  loadedToken = nextToken;
+  if (!backendEdited) backendUrl.value = loadedBackend;
+  if (!tokenEdited) token.value = loadedToken;
   autoUpdate.checked = value.autoUpdate !== false;
   if (!loadedToken) {
     setupGuide.style.display = "block";
@@ -261,9 +269,6 @@ setInterval(refresh, 3000);
 if (ext.storage?.onChanged) {
   ext.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes["liveit:settings"]) return;
-    if (document.activeElement === token || document.activeElement === backendUrl) {
-      return;
-    }
-    applyStored(changes["liveit:settings"].newValue || {});
+    applyStored(changes["liveit:settings"].newValue || {}, true);
   });
 }

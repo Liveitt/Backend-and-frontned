@@ -500,7 +500,10 @@ def daily_report(
         "has_data": bool(
             usage
             or sessions
-            or any(_phone_minutes(stat) > 0 for stat in stats)
+            or any(
+                _phone_minutes(stat) > 0 or (stat.focus_minutes or 0) > 0
+                for stat in stats
+            )
         ),
         "tracked_days": tracked_days,
         "summary": summary,

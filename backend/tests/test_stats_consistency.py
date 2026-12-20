@@ -16,7 +16,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 _TMP = tempfile.mkdtemp(prefix="liveit-stats-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/stats.db"
@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
+    AppSession,
     AuthSession,
     DailyStat,
     FocusSession,
@@ -355,6 +356,64 @@ class StatsConsistencyTest(unittest.TestCase):
         self.assertGreaterEqual(patterns["active_days"], 1)
         self.assertEqual(patterns["focus_goal_days"], 1)
         self.assertGreaterEqual(patterns["active_streak"], 1)
+
+    def test_focus_only_day_counts_as_has_data(self) -> None:
+        response = self.client.post(
+            "/api/focus-sessions",
+            json={"minutes": 25, "label": "Solo focus"},
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        report = self.client.get("/api/report?days=1").json()
+        self.assertTrue(report["has_data"], "focus-only day must not look empty")
+        self.assertEqual(report["tracked_days"], 1)
+        insights = self.client.get("/api/insights?days=7").json()
+        self.assertTrue(insights["has_data"], "focus-only day must not look empty")
+
+    def test_browser_patterns_keep_budget_and_goal_with_data(self) -> None:
+        empty = self.client.get("/api/browser?days=7").json()["patterns"]
+        self.ingest_browser_day(
+            date.today().isoformat(),
+            [
+                {
+                    "domain": "docs.example",
+                    "label": "Docs",
+                    "minutes": 10,
+                    "seconds": 600,
+                    "opens": 1,
+                }
+            ],
+        )
+        full = self.client.get("/api/browser?days=7").json()
+        self.assertTrue(full["has_data"])
+        self.assertEqual(
+            full["patterns"]["budget_minutes"], empty["budget_minutes"]
+        )
+        self.assertGreater(full["patterns"]["budget_minutes"], 0)
+        self.assertEqual(
+            full["patterns"]["focus_goal_minutes"], empty["focus_goal_minutes"]
+        )
+        self.assertGreater(full["patterns"]["focus_goal_minutes"], 0)
+
+    def test_app_hourly_excludes_tomorrow_spillover(self) -> None:
+        today = date.today()
+        start = datetime.combine(today, time(23, 50))
+        end = start + timedelta(minutes=20)
+        with SessionLocal() as db:
+            db.add(
+                AppSession(
+                    user_id=self.user_id,
+                    day=today,
+                    package="com.example.late",
+                    app_name="Late App",
+                    start=start,
+                    end=end,
+                    minutes=20,
+                )
+            )
+            db.commit()
+        analysis = self.client.get("/api/usage/analysis?days=1").json()
+        self.assertEqual(analysis["hourly"][0]["minutes"], 0)
+        self.assertEqual(analysis["hourly"][23]["minutes"], 10)
 
     def test_browser_exclude_today_seconds_and_export(self) -> None:
         today = date.today()
