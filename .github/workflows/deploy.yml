@@ -54,6 +54,8 @@ jobs:
       - name: Build the UI (manual deploy)
         if: github.event_name == 'workflow_dispatch'
         working-directory: frontend
+        env:
+          VITE_BUILD_SHA: ${{ github.sha }}
         run: |
           npm ci --no-audit --no-fund
           npm run build
@@ -71,6 +73,11 @@ jobs:
         run: |
           mkdir -p backend/dist
           rsync -a --delete frontend/dist/ backend/dist/
+
+      - name: Verify the UI embeds the deployed build
+        env:
+          EXPECTED_BUILD: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: grep -Rq -- "$EXPECTED_BUILD" frontend/dist/assets
 
       - name: Stamp the commit into the build
         env:

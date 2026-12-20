@@ -11,6 +11,10 @@ import react from "@vitejs/plugin-react";
  * version, even if that tab was opened from a cached page after a deploy.
  */
 function embeddedBuild(): string {
+  // Deploy workflows pass the commit directly so the UI can be built before
+  // `build_info.py` is stamped; local builds fall back to the stamped file.
+  const fromEnv = process.env.VITE_BUILD_SHA?.trim();
+  if (fromEnv) return fromEnv;
   try {
     const file = resolve(process.cwd(), "../backend/app/build_info.py");
     const match = readFileSync(file, "utf8").match(

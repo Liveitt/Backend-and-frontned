@@ -83,6 +83,11 @@ if [ -n "$(worktree_changes)" ]; then
   echo "Note: the working tree has uncommitted changes. They will be deployed."
 fi
 
+BUILD_SHA="$(git rev-parse HEAD 2>/dev/null || date +%s)"
+if [ "$WORKTREE_DIRTY" -eq 1 ]; then
+  BUILD_SHA="${BUILD_SHA}-dirty"
+fi
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
   step "Building extension packages"
   bash extension/build.sh >/dev/null
@@ -93,7 +98,7 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   fi
 
   step "Building the UI"
-  (cd frontend && npm run build)
+  (cd frontend && VITE_BUILD_SHA="$BUILD_SHA" npm run build)
 
   step "Mirroring frontend/dist into backend/dist"
   rsync -a --delete frontend/dist/ backend/dist/
@@ -131,10 +136,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-BUILD_SHA="$(git rev-parse HEAD 2>/dev/null || date +%s)"
-if [ "$WORKTREE_DIRTY" -eq 1 ]; then
-  BUILD_SHA="${BUILD_SHA}-dirty"
-fi
 BUILD_INFO="backend/app/build_info.py"
 BUILD_INFO_BACKUP="$(mktemp)"
 cp "$BUILD_INFO" "$BUILD_INFO_BACKUP"

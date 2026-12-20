@@ -43,7 +43,12 @@ jobs:
 
       - name: Build the UI
         working-directory: frontend
+        env:
+          VITE_BUILD_SHA: ${{ github.sha }}
         run: npm run build
+
+      - name: Verify the UI embeds the build stamp
+        run: grep -Rq -- "$GITHUB_SHA" frontend/dist/assets
 
       - name: Set up Python
         uses: actions/setup-python@v5
