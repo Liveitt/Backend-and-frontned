@@ -1286,6 +1286,55 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   assert.strictEqual(isDashboardUrl("https://liveit.site/app"), true);
   assert.strictEqual(isDashboardUrl("https://liveit.site/apple"), false);
 
+  // 31. A skewed device/server clock must not shorten or drop a focus lock:
+  //     the local deadline comes from the server's relative remaining time,
+  //     not by comparing Date.now() with the server's absolute ends_at.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_skew_token",
+    account: "skew@example.com",
+  });
+  const savedFetchSkew = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      const body = {
+        active: true,
+        label: "Pomodoro",
+        // Server clock appears 10 minutes behind the device clock, while
+        // the block actually still has 600 seconds left.
+        ends_at_epoch_ms: fakeNow - 10_000,
+        remaining_seconds: 600,
+        allowed_domains: [],
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }
+    return savedFetchSkew(url, opts);
+  };
+  assert.strictEqual(typeof refreshFocusLock, "function");
+  const refreshed = await refreshFocusLock();
+  assert.strictEqual(
+    refreshed.active,
+    true,
+    "lock stays active despite the server deadline appearing in the past",
+  );
+  assert.ok(
+    Math.abs(refreshed.endsAtEpochMs - (fakeNow + 600_000)) <= 1000,
+    "local deadline uses remaining_seconds rather than the skewed absolute clock",
+  );
+  const skewedStatus = await status();
+  assert.strictEqual(skewedStatus.focus.active, true, "popup sees active lock");
+  assert.ok(
+    skewedStatus.focus.remainingSeconds >= 599 &&
+      skewedStatus.focus.remainingSeconds <= 600,
+    "popup countdown reflects the real remaining time",
+  );
+  globalThis.fetch = savedFetchSkew;
+
   console.log("tracking tests passed");
 })().catch((error) => {
   console.error(error);

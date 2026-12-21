@@ -48,6 +48,41 @@ export function clampFocusStartToWindow(
   return now - minutes * 60_000;
 }
 
+/**
+ * Whether a lock returned by the backend belongs to this pending block.
+ *
+ * A stopped block clears its lock, but a block that was stopped and then
+ * superseded by a new focus block still has a non-null `ends_at`. Checking
+ * only that field logged the old block after its own deadline even though it
+ * was stopped early. Compare the server-computed remaining time (so device
+ * clock skew cancels out), falling back to the absolute deadline on payloads
+ * that do not carry `remaining_seconds`. The technique label must match too.
+ */
+export function focusLockMatchesPending(
+  pending: PendingFocus,
+  lock: {
+    ends_at_epoch_ms: number | null;
+    remaining_seconds?: number;
+    label?: string;
+  } | null,
+  now = Date.now(),
+): boolean {
+  if (!lock || lock.ends_at_epoch_ms == null) return false;
+  const lockLabel = String(lock.label || "").trim();
+  const pendingLabel = String(pending.label || "").trim();
+  if (lockLabel && pendingLabel && lockLabel !== pendingLabel) return false;
+  if (
+    typeof lock.remaining_seconds === "number" &&
+    Number.isFinite(lock.remaining_seconds) &&
+    lock.remaining_seconds >= 0
+  ) {
+    const expectedRemaining = Math.max(0, pending.endAt - now);
+    const lockRemaining = Math.max(0, lock.remaining_seconds * 1000);
+    return Math.abs(lockRemaining - expectedRemaining) <= 120_000;
+  }
+  return Math.abs(lock.ends_at_epoch_ms - pending.endAt) <= 120_000;
+}
+
 export interface PendingFocus {
   /** Epoch ms when the focus block ends. */
   endAt: number;
@@ -243,10 +278,12 @@ export async function flushPendingFocus(): Promise<void> {
     // `ends_at` and a block stopped from the popup or the phone must not
     // be reported as a full block later.
     if (!pending.completed) {
-      const lock = await api<{ ends_at_epoch_ms: number | null }>(
-        "/focus/lock",
-      );
-      if (lock.ends_at_epoch_ms == null) return;
+      const lock = await api<{
+        ends_at_epoch_ms: number | null;
+        remaining_seconds?: number;
+        label?: string;
+      }>("/focus/lock");
+      if (!focusLockMatchesPending(pending, lock)) return;
       confirmedActive = true;
     }
     const rawStartedAt =

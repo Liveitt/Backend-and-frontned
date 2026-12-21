@@ -177,7 +177,8 @@ stopFocus.addEventListener("click", async () => {
   stopFocus.disabled = false;
   stopFocus.textContent = "Stop focus now";
   if (!result?.ok) {
-    focusNotice = "Could not stop focus — try the dashboard";
+    focusNotice =
+      "Stopped in this browser — server didn't confirm. Retry or use the dashboard.";
     focusNoticeUntil = Date.now() + 10_000;
   } else {
     focusNotice = "";

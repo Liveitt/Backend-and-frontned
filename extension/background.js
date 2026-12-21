@@ -501,10 +501,21 @@ async function refreshFocusLockInner(epoch) {
     );
     if (response.ok) {
       const payload = await response.json();
+      // Prefer the server's relative remaining time for the local deadline:
+      // device and server clocks can differ, and comparing `Date.now()` with
+      // the server's absolute `ends_at_epoch_ms` released (or extended) the
+      // block by the clock skew on every refresh. Older payloads without
+      // `remaining_seconds` keep using the absolute deadline.
+      const remaining = payload.remaining_seconds;
+      const hasRemaining =
+        typeof remaining === "number" && Number.isFinite(remaining);
+      const localDeadline = payload.active && hasRemaining
+        ? Date.now() + Math.round(Math.max(0, remaining) * 1000)
+        : null;
       next = {
         active: Boolean(payload.active),
         label: payload.label || "Focus",
-        endsAtEpochMs: payload.ends_at_epoch_ms || null,
+        endsAtEpochMs: localDeadline ?? (payload.ends_at_epoch_ms || null),
         allowedDomains: Array.isArray(payload.allowed_domains)
           ? payload.allowed_domains
           : [],

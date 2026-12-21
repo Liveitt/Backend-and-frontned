@@ -296,7 +296,17 @@ export function FocusPage() {
       return;
     }
     if (!lock.data.active) return;
-    const endsAt = lock.data.ends_at_epoch_ms ?? 0;
+    // Use the server's relative remaining time when present. `ends_at` is on
+    // the server's clock; comparing it to the device's clock shifted the local
+    // deadline by any skew and could stop the timer early or let the lock-poll
+    // effect mistake natural expiry for an external stop.
+    const rawRemaining = lock.data.remaining_seconds;
+    const hasRemaining =
+      typeof rawRemaining === "number" && Number.isFinite(rawRemaining);
+    const serverEndsAt = lock.data.ends_at_epoch_ms ?? 0;
+    const endsAt = hasRemaining
+      ? Date.now() + Math.max(0, rawRemaining) * 1000
+      : serverEndsAt;
     if (endsAt <= Date.now()) return;
     resumeChecked.current = true;
     // Restore the method that started this lock. Without this, a reload
@@ -363,6 +373,19 @@ export function FocusPage() {
     // clock tick already reaches zero and finishes it.
     const deadline = endAt.current;
     if (deadline !== null && Date.now() >= deadline) {
+      return;
+    }
+    // An expired focus lock (or one whose server deadline arrived while the
+    // local clock lagged behind) still carries its old `ends_at`; an explicit
+    // stop clears it to null. Treat that natural expiry as a completed block
+    // instead of discarding a full focus session as an early stop.
+    if (
+      running &&
+      phase === "focus" &&
+      lock.data?.ends_at_epoch_ms != null
+    ) {
+      endAt.current = Date.now();
+      setSecondsLeft(0);
       return;
     }
     endAt.current = null;

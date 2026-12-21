@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
-`extension/manifest.json` is now **1.0.11**: it builds on all fixes from
-1.0.3–1.0.10 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.12**: it builds on all fixes from
+1.0.3–1.0.11 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -10,9 +10,11 @@ allowlist release, bounded response timeouts, logout-safe unpair gate,
 blocked-page self-release, single midnight open count, backend-URL
 validation, self-healing account-mismatch guard, credential-race
 serialization, account-bound owner marker, cache-safe focus lock reset,
-accurate midnight payload opens, strict URL parsing) plus 1.0.11's options
-page preserving a typed connection draft across external storage updates.
-Upload 1.0.11 to both stores; existing installs keep syncing through the old
+accurate midnight payload opens, strict URL parsing, options page preserving
+typed connection drafts) plus 1.0.12's blocked-page URL allowlist sanitizing,
+same-origin bridge messaging and command allowlist, fresh custom-backend
+trust checks, and clearer save/sync status in Settings.
+Upload 1.0.12 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -158,7 +160,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.9).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.12).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -259,9 +261,9 @@ https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/` (the store currently
-serves 1.0.4). `extension/manifest.json` is now **1.0.9**; upload it to replace
-the older store version. Release notes for 1.0.5–1.0.9 are in the sections
-below.
+serves 1.0.4). `extension/manifest.json` is now **1.0.12**; upload it to
+replace the older store version. Release notes for 1.0.5–1.0.12 are in the
+sections below.
 
 ### Build and validation (done)
 
@@ -271,7 +273,7 @@ below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.9`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.12`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -372,6 +374,35 @@ while that dashboard is open. If automatic pairing is unavailable, the
 extension Settings page accepts a device token minted from
 Settings -> Device connection on the dashboard. Nothing in the add-on is
 paywalled or invite-only.
+```
+
+### Version 1.0.12 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.12 — safer focus blocks and clearer sync status
+
+- Blocked pages only link to valid http(s) origins, and release links return to the blocked site instead of an arbitrary URL.
+- The dashboard bridge accepts only known commands from the same origin and re-checks a custom backend instead of caching it for the page lifetime.
+- Saving a connection now reports whether the sync succeeded or found nothing new, and the dashboard link always follows the saved backend.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.12
+No permission, host or data-collection changes. Correctness/security fixes:
+- Blocked page: allowlist and release URLs are parsed as http(s) origins;
+  malformed domains are skipped; dashboard URL falls back unless http(s).
+- Bridge content script: posted replies target the page's own origin,
+  incoming control messages must match the page origin, only known bridge
+  commands are forwarded, and custom-backend trust is re-read from settings
+  instead of cached across page lifetime.
+- Options page: save/sync status distinguishes up-to-date from newly synced
+  and shows sync failure reasons; dashboard link updates after save; popup
+  and blocked page also validate backend protocol before building links.
+Includes all fixes through 1.0.11.
 ```
 
 ### Version 1.0.11 — submit form text
