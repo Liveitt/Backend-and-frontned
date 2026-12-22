@@ -544,6 +544,7 @@ export function BrowserSitesPage() {
     );
   };
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
+  useExtensionSync(report.reload);
   const navigate = useNavigate();
 
   if (report.error && !report.data) {
