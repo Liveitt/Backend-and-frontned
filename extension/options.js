@@ -213,7 +213,7 @@ sync.addEventListener("click", async () => {
   } else if (result.reason === "empty") {
     status.textContent = "Nothing tracked yet today.";
   } else if (result.reason === "missing-token") {
-    status.textContent = "Add your device token in Connection first.";
+    status.textContent = "Open the dashboard to connect this browser.";
   } else {
     status.textContent = `Sync failed: ${result.reason}`;
   }

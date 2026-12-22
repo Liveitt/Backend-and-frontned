@@ -1335,6 +1335,113 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   );
   globalThis.fetch = savedFetchSkew;
 
+  // 32. A reinstall starts with an empty local store, but the server still
+  //     has today's earlier data under the previous device. The sync response
+  //     carries the account-wide summary so the popup and options match the
+  //     dashboard instead of showing only post-reinstall minutes.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_reinstall",
+    account: "reinstall@example.com",
+  });
+  const reinstallDay = "2099-08-04";
+  await browser.storage.local.set({
+    [`liveit:day:${reinstallDay}`]: {
+      day: reinstallDay,
+      sites: {},
+      sessions: [],
+      lastSync: 0,
+      changedAt: Date.now(),
+    },
+  });
+  const savedFetchSummary = globalThis.fetch;
+  let emptySyncPayload = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/ingest/browser")) {
+      emptySyncPayload = JSON.parse(opts.body);
+      const body = {
+        ok: true,
+        day: reinstallDay,
+        browser: "Firefox",
+        sites: 1,
+        sessions: 0,
+        summary: {
+          day: reinstallDay,
+          total_seconds: 13_520,
+          total_minutes: 225,
+          opens: 8,
+          sites: [
+            {
+              domain: "docs.example",
+              label: "Docs",
+              category: "Browsing",
+              seconds: 13_500,
+              minutes: 225,
+              opens: 7,
+            },
+            {
+              domain: "addons.mozilla.org",
+              label: "addons.mozilla.org",
+              category: "Browsing",
+              seconds: 20,
+              minutes: 0,
+              opens: 1,
+            },
+          ],
+          first_open: `${reinstallDay}T09:00:00`,
+          last_close: `${reinstallDay}T10:00:20`,
+        },
+      };
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return body;
+        },
+        async text() {
+          return JSON.stringify(body);
+        },
+      };
+    }
+    return savedFetchSummary(url, opts);
+  };
+  const syncedReinstall = await performSync(reinstallDay);
+  assert.strictEqual(syncedReinstall.ok, true, "reinstall sync succeeds");
+  assert.ok(emptySyncPayload, "empty paired sync still asks the server");
+  assert.strictEqual(emptySyncPayload.sites.length, 0, "payload has no local sites");
+  const storedReinstall = await readDay(reinstallDay);
+  assert.strictEqual(
+    storedReinstall.summary.total_seconds,
+    13_520,
+    "sync stores the server day summary",
+  );
+  // Point status() at today's bucket and copy the synced record there so the
+  // popup path (which always reads today's storage key) is exercised.
+  const realDay = dayKey();
+  const realRecord = await readDay(realDay);
+  realRecord.summary = { ...storedReinstall.summary, day: realDay };
+  await browser.storage.local.set({
+    [`liveit:day:${realDay}`]: realRecord,
+  });
+  const reinstallStatus = await status();
+  assert.strictEqual(
+    reinstallStatus.totalMinutes,
+    225,
+    "popup total includes time recorded before reinstall",
+  );
+  assert.strictEqual(reinstallStatus.totalOpens, 8, "visit count matches server");
+  assert.strictEqual(
+    reinstallStatus.sites[0].domain,
+    "docs.example",
+    "top sites include earlier devices",
+  );
+  assert.strictEqual(
+    reinstallStatus.firstOpen,
+    storedReinstall.summary.first_open,
+    "active range uses the combined server summary",
+  );
+  globalThis.fetch = savedFetchSummary;
+
   console.log("tracking tests passed");
 })().catch((error) => {
   console.error(error);

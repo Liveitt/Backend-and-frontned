@@ -273,6 +273,125 @@ class BugfixRegressionsTest(unittest.TestCase):
             [row["domain"] for row in report["domains"]], ["example.com"]
         )
 
+    def test_browser_ingest_returns_account_wide_day_summary(self) -> None:
+        """A reinstalled extension must see today's earlier total from other devices."""
+        today = date.today().isoformat()
+        old_headers = self.device_headers
+        new_token = f"lv1_reg_{uuid.uuid4().hex}"
+        new_device = f"reg-device-{uuid.uuid4().hex}"
+        with SessionLocal() as db:
+            db.add(
+                Device(
+                    user_id=self.user_id,
+                    name="Reinstall",
+                    token_hash=hash_token(new_token),
+                    token_hint="lv1_reg…",
+                )
+            )
+            db.commit()
+        new_headers = {
+            "X-Liveit-Token": new_token,
+            "X-Liveit-Device": new_device,
+        }
+
+        first = self.client.post(
+            "/api/ingest/browser",
+            headers=old_headers,
+            json={
+                "day": today,
+                "browser": "Firefox",
+                "sites": [
+                    {
+                        "domain": "docs.example",
+                        "label": "Docs",
+                        "minutes": 225,
+                        "seconds": 13_500,
+                        "opens": 7,
+                    }
+                ],
+                "sessions": [
+                    {
+                        "domain": "docs.example",
+                        "start": f"{today}T09:00:00",
+                        "end": f"{today}T09:30:00",
+                        "minutes": 30,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+
+        # Fresh install: a new device id and token, with only one short visit.
+        second = self.client.post(
+            "/api/ingest/browser",
+            headers=new_headers,
+            json={
+                "day": today,
+                "browser": "Firefox",
+                "sites": [
+                    {
+                        "domain": "addons.mozilla.org",
+                        "label": "addons.mozilla.org",
+                        "minutes": 0,
+                        "seconds": 20,
+                        "opens": 1,
+                    }
+                ],
+                "sessions": [
+                    {
+                        "domain": "addons.mozilla.org",
+                        "start": f"{today}T10:00:00",
+                        "end": f"{today}T10:00:20",
+                        "minutes": 1,
+                        "seconds": 20,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        summary = second.json()["summary"]
+        self.assertEqual(summary["day"], today)
+        self.assertEqual(summary["total_seconds"], 13_520)
+        self.assertEqual(summary["total_minutes"], 225)
+        self.assertEqual(summary["opens"], 8)
+        self.assertEqual(summary["sites"][0]["domain"], "docs.example")
+        self.assertEqual(summary["sites"][0]["minutes"], 225)
+        self.assertEqual(summary["sites"][1]["domain"], "addons.mozilla.org")
+        self.assertEqual(summary["first_open"], f"{today}T09:00:00")
+        self.assertEqual(summary["last_close"], f"{today}T10:00:20")
+
+        # Fresh install with no browsing yet: an empty paired sync must still
+        # return the account-wide summary without touching the old device.
+        empty_token = f"lv1_empty_{uuid.uuid4().hex}"
+        empty_device = f"reg-empty-{uuid.uuid4().hex}"
+        with SessionLocal() as db:
+            db.add(
+                Device(
+                    user_id=self.user_id,
+                    name="Empty reinstall",
+                    token_hash=hash_token(empty_token),
+                    token_hint="lv1_empty…",
+                )
+            )
+            db.commit()
+        third = self.client.post(
+            "/api/ingest/browser",
+            headers={
+                "X-Liveit-Token": empty_token,
+                "X-Liveit-Device": empty_device,
+            },
+            json={"day": today, "browser": "Firefox", "sites": [], "sessions": []},
+        )
+        self.assertEqual(third.status_code, 200, third.text)
+        empty_summary = third.json()["summary"]
+        self.assertEqual(empty_summary["total_seconds"], 13_520)
+        self.assertEqual(empty_summary["total_minutes"], 225)
+        self.assertEqual(empty_summary["opens"], 8)
+        self.assertEqual(
+            [site["domain"] for site in empty_summary["sites"]],
+            ["docs.example", "addons.mozilla.org"],
+        )
+
     def test_focus_lock_put_authenticates_before_403(self) -> None:
         anon = TestClient(app)
         # Anonymous caller gets 401, not 403.

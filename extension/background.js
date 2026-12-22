@@ -812,17 +812,28 @@ async function updateBadge() {
   // synced or flushed after midnight.
   const day = dayKey();
   const { data, current } = await readDaySnapshot(day);
-  // Sum milliseconds before rounding: adding rounded per-site minutes
-  // over-counted short visits (five 40-second sites became 5m, not 3m).
-  let totalMs = Object.values(data.sites).reduce(
-    (sum, site) =>
-      sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
-    0,
-  );
-  if (current && dayKey(new Date(current.start)) === day) {
-    totalMs += Math.max(0, sessionEndMs(current) - current.start);
+  let total;
+  if (
+    data.summary &&
+    data.summary.day === day &&
+    Number.isFinite(Number(data.summary.total_seconds))
+  ) {
+    // Prefer the account-wide total returned by the server so a fresh install
+    // or a second browser does not show a different number from the dashboard.
+    total = Math.round(Number(data.summary.total_seconds) / 60);
+  } else {
+    // Sum milliseconds before rounding: adding rounded per-site minutes
+    // over-counted short visits (five 40-second sites became 5m, not 3m).
+    let totalMs = Object.values(data.sites).reduce(
+      (sum, site) =>
+        sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
+      0,
+    );
+    if (current && dayKey(new Date(current.start)) === day) {
+      totalMs += Math.max(0, sessionEndMs(current) - current.start);
+    }
+    total = Math.round(totalMs / 60_000);
   }
-  const total = Math.round(totalMs / 60_000);
   // Floor, not round: rounding showed 90m as "2h" while the popup said "1h
   // 30m", and a badge that overstates browsing time erodes trust. Truncating
   // matches the popup and only ever understates.
@@ -1363,7 +1374,7 @@ async function performSync(day = dayKey()) {
     .sort((left, right) => right.minutes - left.minutes)
     .slice(0, 1000);
 
-  if (!sites.length) {
+  if (!sites.length && !settings.token) {
     return { ok: false, reason: "empty" };
   }
 
@@ -1460,6 +1471,21 @@ async function performSync(day = dayKey()) {
         detail: detail || null,
       };
     }
+    // Capture the account-wide day summary the server returns so the popup
+    // includes time synced before a reinstall or from another browser.
+    let serverSummary = null;
+    try {
+      const body = await response.json();
+      if (
+        body?.summary &&
+        body.summary.day === day &&
+        Number.isFinite(Number(body.summary.total_seconds))
+      ) {
+        serverSummary = body.summary;
+      }
+    } catch {
+      /* older/custom servers may not return a summary */
+    }
     // Stamp the sync only if nothing changed while the request was in
     // flight and the credential epoch is still the same. Writing into a new
     // account's cleared storage would create a phantom day or skip its sync.
@@ -1467,10 +1493,13 @@ async function performSync(day = dayKey()) {
       await chainDayWrites(async () => {
         if (epoch !== trackingEpoch) return;
         const latest = await readDay(day);
+        if (serverSummary) {
+          latest.summary = serverSummary;
+        }
         if ((latest.changedAt || 0) <= snapshotChangedAt) {
           latest.lastSync = Date.now();
-          await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: latest });
         }
+        await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: latest });
       });
     }
     await updateBadge();
@@ -1555,6 +1584,38 @@ async function status() {
   const lastClose = ranges.length
     ? ranges.reduce((max, item) => (item.endMs > max.endMs ? item : max)).end
     : null;
+  const serverSummary =
+    data.summary &&
+    data.summary.day === day &&
+    Number.isFinite(Number(data.summary.total_seconds))
+      ? data.summary
+      : null;
+  const serverSites =
+    serverSummary && Array.isArray(serverSummary.sites)
+      ? serverSummary.sites
+          .filter((site) => site && typeof site.domain === "string")
+          .map((site) => ({
+            domain: site.domain,
+            label: site.label || site.domain,
+            category: site.category || "Browsing",
+            minutes: Math.max(0, Math.round(Number(site.minutes) || 0)),
+            opens: Math.max(0, Math.round(Number(site.opens) || 0)),
+            ms: Math.max(0, Number(site.seconds) || 0) * 1000,
+          }))
+      : null;
+  const displaySites = serverSites || sites;
+  const displayTotal = serverSummary
+    ? Math.round(Number(serverSummary.total_seconds) / 60)
+    : total;
+  const displayOpens = serverSummary
+    ? Math.max(0, Math.round(Number(serverSummary.opens) || 0))
+    : totalOpens;
+  const displayFirstOpen = serverSummary
+    ? serverSummary.first_open || null
+    : firstOpen;
+  const displayLastClose = serverSummary
+    ? serverSummary.last_close || null
+    : lastClose;
   return {
     backendUrl: settings.backendUrl,
     tokenSet: Boolean(settings.token),
@@ -1566,15 +1627,15 @@ async function status() {
           minutes: liveSessionMinutes(current),
         }
       : null,
-    totalMinutes: total,
-    totalOpens,
-    firstOpen,
-    lastClose,
+    totalMinutes: displayTotal,
+    totalOpens: displayOpens,
+    firstOpen: displayFirstOpen,
+    lastClose: displayLastClose,
     lastSync: data.lastSync,
     updateReady: await getUpdateReady(),
     version: ext.runtime.getManifest().version,
     autoUpdate: settings.autoUpdate,
-    sites: sites.slice(0, 8),
+    sites: displaySites.slice(0, 8),
     focus: {
       active: Boolean(focus?.active),
       label: focus?.label || "Focus",

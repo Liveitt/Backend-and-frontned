@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
-Status: **Firefox and Chrome are live** (stores currently serve **1.0.4**).
-`extension/manifest.json` is now **1.0.12**: it builds on all fixes from
-1.0.3–1.0.11 (liveit.site host/default, automatic pairing reload, tracking
+Status: **Firefox and Chrome are live**.
+`extension/manifest.json` is now **1.0.13**: it builds on all fixes from
+1.0.3–1.0.12 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -11,10 +11,13 @@ blocked-page self-release, single midnight open count, backend-URL
 validation, self-healing account-mismatch guard, credential-race
 serialization, account-bound owner marker, cache-safe focus lock reset,
 accurate midnight payload opens, strict URL parsing, options page preserving
-typed connection drafts) plus 1.0.12's blocked-page URL allowlist sanitizing,
-same-origin bridge messaging and command allowlist, fresh custom-backend
-trust checks, and clearer save/sync status in Settings.
-Upload 1.0.12 to both stores; existing installs keep syncing through the old
+typed connection drafts, blocked-page URL allowlist sanitizing, same-origin
+bridge messaging and command allowlist, fresh custom-backend trust checks,
+clearer save/sync status in Settings) plus 1.0.13's account-wide day summary
+in sync responses so the popup and badge show today's full total — including
+time recorded before a reinstall or on another browser — matching the
+dashboard.
+Upload 1.0.13 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -85,7 +88,7 @@ Start a focus block in the Liveit dashboard and distracting sites are replaced b
 
 HOW IT WORKS
 1. Install the extension and sign in to your Liveit dashboard.
-2. The extension connects automatically while the dashboard is open; if pairing is unavailable, paste a device token from Settings → Device connection.
+2. The extension connects automatically while the dashboard is open; no token setup is needed.
 3. Browse normally. The badge shows today's total; the popup shows minutes, visits and top sites; the dashboard shows the full history.
 4. The extension syncs every minute, when a visit ends, and when the dashboard loads or you press Sync now.
 
@@ -160,7 +163,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.12).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.13).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -227,9 +230,8 @@ Liveit counts active-tab time locally. Install it, browse a few ordinary sites
 for a minute, then open the toolbar popup: today's total and top sites appear
 without any sign-in. Syncing and focus mode need a free Liveit account at
 https://liveit.site (Google sign-in, open registration, no invite).
-When that dashboard is open the extension pairs automatically; if pairing is
-unavailable, the extension Settings page accepts a device token minted from
-Settings -> Device connection. All features are free.
+When that dashboard is open the extension pairs automatically; no token setup
+is needed. All features are free.
 
 PERMISSIONS
 - tabs: read the active tab's hostname to count time and visits per site.
@@ -260,10 +262,9 @@ https://liveit.site/privacy
 
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
-Live at `https://addons.mozilla.org/firefox/addon/liveit/` (the store currently
-serves 1.0.4). `extension/manifest.json` is now **1.0.12**; upload it to
-replace the older store version. Release notes for 1.0.5–1.0.12 are in the
-sections below.
+Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
+`extension/manifest.json` is now **1.0.13**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.13 are in the sections below.
 
 ### Build and validation (done)
 
@@ -273,7 +274,7 @@ sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.12`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.13`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -370,10 +371,37 @@ Complaints process: https://liveit.site/complaints
 TESTING THE ADD-ON
 Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
-while that dashboard is open. If automatic pairing is unavailable, the
-extension Settings page accepts a device token minted from
-Settings -> Device connection on the dashboard. Nothing in the add-on is
-paywalled or invite-only.
+while that dashboard is open. No manual token setup is needed.
+Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.13 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.13 — today’s total stays in sync after reinstalling
+
+- Reinstalling or updating the extension no longer makes the popup and toolbar badge show 0 while the dashboard still has today’s earlier time.
+- The popup and badge now use the account-wide total returned by the backend, so they match the website even when time was recorded before a reinstall or in another browser.
+- Top sites and the active time range in the popup and settings also reflect the combined total for today.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.13
+No permission, host, or data-collection changes. Sync display fix:
+- POST /api/ingest/browser now returns a summary of the signed-in account's
+  combined browser totals for that day across devices (total seconds, rounded
+  minutes, visits, top sites, first/last session bounds).
+- The extension stores that summary with the local day record and uses it for
+  the popup total, visit count, top sites, active range and toolbar badge.
+  The server remains the source of truth, so a fresh install or second browser
+  matches the dashboard instead of showing only local time since install.
+- Empty paired syncs still ask the server for the summary; no extra endpoint or
+  permission is used.
+Includes all fixes through 1.0.12.
 ```
 
 ### Version 1.0.12 — submit form text

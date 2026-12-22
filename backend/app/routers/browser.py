@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -110,6 +110,68 @@ def _session_minutes(session: BrowserSession) -> float:
 
 def _label(site: BrowserSitePayload) -> str:
     return _label_text(site.label or site.domain, _clean_domain(site.domain))
+
+
+def _day_summary(db: Session, user_id: int, day: date) -> dict:
+    """Combined account totals for ``day`` across every paired browser.
+
+    The extension keeps its own local aggregate, which starts empty after a
+    reinstall. Returning the account-wide total with each sync lets the popup
+    and badge show the same number as the dashboard instead of only the time
+    tracked since the new install.
+    """
+    usage = db.scalars(
+        select(BrowserUsage).where(
+            BrowserUsage.user_id == user_id,
+            BrowserUsage.day == day,
+        )
+    ).all()
+    first_open, last_close = db.execute(
+        select(func.min(BrowserSession.start), func.max(BrowserSession.end)).where(
+            BrowserSession.user_id == user_id,
+            BrowserSession.day == day,
+        )
+    ).one()
+    total_seconds = sum(_usage_seconds(row) for row in usage)
+    total_opens = sum(max(0, row.opens or 0) for row in usage)
+    domains: dict[str, dict] = {}
+    for row in usage:
+        bucket = domains.setdefault(
+            row.domain,
+            {
+                "domain": row.domain,
+                "label": row.label,
+                "category": row.category,
+                "seconds": 0,
+                "opens": 0,
+            },
+        )
+        bucket["seconds"] += _usage_seconds(row)
+        bucket["opens"] += max(0, row.opens or 0)
+        bucket["label"] = row.label
+        bucket["category"] = row.category
+    sites = [
+        {
+            "domain": bucket["domain"],
+            "label": bucket["label"],
+            "category": bucket["category"],
+            "seconds": bucket["seconds"],
+            "minutes": round_half_up(bucket["seconds"] / 60),
+            "opens": bucket["opens"],
+        }
+        for bucket in sorted(
+            domains.values(), key=lambda item: (-item["seconds"], item["domain"])
+        )[:8]
+    ]
+    return {
+        "day": day.isoformat(),
+        "total_seconds": total_seconds,
+        "total_minutes": round_half_up(total_seconds / 60),
+        "opens": total_opens,
+        "sites": sites,
+        "first_open": first_open.isoformat() if first_open else None,
+        "last_close": last_close.isoformat() if last_close else None,
+    }
 
 
 @router.post("/ingest/browser")
@@ -254,6 +316,7 @@ def ingest_browser(
         "browser": browser,
         "sites": len(sites),
         "sessions": session_count,
+        "summary": _day_summary(db, user_id, day),
     }
 
 

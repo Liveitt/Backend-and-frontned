@@ -27,9 +27,9 @@ Liveit is made of clients that talk to one local backend:
 | **Landing** | The public product page: Google sign-in, a benefit-led feature index, an interactive interface tour, a "designed to stay out of your way" section, the privacy and security section, a launch-ready FAQ, and the legal footer. |
 | **Home** `/app` | **Today's plan** (one editable intention, a short goal list, one-tap carry-over of unfinished goals), **Today's browsing budget** (the limit from Settings with a progress bar and a plain-language nudge), the **Browse map** month/4-month/year heatmap — click a square for that day's browsing report — a summary strip (browser average, top site, check-ins, active days), **Where the time went** — the per-site donut — and the **Average day** panel (on-screen split, peak hour, stacked 24-hour chart and category averages with 7D/30D/90D ranges). |
 | **Browser** `/app/browser` | Laptop browser time from the extension: period totals and averages, weekday/hour rhythm, a daily chart, an all-sites table with period change, last-used date and active streak, then per-site deep analysis with daily logs, session lengths and visit timelines. Domains only — never full URLs. |
-| **Extension** `/app/extension` | Detection and one-click pairing for the browser extension: install steps, connection state, and a fallback for entering a device token by hand. |
+| **Extension** `/app/extension` | Detection and one-click pairing for the browser extension: install steps and connection state. |
 | **Focus** `/app/focus` | Pomodoro plus 52/17, deep work and sprint modes, a working timer that logs focus sessions (even if you navigate away mid-block) and switches on the browser focus lock, daily goal progress, plus focus history: total focus, block counts, methods, goal days, streaks, a daily chart and recent completed blocks. |
-| **Settings** `/app/settings` | Account and sign-out, the daily focus goal and browsing budget, the late-night window and week start, the focus-mode app and website allowlists, extension connection, full JSON data export, and legal links. |
+| **Settings** `/app/settings` | Account and sign-out, the daily focus goal and browsing budget, the late-night window and week start, the focus-mode app and website allowlists, full JSON data export, and legal links. |
 | **Legal** `/privacy`, `/terms`, `/cookies`, `/data-deletion`, `/accessibility`, `/contact`, `/complaints` | Public, signed-out pages for the privacy policy, terms of service, cookie policy, data-deletion instructions, accessibility statement, operator contact details and the complaints process. |
 
 Legacy URLs from earlier releases (`/sites`, `/browser/all-sites`, `/app/browser/sites`) redirect to the current browser screens.
@@ -278,7 +278,7 @@ Install:
 - **Either browser:** reload the Liveit dashboard. While you are signed in, the extension connects to your account automatically — no token to copy.
 - Keep it enabled. It syncs every minute, immediately when a visit ends (tab switch, focus loss or close) and when the dashboard loads or the popup asks. If automatic pairing fails, the extension Settings page still accepts a device token manually.
 
-Automatic pairing only runs from the hosted dashboard (`liveit.site`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, paste a device token from **Settings → Device connection**. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active browser extension renews its own token automatically.
+Automatic pairing only runs from the hosted dashboard (`liveit.site`), localhost, or the backend origin the extension is already paired with — a different site cannot re-point the extension. On another self-hosted dashboard domain, set that backend URL in the extension **Settings**, open the dashboard on that origin, and it pairs automatically. Paired device tokens expire after `DEVICE_TOKEN_DAYS` (default 180) days without a sync; an active browser extension renews its own token automatically.
 
 It stores hostnames, minutes, visit count and session start/end times. It does not read page content, full URLs, paths, queries or form data. A browser extension cannot see native desktop apps; those require a desktop agent with operating-system permissions.
 
@@ -539,7 +539,7 @@ place that shows whether Google has actually indexed the pages.
   dashboard filters reads by session, and ingest requires a per-user device token, so a
   modified extension cannot read or overwrite another account's usage.
 - **No sample rows.** Each account begins empty by design. Home and Activity show a setup prompt
-  until real usage arrives; `/app/setup` explains the browser extension steps and device token.
+  until real usage arrives; `/app/setup` explains the browser extension steps and automatic pairing.
 - The browser ingest endpoint (and the phone endpoint reserved for the future
   Android app) requires the account's device token (`X-Liveit-Token` or
   `Authorization: Bearer`) plus the random install id (`X-Liveit-Device`). A token
