@@ -393,10 +393,11 @@ export function SetupPage() {
             <li className="setup-step">
               <span className="setup-index">02</span>
               <div className="setup-step-copy">
-                <strong>Already connected</strong>
+                <strong>Pairs automatically</strong>
                 <p>
-                  The extension comes pointed at hosted Liveit. Press Test in
-                  the extension options to confirm it connects.
+                  The extension comes pointed at hosted Liveit and pairs while
+                  you're signed in. Open the extension options to confirm it
+                  says Connected, or press Sync now there.
                 </p>
               </div>
             </li>

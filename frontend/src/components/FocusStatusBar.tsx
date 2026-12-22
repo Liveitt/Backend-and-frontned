@@ -1,11 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Flame, ShieldCheck } from "lucide-react";
 import { useApi } from "../hooks";
 import type { FocusLockResponse } from "../types";
 
+function lockDeadline(
+  lock: FocusLockResponse | null,
+  now: number,
+): number | null {
+  if (!lock?.active) return null;
+  // Prefer the server's relative countdown so device clock skew cancels out.
+  // A finite value, including zero, is authoritative; only fall back to the
+  // absolute server deadline on older payloads that omit it.
+  const remaining = lock.remaining_seconds;
+  if (typeof remaining === "number" && Number.isFinite(remaining)) {
+    return now + Math.max(0, remaining) * 1000;
+  }
+  return lock.ends_at_epoch_ms ?? null;
+}
+
 function remainingText(endsAt: number | null, now: number): string {
-  if (!endsAt) return "until you stop";
+  if (endsAt == null) return "until you stop";
   const seconds = Math.max(0, Math.round((endsAt - now) / 1000));
   if (seconds <= 0) return "ending…";
   const hours = Math.floor(seconds / 3600);
@@ -21,9 +36,15 @@ export function FocusStatusBar() {
   const location = useLocation();
   const lock = useApi<FocusLockResponse>("/focus/lock");
   const [now, setNow] = useState(Date.now());
+  // Compute the local deadline once per server response, not on every tick.
+  const deadline = useMemo(
+    () => lockDeadline(lock.data, Date.now()),
+    [lock.data],
+  );
 
   useEffect(() => {
     if (!lock.data?.active) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [lock.data?.active]);
@@ -55,7 +76,7 @@ export function FocusStatusBar() {
           <Flame size={11} /> {lock.data.label || "Focus"} is active
         </strong>
         <span>
-          {remainingText(lock.data.ends_at_epoch_ms, now)} left · {apps} app
+          {remainingText(deadline, now)} left · {apps} app
           {apps === 1 ? "" : "s"} and {sites} site{sites === 1 ? "" : "s"}{" "}
           exempt
         </span>
