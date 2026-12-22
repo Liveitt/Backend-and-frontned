@@ -62,8 +62,8 @@ export function AboutPage() {
           third-party tracking scripts.
         </p>
         <p>
-          You can export the last year of data as JSON from Settings, revoke a
-          browser token on its own, or ask for deletion. The{" "}
+          You can export the last year of data as JSON or revoke browser tokens
+          from Settings, or ask for deletion. The{" "}
           <Link to="/privacy">Privacy Policy</Link> explains exactly what is
           stored and why.
         </p>

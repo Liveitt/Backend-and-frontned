@@ -36,10 +36,11 @@ export function FocusStatusBar() {
   const location = useLocation();
   const lock = useApi<FocusLockResponse>("/focus/lock");
   const [now, setNow] = useState(Date.now());
-  // Compute the local deadline once per server response, not on every tick.
+  // Anchor relative remaining_seconds to when this response was fetched so
+  // cached /focus/lock hits never push the countdown forward by cache age.
   const deadline = useMemo(
-    () => lockDeadline(lock.data, Date.now()),
-    [lock.data],
+    () => lockDeadline(lock.data, lock.updatedAt ?? Date.now()),
+    [lock.data, lock.updatedAt],
   );
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,6 +79,8 @@ def _category_rows(apps: list[dict], total_app_minutes: int) -> list[dict]:
 
 @router.get("/day/{day}")
 def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
+    if day <= date.min or day >= date.max:
+        raise HTTPException(status_code=400, detail="Day is out of range")
     day_start = datetime.combine(day, time.min)
     day_end = day_start + timedelta(days=1)
     stat = db.scalar(select(DailyStat).where(DailyStat.day == day))

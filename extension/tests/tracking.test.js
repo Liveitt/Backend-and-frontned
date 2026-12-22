@@ -49,6 +49,7 @@ let messageListener = null;
 let alarmListener = null;
 let mockTabs = null;
 let failingTabIds = new Set();
+let lastBadgeText = "";
 
 const mkListener = () => ({ addListener() {}, removeListener() {} });
 
@@ -92,6 +93,7 @@ globalThis.browser = {
     },
     getURL: (p) => `chrome-extension://mock/${p}`,
     getManifest: () => ({ version: manifestVersion }),
+    id: "mock-ext-id",
   },
   alarms: {
     onAlarm: {
@@ -152,7 +154,9 @@ globalThis.browser = {
   },
   webNavigation: { onBeforeNavigate: mkListener() },
   action: {
-    async setBadgeText() {},
+    async setBadgeText({ text }) {
+      lastBadgeText = text;
+    },
     async setBadgeBackgroundColor() {},
   },
 };
@@ -1137,8 +1141,10 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   });
   const savedFetch401 = globalThis.fetch;
   let release401 = null;
+  let gated401 = false;
   globalThis.fetch = async (url, opts) => {
-    if (String(url).includes("/api/ingest/browser")) {
+    if (!gated401 && String(url).includes("/api/ingest/browser")) {
+      gated401 = true;
       await new Promise((resolve) => {
         release401 = resolve;
       });
@@ -1203,8 +1209,10 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     },
   });
   let release200 = null;
+  let gated200 = false;
   globalThis.fetch = async (url, opts) => {
-    if (String(url).includes("/api/ingest/browser")) {
+    if (!gated200 && String(url).includes("/api/ingest/browser")) {
+      gated200 = true;
       await new Promise((resolve) => {
         release200 = resolve;
       });
@@ -1441,6 +1449,211 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "active range uses the combined server summary",
   );
   globalThis.fetch = savedFetchSummary;
+
+  // 33. Live and offline browsing after a summary sync must keep advancing
+  //     the popup, badge, and site list on top of pre-reinstall/other-device
+  //     totals without freezing or double-counting after the next sync.
+  activeUrl = "https://github.com/liveit";
+  await start("github.com", "GitHub", "Work");
+  fakeNow += 180_000; // +3m live session on a new site (not yet synced)
+  const liveMergedStatus = await status();
+  assert.strictEqual(
+    liveMergedStatus.totalMinutes,
+    228,
+    "live browsing adds on top of cached account-wide summary instead of freezing",
+  );
+  assert.strictEqual(
+    liveMergedStatus.totalOpens,
+    9,
+    "local opens add to remote opens",
+  );
+  assert.ok(
+    liveMergedStatus.sites.some((s) => s.domain === "github.com" && s.minutes === 3),
+    "newly opened local site appears immediately alongside remote sites",
+  );
+  assert.ok(
+    liveMergedStatus.sites.some((s) => s.domain === "docs.example" && s.minutes === 225),
+    "remote pre-reinstall site stays visible alongside live local site",
+  );
+  await updateBadge();
+  assert.strictEqual(
+    lastBadgeText,
+    "3h",
+    "badge reflects combined live + remote total",
+  );
+  // Follow-up sync returns combined server total (remote 13520s + local 180s = 13700s):
+  // must NOT double-count local 180s on top of combined 13700s.
+  const savedFetchMerge = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/ingest/browser")) {
+      const sent = JSON.parse(opts.body);
+      const sentSec = sent.sites.reduce((sum, s) => sum + s.seconds, 0);
+      const sentOpens = sent.sites.reduce((sum, s) => sum + s.opens, 0);
+      const body = {
+        ok: true,
+        day: realDay,
+        browser: "Chrome",
+        sites: sent.sites.length,
+        sessions: sent.sessions.length,
+        summary: {
+          day: realDay,
+          total_seconds: 13_520 + sentSec,
+          total_minutes: Math.round((13_520 + sentSec) / 60),
+          opens: 8 + sentOpens,
+          sites: [
+            {
+              domain: "docs.example",
+              label: "Docs",
+              category: "Browsing",
+              seconds: 13_500,
+              minutes: 225,
+              opens: 7,
+            },
+            {
+              domain: "github.com",
+              label: "GitHub",
+              category: "Work",
+              seconds: sentSec,
+              minutes: Math.round(sentSec / 60),
+              opens: sentOpens,
+            },
+          ],
+          first_open: `${realDay}T09:00:00`,
+          last_close: `${realDay}T10:00:20`,
+        },
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }
+    return savedFetchMerge(url, opts);
+  };
+  await flush();
+  await settle();
+  const postSyncStatus = await status();
+  assert.strictEqual(
+    postSyncStatus.totalMinutes,
+    228,
+    "post-sync popup total stays exact with zero double-counting",
+  );
+  assert.strictEqual(postSyncStatus.totalOpens, 9, "post-sync opens stay exact");
+  globalThis.fetch = savedFetchMerge;
+
+  // 34. Signing out (liveit-unpair) clears cached cross-device summaries so
+  //     another browser's sites/totals are never shown while signed out.
+  await new Promise((resolve) => {
+    messageListener({ type: "liveit-unpair" }, {}, resolve);
+  });
+  const unpairedStatus = await status();
+  assert.strictEqual(
+    unpairedStatus.totalMinutes,
+    3,
+    "signed-out popup shows only this browser's local total, never remote devices",
+  );
+  assert.ok(
+    !unpairedStatus.sites.some((s) => s.domain === "docs.example"),
+    "signed-out popup drops remote cross-device sites",
+  );
+  await updateBadge();
+  assert.strictEqual(
+    lastBadgeText,
+    "3m",
+    "signed-out badge reflects only local browsing",
+  );
+
+  // 35. Malformed summary payloads (total_seconds: null / "" / negative) are
+  //     ignored rather than coercing null to 0 and zeroing local totals.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_malformed",
+    account: "malformed@example.com",
+  });
+  const corruptRecord = await readDay(realDay);
+  corruptRecord.summary = {
+    day: realDay,
+    total_seconds: null,
+    opens: null,
+    sites: [],
+    first_open: "not-a-date",
+    last_close: "not-a-date",
+  };
+  await browser.storage.local.set({ [`liveit:day:${realDay}`]: corruptRecord });
+  const safeStatus = await status();
+  assert.strictEqual(
+    safeStatus.totalMinutes,
+    3,
+    "null total_seconds in summary is rejected instead of coercing to 0",
+  );
+
+  // 36. MV3 runtime.onMessage sender isolation: foreign extension IDs,
+  //     content scripts invoking privileged actions, untrusted subdomains,
+  //     and spoofed backendUrl on liveit-pair are all rejected/clamped.
+  const foreignResult = messageListener(
+    { type: "liveit-status" },
+    { id: "attacker-extension-id" },
+    () => {
+      throw new Error("foreign extension should not receive a response");
+    },
+  );
+  assert.strictEqual(foreignResult, false, "foreign extension sender rejected");
+
+  const csSettings = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-settings", settings: { backendUrl: "https://evil.test" } },
+      { id: "mock-ext-id", tab: { id: 9 }, url: "https://liveit.site/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(csSettings, null, "content script cannot write liveit-settings");
+
+  const csStatus = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-status" },
+      { id: "mock-ext-id", tab: { id: 9 }, url: "https://liveit.site/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(csStatus, null, "content script cannot read liveit-status");
+
+  const evilPair = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: { backendUrl: "https://liveit.site", token: "x", account: "a@b.c" },
+      },
+      { id: "mock-ext-id", tab: { id: 9 }, url: "https://evil.liveit.site/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    evilPair.ok,
+    false,
+    "untrusted subdomain content script cannot pair extension",
+  );
+
+  const clampedPair = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: {
+          backendUrl: "https://attacker.evil",
+          token: "lv1_legit_pair",
+          account: "legit@example.com",
+        },
+      },
+      { id: "mock-ext-id", tab: { id: 9 }, url: "https://liveit.site/app/browser", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(clampedPair.ok, true, "trusted content script pair succeeds");
+  assert.strictEqual(
+    clampedPair.backendUrl,
+    "https://liveit.site",
+    "content-script liveit-pair binds to verified sender origin, ignoring spoofed backendUrl",
+  );
 
   console.log("tracking tests passed");
 })().catch((error) => {

@@ -476,7 +476,7 @@ export function ExtensionPage() {
 
           <div className="extension-page-foot">
             <Link to="/app/settings" className="btn">
-              <SettingsIcon size={14} /> Open device settings
+              <SettingsIcon size={14} /> Open settings
             </Link>
             <button type="button" className="btn" onClick={continueWithout}>
               Continue without extension

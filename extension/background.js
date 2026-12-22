@@ -766,6 +766,52 @@ function clearLocalBrowsingRecords() {
   });
 }
 
+function clearDaySummaries() {
+  return chainDayWrites(async () => {
+    const all = await ext.storage.local.get(null);
+    const updates = {};
+    for (const [key, value] of Object.entries(all || {})) {
+      if (!key.startsWith(DAY_PREFIX) || !value || !("summary" in value)) {
+        continue;
+      }
+      const next = { ...value };
+      delete next.summary;
+      updates[key] = next;
+    }
+    if (Object.keys(updates).length) {
+      await ext.storage.local.set(updates);
+    }
+  });
+}
+
+function validDaySummary(summary, day) {
+  return Boolean(
+    summary &&
+      summary.day === day &&
+      typeof summary.total_seconds === "number" &&
+      Number.isFinite(summary.total_seconds) &&
+      summary.total_seconds >= 0,
+  );
+}
+
+function validIsoString(value) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value))
+    ? value
+    : null;
+}
+
+function earlierIso(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return Date.parse(a) <= Date.parse(b) ? a : b;
+}
+
+function laterIso(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
+}
+
 function readDaySnapshot(day) {
   // Read the day record and the live session together inside the write chain
   // so a flush cannot land between the two reads and get counted twice.
@@ -811,29 +857,35 @@ async function updateBadge() {
   // The toolbar badge always represents today, even when an old day is being
   // synced or flushed after midnight.
   const day = dayKey();
-  const { data, current } = await readDaySnapshot(day);
-  let total;
-  if (
-    data.summary &&
-    data.summary.day === day &&
-    Number.isFinite(Number(data.summary.total_seconds))
-  ) {
-    // Prefer the account-wide total returned by the server so a fresh install
-    // or a second browser does not show a different number from the dashboard.
-    total = Math.round(Number(data.summary.total_seconds) / 60);
-  } else {
-    // Sum milliseconds before rounding: adding rounded per-site minutes
-    // over-counted short visits (five 40-second sites became 5m, not 3m).
-    let totalMs = Object.values(data.sites).reduce(
-      (sum, site) =>
-        sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
-      0,
-    );
-    if (current && dayKey(new Date(current.start)) === day) {
-      totalMs += Math.max(0, sessionEndMs(current) - current.start);
-    }
-    total = Math.round(totalMs / 60_000);
+  const [settings, { data, current }] = await Promise.all([
+    getSettings(),
+    readDaySnapshot(day),
+  ]);
+  // Sum milliseconds before rounding: adding rounded per-site minutes
+  // over-counted short visits (five 40-second sites became 5m, not 3m).
+  let localTotalMs = Object.values(data.sites).reduce(
+    (sum, site) =>
+      sum + (typeof site.ms === "number" ? site.ms : site.minutes * 60_000),
+    0,
+  );
+  if (current && dayKey(new Date(current.start)) === day) {
+    localTotalMs += Math.max(0, sessionEndMs(current) - current.start);
   }
+  let totalMs = localTotalMs;
+  if (settings.token && validDaySummary(data.summary, day)) {
+    // Combine local + live time with other devices' / pre-reinstall totals
+    // without freezing between syncs or offline.
+    if (
+      typeof data.summary.remote_seconds === "number" &&
+      Number.isFinite(data.summary.remote_seconds) &&
+      data.summary.remote_seconds >= 0
+    ) {
+      totalMs = localTotalMs + data.summary.remote_seconds * 1000;
+    } else {
+      totalMs = Math.max(localTotalMs, data.summary.total_seconds * 1000);
+    }
+  }
+  const total = Math.round(totalMs / 60_000);
   // Floor, not round: rounding showed 90m as "2h" while the popup said "1h
   // 30m", and a badge that overstates browsing time erodes trust. Truncating
   // matches the popup and only ever understates.
@@ -1417,6 +1469,16 @@ async function performSync(day = dayKey()) {
     return { ok: false, reason: "credential-changed" };
   }
 
+  const sentTotalSeconds = sites.reduce((sum, site) => sum + site.seconds, 0);
+  const sentOpens = sites.reduce((sum, site) => sum + site.opens, 0);
+  const sentSites = {};
+  for (const site of sites) {
+    sentSites[site.domain] = {
+      seconds: site.seconds,
+      opens: site.opens,
+    };
+  }
+
   try {
     const deviceId = await getDeviceId();
     const payload = {
@@ -1444,9 +1506,11 @@ async function performSync(day = dayKey()) {
         // Only clear the token this request actually used, checked atomically
         // inside settingsChain so a slow sync can never wipe a fresh pairing.
         if (await clearTokenIfMatches(settings.token)) {
-          // Never leave a block active after the session is gone: the
-          // emergency stop would refuse without a token.
+          // Drop cached cross-device account summaries and release any active
+          // focus block once this browser is no longer authenticated.
+          await clearDaySummaries();
           await clearFocusLock();
+          void updateBadge().catch(() => {});
         }
         return { ok: false, reason: "auth-expired" };
       }
@@ -1471,17 +1535,58 @@ async function performSync(day = dayKey()) {
         detail: detail || null,
       };
     }
-    // Capture the account-wide day summary the server returns so the popup
-    // includes time synced before a reinstall or from another browser.
+    // Capture the account-wide day summary the server returns together with
+    // the remote-only delta (other devices / pre-reinstall history) so the
+    // popup and badge keep ticking live and working offline without freezing
+    // or double-counting this browser's own minutes.
     let serverSummary = null;
     try {
       const body = await response.json();
-      if (
-        body?.summary &&
-        body.summary.day === day &&
-        Number.isFinite(Number(body.summary.total_seconds))
-      ) {
-        serverSummary = body.summary;
+      if (validDaySummary(body?.summary, day)) {
+        const rawSites = Array.isArray(body.summary.sites)
+          ? body.summary.sites
+          : [];
+        const remoteSites = [];
+        for (const site of rawSites) {
+          if (!site || typeof site.domain !== "string") continue;
+          const sent = sentSites[site.domain];
+          const rawSeconds =
+            typeof site.seconds === "number" && Number.isFinite(site.seconds)
+              ? Math.max(0, site.seconds)
+              : Math.max(0, Math.round(Number(site.minutes) || 0)) * 60;
+          const rawOpens =
+            typeof site.opens === "number" && Number.isFinite(site.opens)
+              ? Math.max(0, Math.round(site.opens))
+              : 0;
+          const remoteSeconds = Math.max(
+            0,
+            rawSeconds - (sent ? sent.seconds : 0),
+          );
+          const remoteOpens = Math.max(0, rawOpens - (sent ? sent.opens : 0));
+          if (remoteSeconds > 0 || remoteOpens > 0) {
+            remoteSites.push({
+              domain: site.domain,
+              label: site.label || site.domain,
+              category: site.category || "Browsing",
+              seconds: remoteSeconds,
+              opens: remoteOpens,
+            });
+          }
+        }
+        const rawOpensTotal =
+          typeof body.summary.opens === "number" &&
+          Number.isFinite(body.summary.opens)
+            ? Math.max(0, Math.round(body.summary.opens))
+            : 0;
+        serverSummary = {
+          ...body.summary,
+          remote_seconds: Math.max(
+            0,
+            body.summary.total_seconds - sentTotalSeconds,
+          ),
+          remote_opens: Math.max(0, rawOpensTotal - sentOpens),
+          remote_sites: remoteSites,
+        };
       }
     } catch {
       /* older/custom servers may not return a summary */
@@ -1493,13 +1598,18 @@ async function performSync(day = dayKey()) {
       await chainDayWrites(async () => {
         if (epoch !== trackingEpoch) return;
         const latest = await readDay(day);
+        let updated = false;
         if (serverSummary) {
           latest.summary = serverSummary;
+          updated = true;
         }
         if ((latest.changedAt || 0) <= snapshotChangedAt) {
           latest.lastSync = Date.now();
+          updated = true;
         }
-        await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: latest });
+        if (updated) {
+          await ext.storage.local.set({ [`${DAY_PREFIX}${day}`]: latest });
+        }
       });
     }
     await updateBadge();
@@ -1550,12 +1660,11 @@ async function status() {
     siteMap.set(current.domain, row);
   }
   const sites = [...siteMap.values()].sort((a, b) => b.ms - a.ms);
+  const localTotalMs = sites.reduce((sum, site) => sum + site.ms, 0);
   // Sum the millisecond carry (falling back to whole minutes for records
   // stored by older builds) once, so the popup total matches the stored
   // aggregate and includes the live session in its per-site list.
-  const total = Math.round(
-    sites.reduce((sum, site) => sum + site.ms, 0) / 60_000,
-  );
+  const total = Math.round(localTotalMs / 60_000);
   const totalOpens = sites.reduce((sum, site) => sum + (site.opens || 0), 0);
   const todaySessions = (data.sessions || []).filter(
     (session) => dayKey(new Date(session.start)) === day,
@@ -1585,37 +1694,92 @@ async function status() {
     ? ranges.reduce((max, item) => (item.endMs > max.endMs ? item : max)).end
     : null;
   const serverSummary =
-    data.summary &&
-    data.summary.day === day &&
-    Number.isFinite(Number(data.summary.total_seconds))
-      ? data.summary
-      : null;
-  const serverSites =
-    serverSummary && Array.isArray(serverSummary.sites)
-      ? serverSummary.sites
-          .filter((site) => site && typeof site.domain === "string")
-          .map((site) => ({
-            domain: site.domain,
-            label: site.label || site.domain,
-            category: site.category || "Browsing",
-            minutes: Math.max(0, Math.round(Number(site.minutes) || 0)),
-            opens: Math.max(0, Math.round(Number(site.opens) || 0)),
-            ms: Math.max(0, Number(site.seconds) || 0) * 1000,
-          }))
-      : null;
-  const displaySites = serverSites || sites;
-  const displayTotal = serverSummary
-    ? Math.round(Number(serverSummary.total_seconds) / 60)
-    : total;
-  const displayOpens = serverSummary
-    ? Math.max(0, Math.round(Number(serverSummary.opens) || 0))
-    : totalOpens;
-  const displayFirstOpen = serverSummary
-    ? serverSummary.first_open || null
-    : firstOpen;
-  const displayLastClose = serverSummary
-    ? serverSummary.last_close || null
-    : lastClose;
+    settings.token && validDaySummary(data.summary, day) ? data.summary : null;
+  const hasRemoteDelta = Boolean(
+    serverSummary &&
+      typeof serverSummary.remote_seconds === "number" &&
+      Number.isFinite(serverSummary.remote_seconds) &&
+      serverSummary.remote_seconds >= 0,
+  );
+  let displaySites = sites;
+  let displayTotal = total;
+  let displayOpens = totalOpens;
+  let displayFirstOpen = firstOpen;
+  let displayLastClose = lastClose;
+  if (serverSummary) {
+    if (hasRemoteDelta) {
+      const mergedMap = new Map(
+        sites.map((site) => [site.domain, { ...site }]),
+      );
+      if (Array.isArray(serverSummary.remote_sites)) {
+        for (const remote of serverSummary.remote_sites) {
+          if (!remote || typeof remote.domain !== "string") continue;
+          const remoteMs =
+            typeof remote.seconds === "number" && Number.isFinite(remote.seconds)
+              ? Math.max(0, remote.seconds) * 1000
+              : 0;
+          const remoteOpens =
+            typeof remote.opens === "number" && Number.isFinite(remote.opens)
+              ? Math.max(0, Math.round(remote.opens))
+              : 0;
+          const row = mergedMap.get(remote.domain) || {
+            domain: remote.domain,
+            label: remote.label || remote.domain,
+            category: remote.category || "Browsing",
+            minutes: 0,
+            ms: 0,
+            opens: 0,
+          };
+          row.ms += remoteMs;
+          row.minutes = Math.round(row.ms / 60_000);
+          row.opens = (row.opens || 0) + remoteOpens;
+          mergedMap.set(remote.domain, row);
+        }
+      }
+      displaySites = [...mergedMap.values()].sort((a, b) => b.ms - a.ms);
+      displayTotal = Math.round(
+        (localTotalMs + serverSummary.remote_seconds * 1000) / 60_000,
+      );
+      const remoteOpens =
+        typeof serverSummary.remote_opens === "number" &&
+        Number.isFinite(serverSummary.remote_opens)
+          ? Math.max(0, Math.round(serverSummary.remote_opens))
+          : 0;
+      displayOpens = totalOpens + remoteOpens;
+    } else {
+      // Legacy summary (no remote_seconds delta): keep local progress if it
+      // has already moved ahead of the cached snapshot.
+      const serverSites = Array.isArray(serverSummary.sites)
+        ? serverSummary.sites
+            .filter((site) => site && typeof site.domain === "string")
+            .map((site) => ({
+              domain: site.domain,
+              label: site.label || site.domain,
+              category: site.category || "Browsing",
+              minutes: Math.max(0, Math.round(Number(site.minutes) || 0)),
+              opens: Math.max(0, Math.round(Number(site.opens) || 0)),
+              ms: Math.max(0, Number(site.seconds) || 0) * 1000,
+            }))
+        : null;
+      const summaryMs = serverSummary.total_seconds * 1000;
+      displaySites = localTotalMs > summaryMs ? sites : serverSites || sites;
+      displayTotal = Math.round(Math.max(localTotalMs, summaryMs) / 60_000);
+      const summaryOpens =
+        typeof serverSummary.opens === "number" &&
+        Number.isFinite(serverSummary.opens)
+          ? Math.max(0, Math.round(serverSummary.opens))
+          : 0;
+      displayOpens = Math.max(totalOpens, summaryOpens);
+    }
+    displayFirstOpen = earlierIso(
+      firstOpen,
+      validIsoString(serverSummary.first_open),
+    );
+    displayLastClose = laterIso(
+      lastClose,
+      validIsoString(serverSummary.last_close),
+    );
+  }
   return {
     backendUrl: settings.backendUrl,
     tokenSet: Boolean(settings.token),
@@ -2175,13 +2339,17 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         // later cannot inherit them as "fresh pre-pair browsing".
         if (previous.token && !previous.account && !owner) {
           await clearLocalBrowsingRecords();
-          void updateBadge().catch(() => {});
+        } else {
+          // Drop cached cross-device account summaries so signing out never
+          // leaves another browser's domains/totals visible in this browser.
+          await clearDaySummaries();
         }
         await setSettings({ token: "", account: "" });
         // Write an inactive local lock before refreshing: an offline refresh
         // keeps the previous lock, which left the user stuck in a block they
         // could not stop (the emergency stop refuses without a token).
         await clearFocusLock();
+        void updateBadge().catch(() => {});
         sendResponse({ ok: true });
       } catch (error) {
         sendResponse({ ok: false, reason: String(error?.message || error) });

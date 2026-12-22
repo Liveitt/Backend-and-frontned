@@ -169,6 +169,31 @@ function loadBlocked(search, focusReply) {
   );
   assert.strictEqual(page.elements.get("check").textContent, "Check again");
 
+  // 4. Non-http(s) backendUrl falls back to https://liveit.site/app/focus and
+  //    malformed allowedDomains entries are skipped instead of creating broken links.
+  page = loadBlocked("?domain=distraction.example", {
+    active: true,
+    allowedDomains: ["github.com", "javascript:alert(1)", "user@evil.test"],
+    backendUrl: "javascript:alert(1)",
+  });
+  await flush();
+  await flush();
+  assert.strictEqual(
+    page.elements.get("dashboard").href,
+    "https://liveit.site/app/focus",
+    "non-http(s) backendUrl falls back to hosted dashboard origin",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children.length,
+    1,
+    "malformed allowedDomains entries are skipped",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children[0].children[0].href,
+    "https://github.com",
+    "valid allowed domain produces a clean https origin link",
+  );
+
   console.log("blocked tests passed");
 })().catch((error) => {
   console.error(error);

@@ -12,6 +12,8 @@ interface ApiState<T> {
   data: T | null;
   error: string | null;
   loading: boolean;
+  /** Local epoch ms when `data` was fetched or mutated (preserves age across cache hits). */
+  updatedAt: number | null;
   reload: () => void;
   /**
    * Update the cached response without a roundtrip. Use it for optimistic
@@ -33,6 +35,7 @@ interface ApiState<T> {
  * is no reason to persist it either.
  */
 const cache = new Map<string, unknown>();
+const cacheTime = new Map<string, number>();
 
 // Older builds persisted every response under these prefixes. Remove anything
 // they left behind so an upgrade does not keep stale user data on disk.
@@ -69,6 +72,7 @@ export function setApiCacheUser(userId: string | null) {
 
 export function clearApiCache() {
   cache.clear();
+  cacheTime.clear();
   // Mounted hooks must drop the data they already rendered, not just the
   // module cache, or an account switch can keep the old account's pages.
   for (const listener of cacheListeners) listener();
@@ -177,6 +181,9 @@ export function useApi<T>(path: string | null): ApiState<T> {
   const [data, setData] = useState<T | null>(() =>
     path ? readInitialCached<T>(path) : null,
   );
+  const [updatedAt, setUpdatedAt] = useState<number | null>(() =>
+    path ? (cacheTime.get(path) ?? null) : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(() =>
     path ? readInitialCached<T>(path) === null : false,
@@ -199,9 +206,12 @@ export function useApi<T>(path: string | null): ApiState<T> {
           ? (updater as (previous: T | null) => T | null)(previous)
           : updater;
       if (next === null) return;
+      const now = Date.now();
       dataRef.current = next;
       cache.set(path, next);
+      cacheTime.set(path, now);
       setData(next);
+      setUpdatedAt(now);
     },
     [path],
   );
@@ -219,6 +229,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
       lastPath.current = null;
       dataRef.current = null;
       setData(null);
+      setUpdatedAt(null);
       setError(null);
       setLoading(false);
       return;
@@ -236,12 +247,14 @@ export function useApi<T>(path: string | null): ApiState<T> {
       // Paint the last known response immediately, then revalidate.
       dataRef.current = cached;
       setData(cached);
+      setUpdatedAt(cacheTime.get(path) ?? null);
       setLoading(false);
     } else {
       // Never leave another range's or account's data on screen.
       if (pathChanged || epochChanged) {
         dataRef.current = null;
         setData(null);
+        setUpdatedAt(null);
       }
       setLoading(true);
     }
@@ -257,9 +270,12 @@ export function useApi<T>(path: string | null): ApiState<T> {
       api<T>(path)
         .then((result) => {
           if (!alive) return;
+          const now = Date.now();
           cache.set(path, result);
+          cacheTime.set(path, now);
           dataRef.current = result;
           setData(result);
+          setUpdatedAt(now);
           setLoading(false);
         })
         .catch((cause: Error) => {
@@ -300,5 +316,5 @@ export function useApi<T>(path: string | null): ApiState<T> {
     };
   }, [path, nonce, cacheEpoch]);
 
-  return { data, error, loading, reload, mutate };
+  return { data, error, loading, updatedAt, reload, mutate };
 }

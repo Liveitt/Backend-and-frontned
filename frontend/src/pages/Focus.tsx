@@ -296,16 +296,18 @@ export function FocusPage() {
       return;
     }
     if (!lock.data.active) return;
-    // Use the server's relative remaining time when present. `ends_at` is on
-    // the server's clock; comparing it to the device's clock shifted the local
-    // deadline by any skew and could stop the timer early or let the lock-poll
-    // effect mistake natural expiry for an external stop.
+    // Use the server's relative remaining time anchored to when this response
+    // was actually fetched. `ends_at` is on the server's clock (so device skew
+    // shifts it), while anchoring to `Date.now()` on a stale cache hit would
+    // push the timer forward by the cache's age (or revive a block expired
+    // while the laptop slept).
     const rawRemaining = lock.data.remaining_seconds;
     const hasRemaining =
       typeof rawRemaining === "number" && Number.isFinite(rawRemaining);
     const serverEndsAt = lock.data.ends_at_epoch_ms ?? 0;
+    const anchor = lock.updatedAt ?? Date.now();
     const endsAt = hasRemaining
-      ? Date.now() + Math.max(0, rawRemaining) * 1000
+      ? anchor + Math.max(0, rawRemaining) * 1000
       : serverEndsAt;
     if (endsAt <= Date.now()) return;
     resumeChecked.current = true;
@@ -316,8 +318,6 @@ export function FocusPage() {
     );
     if (resumed) setTechniqueId(resumed.id);
     setPhase("focus");
-    // Recompute from the absolute end; the cached remaining_seconds may be
-    // minutes old by the time this page reloads.
     const resumedMinutes = resumed ? resumed.focus : technique.focus;
     const stored = readPendingFocus();
     // Keep the original start from the pending record (it survives pauses and
@@ -342,7 +342,14 @@ export function FocusPage() {
       label: resumed ? resumed.name : technique.name,
       startedAt: startedAt.current,
     });
-  }, [lock.data, paused, setFocusLock, technique.focus, technique.name]);
+  }, [
+    lock.data,
+    lock.updatedAt,
+    paused,
+    setFocusLock,
+    technique.focus,
+    technique.name,
+  ]);
 
   // Warn user before leaving page during active focus session
   useEffect(() => {
@@ -366,7 +373,7 @@ export function FocusPage() {
       lockWasActive.current = true;
       return;
     }
-    if (!lockWasActive.current) return;
+    if (!lock.data || !lockWasActive.current) return;
     lockWasActive.current = false;
     // Natural expiry is a completion, not an external stop: leave the
     // pending record alone so the completion path can log the block. The
@@ -379,10 +386,12 @@ export function FocusPage() {
     // local clock lagged behind) still carries its old `ends_at`; an explicit
     // stop clears it to null. Treat that natural expiry as a completed block
     // instead of discarding a full focus session as an early stop.
+    const lockLabel = (lock.data.label || "").trim();
     if (
       running &&
       phase === "focus" &&
-      lock.data?.ends_at_epoch_ms != null
+      lock.data.ends_at_epoch_ms != null &&
+      (!lockLabel || lockLabel === technique.name)
     ) {
       endAt.current = Date.now();
       setSecondsLeft(0);
@@ -402,7 +411,7 @@ export function FocusPage() {
     // next run count down a short timer while still logging the full
     // technique minutes.
     setSecondsLeft(technique.focus * 60);
-  }, [lock.data, running, phase, technique.focus]);
+  }, [lock.data, running, phase, technique.focus, technique.name]);
 
   // Derive the clock from an absolute deadline instead of decrementing once
   // per timeout. Background tabs throttle timers, which used to make the

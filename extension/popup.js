@@ -120,7 +120,7 @@ async function refresh() {
   lastSync.textContent = syncNoticeActive
     ? syncNotice
     : !result.tokenSet
-      ? "add token in Settings"
+      ? "open dashboard to connect"
       : result.lastSync
         ? `synced ${new Date(result.lastSync).toLocaleTimeString("en-US", {
             hour: "2-digit",

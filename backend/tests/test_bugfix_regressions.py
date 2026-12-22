@@ -694,6 +694,87 @@ class BugfixRegressionsTest(unittest.TestCase):
         self.assertEqual(body["hourly"][0]["opens"], 1)
         self.assertEqual(body["hourly"][23]["opens"], 0)
 
+    def test_day_detail_rejects_boundary_dates_without_500(self) -> None:
+        """date.min / date.max must return 400 rather than 500 OverflowError."""
+        for boundary in ("0001-01-01", "9999-12-31"):
+            res = self.client.get(f"/api/day/{boundary}")
+            self.assertEqual(res.status_code, 400, f"{boundary}: {res.text}")
+        for valid_edge in ("0001-01-02", "9999-12-30"):
+            res = self.client.get(f"/api/day/{valid_edge}")
+            self.assertEqual(res.status_code, 200, f"{valid_edge}: {res.text}")
+
+    def test_browser_ingest_summary_isolates_accounts(self) -> None:
+        """Account-wide day summary must never leak another user's browsing."""
+        today = date.today().isoformat()
+        other_suffix = uuid.uuid4().hex
+        other_token = f"lv1_other_{other_suffix}"
+        other_device = f"other-device-{other_suffix}"
+        with SessionLocal() as db:
+            other_user = User(
+                google_sub=f"other-{other_suffix}",
+                email=f"other-{other_suffix}@example.com",
+            )
+            db.add(other_user)
+            db.commit()
+            db.refresh(other_user)
+            db.add(
+                Device(
+                    user_id=other_user.id,
+                    name="Other browser",
+                    token_hash=hash_token(other_token),
+                    token_hint="lv1_oth…",
+                )
+            )
+            db.commit()
+
+        # User A syncs a distinctive domain.
+        r_a = self.client.post(
+            "/api/ingest/browser",
+            headers=self.device_headers,
+            json={
+                "day": today,
+                "browser": "Chrome",
+                "sites": [
+                    {
+                        "domain": "private-a.example",
+                        "label": "Private A",
+                        "minutes": 50,
+                        "seconds": 3000,
+                        "opens": 4,
+                    }
+                ],
+                "sessions": [
+                    {
+                        "domain": "private-a.example",
+                        "start": f"{today}T08:00:00",
+                        "end": f"{today}T08:50:00",
+                        "minutes": 50,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(r_a.status_code, 200, r_a.text)
+
+        # User B sends an empty paired sync and must see zeros, not User A's totals.
+        anon = TestClient(app)
+        r_b = anon.post(
+            "/api/ingest/browser",
+            headers={
+                "X-Liveit-Token": other_token,
+                "X-Liveit-Device": other_device,
+            },
+            json={"day": today, "browser": "Firefox", "sites": [], "sessions": []},
+        )
+        self.assertEqual(r_b.status_code, 200, r_b.text)
+        summary_b = r_b.json()["summary"]
+        self.assertEqual(summary_b["day"], today)
+        self.assertEqual(summary_b["total_seconds"], 0)
+        self.assertEqual(summary_b["total_minutes"], 0)
+        self.assertEqual(summary_b["opens"], 0)
+        self.assertEqual(summary_b["sites"], [])
+        self.assertIsNone(summary_b["first_open"])
+        self.assertIsNone(summary_b["last_close"])
+
 
 if __name__ == "__main__":
     unittest.main()

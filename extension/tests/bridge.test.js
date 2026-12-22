@@ -40,8 +40,8 @@ function newBridge(hostname, pathname, options = {}) {
     dispatchEvent() {
       return true;
     },
-    postMessage(message) {
-      sentToPage.push(message);
+    postMessage(message, targetOrigin) {
+      sentToPage.push({ ...message, _targetOrigin: targetOrigin });
     },
   };
 
@@ -74,8 +74,8 @@ function newBridge(hostname, pathname, options = {}) {
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: "bridge.js" });
 
-  const fire = async (data) => {
-    const event = { source: win, data };
+  const fire = async (data, extra = {}) => {
+    const event = { source: win, origin, data, ...extra };
     await Promise.all((handlers.message || []).map((fn) => fn(event)));
     // Drain the handler's post-sendMessage `.then` callbacks.
     for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -235,6 +235,22 @@ function newBridge(hostname, pathname, options = {}) {
     bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
     1,
     "moving backendUrl away immediately revokes trust from the old origin",
+  );
+
+  // 10. All replies use concrete window.location.origin (never "*") and
+  //     mismatched event.origin messages are ignored.
+  bridge = newBridge("liveit.site", "/app/browser");
+  await bridge.fire({ type: "liveit-ping" });
+  assert.strictEqual(
+    bridge.sentToPage[0]?._targetOrigin,
+    "https://liveit.site",
+    "bridge replies target window.location.origin rather than wildcard *",
+  );
+  await bridge.fire({ type: "liveit-sync-now" }, { origin: "https://evil.example" });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "messages with a mismatched event.origin are ignored",
   );
 
   console.log("bridge tests passed");
