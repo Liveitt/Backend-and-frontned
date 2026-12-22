@@ -40,11 +40,9 @@ background script. Stock Firefox removes temporary add-ons on every restart,
 which is why the signed store listing is the recommended install.
 
 It is pre-pointed at hosted Liveit. While you are signed in to the dashboard,
-the extension connects to your account automatically — no token to copy. If
-automatic pairing is unavailable, open the extension **Settings** and paste a
-device token from **Settings → Device connection**. The token only lets this
-extension write to your own account. Use the extension settings to change the
-server only if you self-host Liveit.
+the extension connects to your account automatically — no token to copy. The
+token only lets this extension write to your own account. Use the extension
+settings to change the server only if you self-host Liveit.
 
 The extension starts tracking immediately. The badge shows today's browser
 time; the popup shows minutes and visits per site. It syncs every minute,

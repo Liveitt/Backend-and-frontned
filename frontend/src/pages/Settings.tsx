@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { Copy, Download, Globe2, Heart, RefreshCw, X } from "lucide-react";
+import { Download, Globe2, Heart, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
@@ -12,17 +12,11 @@ import { useToast } from "../components/Toast";
 import { useApi } from "../hooks";
 import { api, downloadExport } from "../api";
 import { refreshExtensionFocus } from "../extension";
-import type {
-  DeviceCreateResponse,
-  DeviceListResponse,
-  FocusLockResponse,
-  ProfileResponse,
-} from "../types";
+import type { FocusLockResponse, ProfileResponse } from "../types";
 
 export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
   const lock = useApi<FocusLockResponse>("/focus/lock");
-  const devices = useApi<DeviceListResponse>("/devices");
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -32,80 +26,6 @@ export function SettingsPage() {
     setDonated(true);
   };
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [deviceName, setDeviceName] = useState("");
-  const [newDeviceToken, setNewDeviceToken] = useState<string | null>(null);
-  const [creatingDevice, setCreatingDevice] = useState(false);
-  const [revokingDevice, setRevokingDevice] = useState<string | "all" | null>(
-    null,
-  );
-
-  const copyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(`${label} copied`);
-    } catch {
-      toast(`Could not copy the ${label.toLowerCase()}`);
-    }
-  };
-
-  const createDevice = async () => {
-    if (creatingDevice) return;
-    setCreatingDevice(true);
-    try {
-      const result = await api<DeviceCreateResponse>("/devices", {
-        method: "POST",
-        body: JSON.stringify({ name: deviceName.trim() || "Device" }),
-      });
-      setNewDeviceToken(result.token);
-      setDeviceName("");
-      devices.reload();
-      toast("Device token created — copy it now");
-    } catch {
-      toast("Could not create a device token");
-    } finally {
-      setCreatingDevice(false);
-    }
-  };
-
-  const revokeDevice = async (id: string) => {
-    if (
-      !window.confirm(
-        "Revoke this device token? That device will stop syncing immediately.",
-      )
-    ) {
-      return;
-    }
-    setRevokingDevice(id);
-    try {
-      await api(`/devices/${id}/revoke`, { method: "POST" });
-      devices.reload();
-      toast("Device revoked");
-    } catch {
-      toast("Could not revoke that device");
-    } finally {
-      setRevokingDevice(null);
-    }
-  };
-
-  const revokeAllDevices = async () => {
-    if (
-      !window.confirm(
-        "Revoke every device token for this account? Every browser will stop syncing until you create new tokens.",
-      )
-    ) {
-      return;
-    }
-    setRevokingDevice("all");
-    try {
-      await api("/devices/revoke-all", { method: "POST" });
-      devices.reload();
-      toast("All device tokens revoked");
-    } catch {
-      toast("Could not revoke device tokens");
-    } finally {
-      setRevokingDevice(null);
-    }
-  };
 
   const [signingOut, setSigningOut] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
@@ -232,7 +152,7 @@ export function SettingsPage() {
     }
     if (
       !window.confirm(
-        "Sign out everywhere and revoke every device token? Every browser stops syncing until you sign in and create new tokens.",
+        "Sign out everywhere and revoke every device token? Every browser stops syncing until you sign in again and reconnect the extension.",
       )
     ) {
       return;
@@ -626,154 +546,6 @@ export function SettingsPage() {
             Allowed websites stay open in the browser extension during a focus
             block; every other site is replaced by the focus screen. Changes save
             instantly and reach this browser within about 15 seconds.
-          </div>
-        </motion.section>
-
-        <motion.section
-          className="card settings-card"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <div className="card-head">
-            <div>
-              <h2 className="card-title">Extension connection</h2>
-              <p className="card-sub">
-                Create a separate token for each browser. A token is bound to the
-                first browser that uses it and can be revoked on its own.
-              </p>
-            </div>
-          </div>
-          <div className="device-connection">
-            <div className="device-connection-row">
-              <span className="device-connection-label">Server address</span>
-              <code className="device-connection-value">
-                {window.location.origin}
-              </code>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => copyText(window.location.origin, "Server address")}
-              >
-                <Copy size={13} /> Copy
-              </button>
-            </div>
-            <div className="device-connection-row">
-              <span className="device-connection-label">Add device</span>
-              <input
-                className="device-name-input"
-                type="text"
-                maxLength={80}
-                value={deviceName}
-                placeholder="e.g. Work laptop"
-                onChange={(event) => setDeviceName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void createDevice();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={createDevice}
-                disabled={creatingDevice}
-              >
-                <RefreshCw size={13} /> Create token
-              </button>
-            </div>
-            {newDeviceToken && (
-              <div className="device-token-once">
-                <div>
-                  <strong>Copy this token now.</strong>
-                  <span>
-                    It is shown once and only its hash is stored on the server.
-                    Paste it into the device immediately.
-                  </span>
-                </div>
-                <code>{newDeviceToken}</code>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => copyText(newDeviceToken, "Token")}
-                >
-                  <Copy size={13} /> Copy token
-                </button>
-              </div>
-            )}
-            <div className="device-list">
-              {!devices.data ? (
-                <p className="empty-note">
-                  {devices.error
-                    ? `Could not load devices: ${devices.error}`
-                    : "Loading devices…"}
-                </p>
-              ) : devices.data.devices.length === 0 ? (
-                <p className="empty-note">
-                  No devices yet. Create a token above, then paste it into the
-                  browser extension.
-                </p>
-              ) : (
-                devices.data.devices.map((device) => (
-                  <div
-                    className={`device-row${device.revoked ? " revoked" : ""}`}
-                    key={device.id}
-                  >
-                    <div className="device-row-copy">
-                      <strong>{device.name}</strong>
-                      <span>
-                        {device.revoked
-                          ? `Revoked · ${device.revoked_reason || "security"}`
-                          : device.bound
-                            ? `Bound · ${device.token_hint}`
-                            : `Waiting for first use · ${device.token_hint}`}
-                      </span>
-                      <em>
-                        {device.last_seen
-                          ? `Last seen ${new Date(
-                              device.last_seen,
-                            ).toLocaleString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}`
-                          : "Never used"}
-                      </em>
-                    </div>
-                    {!device.revoked && (
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => revokeDevice(device.id)}
-                        disabled={revokingDevice === device.id}
-                      >
-                        <X size={13} /> Revoke
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="device-list-actions">
-              <button
-                type="button"
-                className="btn"
-                onClick={revokeAllDevices}
-                disabled={
-                  revokingDevice === "all" ||
-                  !devices.data?.devices.some((device) => !device.revoked)
-                }
-              >
-                Revoke all devices
-              </button>
-            </div>
-          </div>
-          <div className="card-foot-note">
-            A token used from a different browser is revoked instantly and every
-            browser session for this account is signed out. Create one token per
-            browser.
           </div>
         </motion.section>
 
