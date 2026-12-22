@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -240,8 +240,16 @@ def update_intention(payload: IntentionUpdate, db: Session = Depends(get_db)) ->
 
 @router.post("/focus-sessions", status_code=201)
 def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
-    fallback_start = datetime.combine(
-        client_today(), utcnow().time().replace(microsecond=0)
+    minutes = int(payload.minutes or 0)
+    # An undated completion represents a block that just finished today, not
+    # one starting now and spilling into tomorrow past midnight.
+    day_anchor = client_today()
+    fallback_end = datetime.combine(
+        day_anchor, utcnow().time().replace(microsecond=0)
+    )
+    fallback_start = max(
+        datetime.combine(day_anchor, time.min),
+        fallback_end - timedelta(minutes=minutes),
     )
     started_at = payload.started_at or fallback_start
     # Credit the session to the day it actually started, so DailyStat and
@@ -251,13 +259,12 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
     # able to write phantom DailyStat rows across the epoch (which pollute
     # /export and the unbounded focus_days streak set) with a wild
     # started_at. Client-local started_at shares its basis with client_today.
-    if abs((today - client_today()).days) > 2:
+    if abs((today - day_anchor).days) > 2:
         raise HTTPException(
             status_code=400,
             detail="Session start is outside the allowed window",
         )
     user_id = current_user_id()
-    minutes = int(payload.minutes or 0)
 
     def get_or_create_stat(day: date) -> DailyStat:
         existing = db.scalar(select(DailyStat).where(DailyStat.day == day))

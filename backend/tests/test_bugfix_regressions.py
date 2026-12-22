@@ -775,6 +775,32 @@ class BugfixRegressionsTest(unittest.TestCase):
         self.assertIsNone(summary_b["first_open"])
         self.assertIsNone(summary_b["last_close"])
 
+    def test_undated_focus_session_stays_on_today_near_midnight(self) -> None:
+        from app.routers import goals as goals_router
+
+        today = date.today()
+        late_utc = datetime(today.year, today.month, today.day, 22, 46, 0)
+        early_utc = datetime(today.year, today.month, today.day, 0, 5, 0)
+
+        with mock.patch.object(goals_router, "utcnow", return_value=late_utc):
+            r_late = self.client.post(
+                "/api/focus-sessions", json={"minutes": 90, "label": "Deep"}
+            )
+            self.assertEqual(r_late.status_code, 201, r_late.text)
+            self.assertEqual(r_late.json()["focus_minutes"], 90)
+
+        with mock.patch.object(goals_router, "utcnow", return_value=early_utc):
+            r_early = self.client.post(
+                "/api/focus-sessions", json={"minutes": 30, "label": "Sprint"}
+            )
+            self.assertEqual(r_early.status_code, 201, r_early.text)
+            self.assertEqual(r_early.json()["focus_minutes"], 120)
+
+        stats = self.client.get("/api/focus/stats?days=30").json()
+        self.assertEqual(stats["summary"]["total_minutes"], 120)
+        self.assertEqual(stats["summary"]["sessions"], 2)
+        self.assertEqual(sum(row["minutes"] for row in stats["daily"]), 120)
+
 
 if __name__ == "__main__":
     unittest.main()
