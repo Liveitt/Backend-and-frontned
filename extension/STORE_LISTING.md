@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.13**: it builds on all fixes from
-1.0.3–1.0.12 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.14**: it builds on all fixes from
+1.0.3–1.0.13 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -13,11 +13,12 @@ serialization, account-bound owner marker, cache-safe focus lock reset,
 accurate midnight payload opens, strict URL parsing, options page preserving
 typed connection drafts, blocked-page URL allowlist sanitizing, same-origin
 bridge messaging and command allowlist, fresh custom-backend trust checks,
-clearer save/sync status in Settings) plus 1.0.13's account-wide day summary
+clearer save/sync status in Settings), 1.0.13's account-wide day summary
 in sync responses so the popup and badge show today's full total — including
 time recorded before a reinstall or on another browser — matching the
-dashboard.
-Upload 1.0.13 to both stores; existing installs keep syncing through the old
+dashboard, and 1.0.14's fix keeping the "Saved without a token" notice in
+Settings instead of overwriting it during the periodic status refresh.
+Upload 1.0.14 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -163,7 +164,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.13).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.14).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -263,8 +264,8 @@ https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.13**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.13 are in the sections below.
+`extension/manifest.json` is now **1.0.14**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.14 are in the sections below.
 
 ### Build and validation (done)
 
@@ -274,7 +275,7 @@ store version. Release notes for 1.0.5–1.0.13 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.13`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.14`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -373,6 +374,29 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.14 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.14 — clearer settings confirmation
+
+- Saving settings without a token now keeps the "Saved without a token" confirmation visible instead of replacing it with the generic disconnected status.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.14
+No permission, host, or data-collection changes. Settings page status fix:
+- The options page only updates the connection status text when the token
+  state actually changes, so a save confirmation is not immediately
+  overwritten by the refresh that follows Save or the 3-second status poll.
+- Save-without-token and save-failure messages now stay visible until the
+  connection state changes or another action is taken.
+Includes all fixes through 1.0.13.
 ```
 
 ### Version 1.0.13 — submit form text

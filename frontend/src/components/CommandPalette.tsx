@@ -148,6 +148,7 @@ export function CommandPalette() {
   const [active, setActive] = useState(0);
   const [apps, setApps] = useState<AppsOverview | null>(null);
   const [browser, setBrowser] = useState<BrowserReport | null>(null);
+  const [recent, setRecent] = useState<RecentPage[]>(loadRecent);
   const [loadingExtras, setLoadingExtras] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const extrasLoaded = useRef(false);
@@ -180,7 +181,11 @@ export function CommandPalette() {
 
   useEffect(() => {
     const page = PAGES.find((item) => item.path === location.pathname);
-    if (page) remember({ label: page.label, path: page.path });
+    if (!page) return;
+    remember({ label: page.label, path: page.path });
+    // Keep the rendered recent list in sync with storage; reading it only
+    // inside the memo below left it stale until the query changed.
+    setRecent(loadRecent());
   }, [location.pathname]);
 
   useEffect(() => {
@@ -240,7 +245,6 @@ export function CommandPalette() {
 
   const groups = useMemo(() => {
     const q = query.trim();
-    const recent = loadRecent();
     const result: { label: string; items: PaletteItem[] }[] = [];
 
     const pageItems: PaletteItem[] = PAGES.filter((page) =>
@@ -334,7 +338,7 @@ export function CommandPalette() {
     if (appItems.length) result.push({ label: "Apps", items: appItems });
     if (siteItems.length) result.push({ label: "Sites", items: siteItems });
     return result;
-  }, [query, apps, browser]);
+  }, [query, apps, browser, recent]);
 
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 

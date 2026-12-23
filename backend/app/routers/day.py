@@ -161,16 +161,24 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for hour in range(24)
     ]
 
-    category_by_package = {app.package: app.category for app in apps_rows}
-    for previous_app in db.scalars(
-        select(AppUsage).where(AppUsage.day == day - timedelta(days=1))
-    ).all():
-        category_by_package.setdefault(previous_app.package, previous_app.category)
+    previous_day = day - timedelta(days=1)
+    previous_apps = db.scalars(
+        select(AppUsage).where(AppUsage.day == previous_day)
+    ).all()
+    # Spill sessions belong to the previous day's sync, so classify every
+    # session with its own day's AppUsage instead of letting today's category
+    # overwrite yesterday's for the same package.
+    category_by_day = {
+        day: {app.package: app.category for app in apps_rows},
+        previous_day: {app.package: app.category for app in previous_apps},
+    }
     all_sessions = list(session_rows) + list(spill_rows)
     if all_sessions:
         hour_focus = [0] * 24
         for session in all_sessions:
-            category = category_by_package.get(session.package, "Other")
+            category = category_by_day.get(session.day, {}).get(
+                session.package, "Other"
+            )
             if not is_focus_app(session.package, category, allowed):
                 continue
             for slice_day, hour, minutes in hour_slices(

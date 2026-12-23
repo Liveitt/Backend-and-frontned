@@ -144,7 +144,7 @@ export function SetupPage() {
         return;
       }
       setBrowserMessage(
-        "No browser records yet. Install the extension below, browse a little, then check again.",
+        "No browser records for today yet. Browse a little, then check again.",
       );
     } catch (error) {
       setBrowserMessage(

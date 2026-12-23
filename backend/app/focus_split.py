@@ -248,10 +248,11 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
         select(HourlyStat).where(HourlyStat.user_id == profile.user_id)
     ).all()
     if hourly_rows:
-        category_by_package = {
-            app.package: app.category
-            for apps in apps_by_day.values()
-            for app in apps
+        # Categories can change between days, so classify each session with
+        # the AppUsage row from the day the session was recorded on.
+        category_by_day = {
+            day: {app.package: app.category for app in apps}
+            for day, apps in apps_by_day.items()
         }
         focus_by_key: dict[tuple[date, int], int] = defaultdict(int)
         days_with_sessions: set[date] = set()
@@ -263,9 +264,10 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
                 AppSession.end,
             ).where(AppSession.user_id == profile.user_id)
         ).all():
-            focus_session = is_focus_app(
-                package, category_by_package.get(package, "Other"), allowed
+            category = category_by_day.get(session_day, {}).get(
+                package, "Other"
             )
+            focus_session = is_focus_app(package, category, allowed)
             for slice_day, hour, value in hour_slices(start, end):
                 days_with_sessions.add(slice_day)
                 if focus_session:

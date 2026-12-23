@@ -801,6 +801,261 @@ class BugfixRegressionsTest(unittest.TestCase):
         self.assertEqual(stats["summary"]["sessions"], 2)
         self.assertEqual(sum(row["minutes"] for row in stats["daily"]), 120)
 
+    def test_recompute_hourly_uses_session_day_category(self) -> None:
+        """A package reclassified later must not reclassify older sessions."""
+        day1 = date.today() - timedelta(days=3)
+        day2 = date.today() - timedelta(days=2)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=day1,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Social",
+                        minutes=60,
+                    ),
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=day2,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Productivity",
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=day1,
+                        package="com.example.note",
+                        app_name="Note",
+                        start=datetime.combine(day1, time(10, 0)),
+                        end=datetime.combine(day1, time(11, 0)),
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=day2,
+                        package="com.example.note",
+                        app_name="Note",
+                        start=datetime.combine(day2, time(10, 0)),
+                        end=datetime.combine(day2, time(11, 0)),
+                        minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=day1,
+                        hour=10,
+                        focus_minutes=55,
+                        screen_minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=day2,
+                        hour=10,
+                        focus_minutes=0,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+            recompute_daily_stats(db, self.user_id)
+            rows = {
+                row.day: row
+                for row in db.scalars(
+                    select(HourlyStat).where(
+                        HourlyStat.user_id == self.user_id,
+                        HourlyStat.day.in_([day1, day2]),
+                        HourlyStat.hour == 10,
+                    )
+                ).all()
+            }
+            self.assertEqual(rows[day1].focus_minutes, 0)
+            self.assertEqual(rows[day2].focus_minutes, 60)
+
+    def test_activity_week_heatmap_uses_session_day_category(self) -> None:
+        day1 = date.today() - timedelta(days=2)
+        day2 = date.today() - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=day1,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Social",
+                        minutes=60,
+                    ),
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=day2,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Productivity",
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=day1,
+                        package="com.example.note",
+                        app_name="Note",
+                        start=datetime.combine(day1, time(10, 0)),
+                        end=datetime.combine(day1, time(11, 0)),
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=day2,
+                        package="com.example.note",
+                        app_name="Note",
+                        start=datetime.combine(day2, time(10, 0)),
+                        end=datetime.combine(day2, time(11, 0)),
+                        minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=day1,
+                        hour=10,
+                        focus_minutes=0,
+                        screen_minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=day2,
+                        hour=10,
+                        focus_minutes=0,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+        body = self.client.get("/api/activity?range=week").json()
+        cells = {
+            (row["date"], row["hour"]): row
+            for row in body["heatmap"]["hours"]
+        }
+        cell1 = cells[(day1.isoformat(), 10)]
+        cell2 = cells[(day2.isoformat(), 10)]
+        self.assertEqual(cell1["value"], 0)
+        self.assertEqual(cell1["screen"], 60)
+        self.assertEqual(cell2["value"], 60)
+        self.assertEqual(cell2["screen"], 0)
+
+    def test_activity_week_heatmap_midnight_end_does_not_wipe_next_day(self) -> None:
+        """A session ending exactly at 00:00 must not mark the next day as session-backed."""
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.work",
+                        app_name="Work",
+                        category="Productivity",
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.work",
+                        app_name="Work",
+                        start=datetime.combine(yesterday, time(23, 0)),
+                        end=datetime.combine(today, time(0, 0)),
+                        minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        hour=23,
+                        focus_minutes=60,
+                        screen_minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=today,
+                        hour=10,
+                        focus_minutes=40,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+        body = self.client.get("/api/activity?range=week").json()
+        cells = {
+            (row["date"], row["hour"]): row
+            for row in body["heatmap"]["hours"]
+        }
+        yesterday_cell = cells[(yesterday.isoformat(), 23)]
+        self.assertEqual(yesterday_cell["value"], 60)
+        self.assertEqual(yesterday_cell["screen"], 0)
+        today_cell = cells[(today.isoformat(), 10)]
+        self.assertEqual(today_cell["value"], 40)
+        self.assertEqual(today_cell["screen"], 20)
+
+    def test_device_cap_excludes_expired_tokens(self) -> None:
+        """Expired-but-unrevoked tokens must not block re-pairing."""
+        from app.routers.devices import MAX_DEVICES_PER_USER
+
+        suffix = uuid.uuid4().hex
+        expired_at = utcnow() - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    Device(
+                        user_id=self.user_id,
+                        name=f"Expired {index}",
+                        token_hash=hash_token(f"lv1_exp_{suffix}_{index}"),
+                        token_hint="lv1_exp…",
+                        expires_at=expired_at,
+                        revoked=False,
+                    )
+                    for index in range(MAX_DEVICES_PER_USER)
+                ]
+            )
+            db.commit()
+        response = self.client.post("/api/devices", json={"name": "Replacement"})
+        self.assertEqual(response.status_code, 201, response.text)
+
+    def test_day_detail_spill_session_uses_previous_day_category(self) -> None:
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Learning",
+                        minutes=60,
+                    ),
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=today,
+                        package="com.example.note",
+                        app_name="Note",
+                        category="Social",
+                        minutes=30,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.note",
+                        app_name="Note",
+                        start=datetime.combine(yesterday, time(23, 30)),
+                        end=datetime.combine(today, time(0, 30)),
+                        minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+        body = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(body["hourly"][0]["focus"], 30)
+
 
 if __name__ == "__main__":
     unittest.main()

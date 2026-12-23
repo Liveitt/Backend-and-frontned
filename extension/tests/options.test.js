@@ -62,6 +62,7 @@ function makePage(initialSettings, options = {}) {
   let settings = { ...initialSettings };
   let syncReply = options.syncReply || { ok: true, sites: 1, minutes: 2 };
   let onChanged = null;
+  let intervalFn = null;
   const document = {
     activeElement: null,
     getElementById(id) {
@@ -117,7 +118,9 @@ function makePage(initialSettings, options = {}) {
     document,
     URL,
     console,
-    setInterval() {},
+    setInterval(fn) {
+      intervalFn = fn;
+    },
     clearInterval() {},
   };
   vm.createContext(sandbox);
@@ -137,6 +140,10 @@ function makePage(initialSettings, options = {}) {
         { "liveit:settings": { newValue: { ...next } } },
         "local",
       );
+    },
+    async tick() {
+      if (intervalFn) await intervalFn();
+      await flush();
     },
   };
 }
@@ -209,6 +216,22 @@ function makePage(initialSettings, options = {}) {
     page.elements.get("status").textContent,
     "Sync failed: Failed to fetch",
     "post-save sync failure is surfaced to the user",
+  );
+
+  // 4. Saving without a token keeps its confirmation even though Save calls
+  //    refresh() immediately and the periodic poll runs afterwards.
+  page.elements.get("token").value = "";
+  await page.elements.get("save").click();
+  assert.strictEqual(
+    page.elements.get("connectionStatus").textContent,
+    "Saved without a token. Connect from the dashboard or paste one below.",
+    "save-without-token notice stays after the immediate refresh",
+  );
+  await page.tick();
+  assert.strictEqual(
+    page.elements.get("connectionStatus").textContent,
+    "Saved without a token. Connect from the dashboard or paste one below.",
+    "periodic status poll must not overwrite the save notice",
   );
   console.log("options tests passed");
 })().catch((error) => {

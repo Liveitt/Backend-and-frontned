@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
@@ -13,9 +13,11 @@ from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["devices"])
 
-# Cap active (non-revoked) device tokens per account. Minting is a normal
-# session-auth action, so a dashboard XSS (or a user with many installs) could
-# otherwise create unbounded unbound-token footholds and bloat /api/devices.
+# Cap active (non-revoked, unexpired) device tokens per account. Minting is a
+# normal session-auth action, so a dashboard XSS (or a user with many installs)
+# could otherwise create unbounded unbound-token footholds and bloat
+# /api/devices. Expired tokens no longer authenticate, so they must not block
+# re-pairing after the inactivity window.
 MAX_DEVICES_PER_USER = 25
 
 # A freshly minted token is unbound until the first sync claims it from
@@ -71,11 +73,16 @@ def create_device(
     db: Session = Depends(get_db),
 ) -> dict:
     user_id = current_user_id()
+    now = utcnow()
     active_devices = (
         db.scalar(
             select(func.count())
             .select_from(Device)
-            .where(Device.user_id == user_id, Device.revoked.is_(False))
+            .where(
+                Device.user_id == user_id,
+                Device.revoked.is_(False),
+                or_(Device.expires_at.is_(None), Device.expires_at >= now),
+            )
         )
         or 0
     )

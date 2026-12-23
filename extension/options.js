@@ -55,6 +55,7 @@ async function send(message) {
 // pairing the dashboard created after the tab loaded.
 let loadedToken = "";
 let loadedBackend = DEFAULT_BACKEND;
+let lastTokenSet = null;
 
 function applyStored(value, preserveEdits = false) {
   const nextBackend = value.backendUrl || DEFAULT_BACKEND;
@@ -101,15 +102,20 @@ async function refresh() {
     return;
   }
   if (!result.tokenSet) {
-    connectionStatus.textContent =
-      "Not connected yet. Open the dashboard to connect this browser.";
-    connectionStatus.style.color = "#f59e0b";
     setupGuide.style.display = "block";
+    if (lastTokenSet !== false) {
+      connectionStatus.textContent =
+        "Not connected yet. Open the dashboard to connect this browser.";
+      connectionStatus.style.color = "#f59e0b";
+    }
   } else {
     setupGuide.style.display = "none";
-    connectionStatus.textContent = "Connected. This browser is syncing.";
-    connectionStatus.style.color = "#30d158";
+    if (lastTokenSet !== true) {
+      connectionStatus.textContent = "Connected. This browser is syncing.";
+      connectionStatus.style.color = "#30d158";
+    }
   }
+  lastTokenSet = Boolean(result.tokenSet);
   total.textContent = formatMinutes(result.totalMinutes);
   current.textContent = result.current
     ? `${result.current.label} · ${formatMinutes(result.current.minutes)}`
@@ -188,11 +194,15 @@ save.addEventListener("click", async () => {
     ) {
       status.textContent = `Sync failed: ${syncResult.reason}`;
     }
+    lastTokenSet = true;
+    connectionStatus.textContent = "Connected. This browser is syncing.";
+    connectionStatus.style.color = "#30d158";
   } else {
     connectionStatus.textContent =
       "Saved without a token. Connect from the dashboard or paste one below.";
     connectionStatus.style.color = "#f59e0b";
     setupGuide.style.display = "block";
+    lastTokenSet = false;
   }
   await refresh();
 });

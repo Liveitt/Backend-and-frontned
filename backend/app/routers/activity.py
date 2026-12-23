@@ -256,25 +256,32 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             AppSession.day <= today,
         )
     ).all()
-    category_by_package = {
-        row.package: row.category
-        for row in db.scalars(
-            select(AppUsage).where(
-                AppUsage.day >= start - timedelta(days=1),
-                AppUsage.day <= today,
-            )
-        ).all()
-    }
+    category_by_day: dict[date, dict[str, str]] = defaultdict(dict)
+    for row in db.scalars(
+        select(AppUsage).where(
+            AppUsage.day >= start - timedelta(days=1),
+            AppUsage.day <= today,
+        )
+    ).all():
+        category_by_day[row.day][row.package] = row.category
     focus_by_day: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
+    # Days with any session slices use the session-derived focus; days without
+    # them must keep the phone's own hourly focus instead of reading zero.
+    # Derive the set from actual slices so a session ending exactly at midnight
+    # does not mark the next day as having sessions and wipe its focus to zero.
+    days_with_sessions: set[date] = set()
     for session in sessions:
-        category = category_by_package.get(session.package, "Other")
-        if not is_focus_app(session.package, category, allowed):
-            continue
+        category = category_by_day.get(session.day, {}).get(
+            session.package, "Other"
+        )
+        focus_session = is_focus_app(session.package, category, allowed)
         # Slice by the bucket's own day/hour so midnight-crossing sessions
         # credit the right day and keep every whole minute.
         for slice_day, hour, minutes in hour_slices(session.start, session.end):
             if start <= slice_day <= today:
-                focus_by_day[slice_day][hour] += minutes
+                days_with_sessions.add(slice_day)
+                if focus_session:
+                    focus_by_day[slice_day][hour] += minutes
 
     # Manual focus-timer minutes are focus time but never phone screen time,
     # so they raise the hourly focus value without lowering the phone total.
@@ -293,16 +300,6 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
         ).items():
             manual_by_day[day_key][hour] += minutes
 
-    # Sessions only exist for days the tracker sliced; days without them
-    # must keep the phone's own hourly focus instead of reading zero.
-    days_with_sessions: set[date] = set()
-    for session in sessions:
-        cursor_day = max(start, session.start.date())
-        last_day = min(today, session.end.date())
-        while cursor_day <= last_day:
-            days_with_sessions.add(cursor_day)
-            cursor_day += timedelta(days=1)
-        days_with_sessions.add(session.day)
     hours = []
     for offset in range(7):
         day = start + timedelta(days=offset)
