@@ -40,9 +40,8 @@ background script. Stock Firefox removes temporary add-ons on every restart,
 which is why the signed store listing is the recommended install.
 
 It is pre-pointed at hosted Liveit. While you are signed in to the dashboard,
-the extension connects to your account automatically — no token to copy. The
-token only lets this extension write to your own account. Use the extension
-settings to change the server only if you self-host Liveit.
+the extension connects to your account automatically — no token to copy and
+nothing to configure in Settings.
 
 The extension starts tracking immediately. The badge shows today's browser
 time; the popup shows minutes and visits per site. It syncs every minute,
@@ -74,8 +73,8 @@ dashboard. A domain also covers its subdomains (`github.com` covers
 Local-development origins (`localhost` / `127.0.0.1` on ports 7180 and 8180)
 exist in `manifest.json` so an unpacked dev copy can pair with a local backend.
 `build.sh` strips them from both published zips, so the store never shows them.
-When running a self-hosted build from a zip, enter the backend URL in Settings
-and grant the optional permission it asks for.
+A self-hosted instance requires building from source with its origin added to
+`manifest.json`; the published store packages contain only the hosted origins.
 
 ## What is stored
 

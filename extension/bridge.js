@@ -22,8 +22,8 @@ const BRIDGE_COMMANDS = new Set([
  * on `*.liveit.site`; another tenant on either could otherwise post
  * `liveit-pair` and re-point the extension's backend (or read the account
  * status). Only the exact hosted app, localhost and the configured backend
- * origin are trusted; a custom self-hosted dashboard can pair once from the
- * extension Settings.
+ * origin are trusted; a self-hosted build includes its own origin in the
+ * manifest and pairs the same way as the hosted dashboard.
  */
 function isLoopbackHost(host) {
   return (

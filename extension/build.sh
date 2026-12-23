@@ -27,9 +27,8 @@ cp -r . "$TMP/ext"
 # modified in git, so every local deploy was stamped "<sha>-dirty".
 find "$TMP/ext" -exec touch -t 202001010000 {} +
 
-# Store build: only the hosted Liveit frontend/backend origin. Keep the
-# optional wildcards — a self-hosted backend is requested at runtime from the
-# options page, after an explicit user action.
+# Store build: only the hosted Liveit frontend/backend origins. Self-hosted
+# builds add their own instance origin to the manifest before packaging.
 python3 - "$TMP/ext/manifest.json" <<'EOF'
 import json, sys
 

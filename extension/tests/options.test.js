@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Proves the options page keeps a typed credential when settings change
- * elsewhere (for example the dashboard pairing this browser while the options
- * tab is open), while untouched fields still follow storage.
+ * Proves the options page still reports today's totals, connection state and
+ * update preferences after the manual connection form was removed.
  *
  * Run from extension/: node tests/options.test.js
  */
@@ -30,6 +29,9 @@ function makeElement(id) {
     async click() {
       if (listeners.click) await listeners.click();
     },
+    async change() {
+      if (listeners.change) await listeners.change();
+    },
   };
 }
 
@@ -43,12 +45,7 @@ function makePage(initialSettings, options = {}) {
     "lastSync",
     "dashboard",
     "sync",
-    "backendUrl",
-    "token",
-    "save",
     "connectionStatus",
-    "setupGuide",
-    "setupDashboardLink",
     "autoUpdate",
     "checkUpdate",
     "applyUpdate",
@@ -56,16 +53,36 @@ function makePage(initialSettings, options = {}) {
     "version",
   ];
   for (const id of ids) elements.set(id, makeElement(id));
-  elements.get("setupGuide").style.display = "none";
+  const removedIds = [
+    "backendUrl",
+    "token",
+    "save",
+    "setupGuide",
+    "setupDashboardLink",
+  ];
+  const requestedIds = new Set();
 
   const sent = [];
   let settings = { ...initialSettings };
+  let statusReply = options.statusReply || {
+    tokenSet: Boolean(settings.token),
+    backendUrl: settings.backendUrl || "https://liveit.site",
+    totalMinutes: 45,
+    current: { label: "GitHub", minutes: 20 },
+    firstOpen: "2026-12-23T09:00:00Z",
+    lastClose: "2026-12-23T09:45:00Z",
+    lastSync: "2026-12-23T09:44:00Z",
+    version: "1.0.15",
+    autoUpdate: settings.autoUpdate !== false,
+    updateReady: false,
+  };
   let syncReply = options.syncReply || { ok: true, sites: 1, minutes: 2 };
   let onChanged = null;
   let intervalFn = null;
   const document = {
     activeElement: null,
     getElementById(id) {
+      requestedIds.add(id);
       return elements.get(id) || null;
     },
   };
@@ -82,24 +99,11 @@ function makePage(initialSettings, options = {}) {
         },
       },
     },
-    permissions: {
-      async request() {
-        return true;
-      },
-    },
     runtime: {
       async sendMessage(message) {
         sent.push(message);
         if (message.type === "liveit-status") {
-          return {
-            tokenSet: Boolean(settings.token),
-            backendUrl: settings.backendUrl || "https://liveit.site",
-            totalMinutes: 0,
-            current: null,
-            lastSync: null,
-            version: "test",
-            autoUpdate: settings.autoUpdate !== false,
-          };
+          return { ...statusReply, tokenSet: Boolean(settings.token) };
         }
         if (message.type === "liveit-settings") {
           settings = { ...settings, ...(message.settings || {}) };
@@ -126,6 +130,13 @@ function makePage(initialSettings, options = {}) {
   vm.createContext(sandbox);
   const code = fs.readFileSync(path.join(__dirname, "..", "options.js"), "utf8");
   vm.runInContext(code, sandbox, { filename: "options.js" });
+  for (const id of removedIds) {
+    assert.strictEqual(
+      requestedIds.has(id),
+      false,
+      `removed options element ${id} must not be queried`,
+    );
+  }
   return {
     elements,
     sent,
@@ -133,13 +144,13 @@ function makePage(initialSettings, options = {}) {
     setSyncReply(next) {
       syncReply = next;
     },
+    setStatusReply(next) {
+      statusReply = next;
+    },
     emitStorageChange(next) {
       settings = { ...next };
       assert.ok(onChanged, "options must listen for storage changes");
-      onChanged(
-        { "liveit:settings": { newValue: { ...next } } },
-        "local",
-      );
+      onChanged({ "liveit:settings": { newValue: { ...next } } }, "local");
     },
     async tick() {
       if (intervalFn) await intervalFn();
@@ -151,88 +162,89 @@ function makePage(initialSettings, options = {}) {
 (async () => {
   const page = makePage({
     backendUrl: "https://liveit.site",
-    token: "old-token",
+    token: "paired-token",
     account: "user@example.com",
     autoUpdate: true,
   });
   await flush();
   await flush();
-  assert.strictEqual(page.elements.get("token").value, "old-token");
 
-  // 1. A draft token survives an external pairing update even after the field
-  //    has lost focus, and Save still submits that draft.
-  const tokenInput = page.elements.get("token");
-  tokenInput.value = "draft-token";
-  page.emitStorageChange({
-    backendUrl: "https://liveit.site",
-    token: "paired-elsewhere",
-    account: "user@example.com",
-    autoUpdate: false,
-  });
+  // Today's totals and connection state render from the background status.
+  assert.strictEqual(page.elements.get("total").textContent, "45m");
   assert.strictEqual(
-    tokenInput.value,
-    "draft-token",
-    "blurred draft credential must not be overwritten",
-  );
-  assert.strictEqual(page.elements.get("autoUpdate").checked, false);
-  page.sent.length = 0;
-  await page.elements.get("save").click();
-  const saved = page.sent.find((message) => message.type === "liveit-settings");
-  assert.ok(saved, "Save must send settings");
-  assert.strictEqual(saved.settings.token, "draft-token");
-  assert.strictEqual("backendUrl" in saved.settings, false);
-  assert.strictEqual(saved.settings.autoUpdate, false);
-  assert.strictEqual(page.getSettings().token, "draft-token");
-
-  // 2. An untouched field still follows storage, and Save does not resend it.
-  page.emitStorageChange({
-    backendUrl: "https://liveit.site",
-    token: "paired-again",
-    account: "user@example.com",
-    autoUpdate: true,
-  });
-  assert.strictEqual(tokenInput.value, "paired-again");
-  page.sent.length = 0;
-  await page.elements.get("save").click();
-  const idleSave = page.sent.find(
-    (message) => message.type === "liveit-settings",
-  );
-  assert.ok(idleSave);
-  assert.strictEqual("token" in idleSave.settings, false);
-  assert.strictEqual("backendUrl" in idleSave.settings, false);
-
-  // 3. When saving a custom backend fails its immediate sync (e.g. host
-  //    permission denied or unreachable backend), the error is surfaced in
-  //    #status and the setup dashboard link updates to the new origin.
-  page.elements.get("backendUrl").value = "https://selfhosted.example";
-  page.setSyncReply({ ok: false, reason: "Failed to fetch" });
-  await page.elements.get("save").click();
-  assert.strictEqual(
-    page.elements.get("setupDashboardLink").href,
-    "https://selfhosted.example/app/browser",
-    "setup dashboard link updates after saving a new backend URL",
+    page.elements.get("current").textContent,
+    "GitHub · 20m",
   );
   assert.strictEqual(
-    page.elements.get("status").textContent,
-    "Sync failed: Failed to fetch",
-    "post-save sync failure is surfaced to the user",
+    page.elements.get("dashboard").href,
+    "https://liveit.site/app/browser",
   );
-
-  // 4. Saving without a token keeps its confirmation even though Save calls
-  //    refresh() immediately and the periodic poll runs afterwards.
-  page.elements.get("token").value = "";
-  await page.elements.get("save").click();
+  assert.strictEqual(page.elements.get("version").textContent, "v1.0.15");
   assert.strictEqual(
     page.elements.get("connectionStatus").textContent,
-    "Saved without a token. Connect from the dashboard or paste one below.",
-    "save-without-token notice stays after the immediate refresh",
+    "Connected. This browser is syncing.",
   );
+
+  // Turning automatic updates off saves only the preference.
+  page.sent.length = 0;
+  page.elements.get("autoUpdate").checked = false;
+  await page.elements.get("autoUpdate").change();
+  const saved = page.sent.find((message) => message.type === "liveit-settings");
+  assert.ok(saved, "toggling auto-update must send settings");
+  assert.deepStrictEqual(
+    JSON.parse(JSON.stringify(saved.settings)),
+    { autoUpdate: false },
+  );
+  assert.strictEqual(
+    page.elements.get("updateStatus").textContent,
+    "Automatic updates are off — you will be asked before restarting.",
+  );
+
+  // Pairing or unpairing elsewhere updates the checkbox and connection text.
+  page.emitStorageChange({
+    backendUrl: "https://liveit.site",
+    token: "",
+    account: "",
+    autoUpdate: true,
+  });
+  assert.strictEqual(page.elements.get("autoUpdate").checked, true);
   await page.tick();
   assert.strictEqual(
     page.elements.get("connectionStatus").textContent,
-    "Saved without a token. Connect from the dashboard or paste one below.",
-    "periodic status poll must not overwrite the save notice",
+    "Not connected yet. Open the Liveit dashboard while signed in — this browser connects automatically.",
   );
+
+  // A sync failure is surfaced without being hidden by the next status poll.
+  page.setSyncReply({ ok: false, reason: "Failed to fetch" });
+  await page.elements.get("sync").click();
+  assert.strictEqual(
+    page.elements.get("status").textContent,
+    "Sync failed: Failed to fetch",
+  );
+  await page.tick();
+  assert.strictEqual(
+    page.elements.get("status").textContent,
+    "Sync failed: Failed to fetch",
+  );
+
+  // Update check handles a ready update when automatic updates are off.
+  page.setStatusReply({
+    version: "1.0.16",
+    autoUpdate: false,
+    updateReady: true,
+    totalMinutes: 0,
+    current: null,
+    firstOpen: null,
+    lastClose: null,
+    lastSync: null,
+    backendUrl: "https://liveit.site",
+  });
+  await page.tick();
+  assert.strictEqual(
+    page.elements.get("applyUpdate").style.display,
+    "inline-block",
+  );
+
   console.log("options tests passed");
 })().catch((error) => {
   console.error(error);

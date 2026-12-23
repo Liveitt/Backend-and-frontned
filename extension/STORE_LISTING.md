@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.14**: it builds on all fixes from
-1.0.3–1.0.13 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.15**: it builds on all fixes from
+1.0.3–1.0.14 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -16,10 +16,11 @@ bridge messaging and command allowlist, fresh custom-backend trust checks,
 clearer save/sync status in Settings), 1.0.13's account-wide day summary
 in sync responses so the popup and badge show today's full total — including
 time recorded before a reinstall or on another browser — matching the
-dashboard, and 1.0.14's fix keeping the "Saved without a token" notice in
-Settings instead of overwriting it during the periodic status refresh.
-Upload 1.0.14 to both stores; existing installs keep syncing through the old
-host, which serves the same backend and data.
+dashboard, 1.0.14's fix keeping the "Saved without a token" notice in
+Settings instead of overwriting it during the periodic status refresh, and
+1.0.15's removal of the unnecessary manual server/token form and optional
+host permission. Upload 1.0.15 to both stores; existing installs keep
+syncing through the old host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -140,8 +141,6 @@ Privacy policy: https://liveit.site/privacy
   the second is the previous address, kept so existing installs keep working.
   Published packages contain no localhost origins; those are stripped by
   `build.sh` and exist only in the unpacked dev build.
-- Optional host access (`http://*/*`, `https://*/*`) — reserved for a
-  user-configured custom backend URL; never requested by default.
 
 ### Screenshots (1280×800 or 640×400, at least 1)
 
@@ -164,7 +163,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.14).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.15).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -244,8 +243,6 @@ PERMISSIONS
 - Host access https://liveit.site and https://liveit.fastapicloud.dev: POST
   the daily aggregate to the user's own backend. Both are the same app; the
   second is its previous address. No localhost origins are in this package.
-- Optional host permissions: requested only when a user saves a self-hosted
-  backend URL in Settings; never requested by default.
 
 No page content, full URLs, paths, query strings, form data, cookies or
 credentials are read or transmitted. Privacy policy:
@@ -264,8 +261,8 @@ https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.14**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.14 are in the sections below.
+`extension/manifest.json` is now **1.0.15**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.15 are in the sections below.
 
 ### Build and validation (done)
 
@@ -275,7 +272,7 @@ store version. Release notes for 1.0.5–1.0.14 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.14`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.15`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -363,8 +360,6 @@ PERMISSION JUSTIFICATION
 - webNavigation — close the current site's session when navigation starts a new one
 - host access (liveit.site) — send the aggregate to the user's own
   Liveit backend (published packages contain no localhost origins)
-- optional host permissions (http://*/*, https://*/*) — reserved for a user-configured
-  custom backend URL; not requested by default
 
 Privacy policy: https://liveit.site/privacy
 Complaints process: https://liveit.site/complaints
@@ -374,6 +369,31 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.15 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.15 — simpler settings, fewer permissions
+
+- Removed the manual server-address and device-token form from Settings. Signing in to the Liveit dashboard connects this browser automatically.
+- Removed the unused optional access request for arbitrary websites, so the add-on now asks only for the Liveit origins it actually uses.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.15
+Removed unnecessary connection UI and optional host permission:
+- The options page no longer shows a manual server address or device token
+  form; automatic dashboard pairing remains unchanged and requires no setup.
+- Removed optional_host_permissions (http://*/*, https://*/*) from the
+  manifest because the hosted extension never requests arbitrary sites.
+- The options page still shows today's totals, auto-update preference and
+  update checks; source/test coverage updated accordingly.
+Includes all fixes through 1.0.14.
 ```
 
 ### Version 1.0.14 — submit form text

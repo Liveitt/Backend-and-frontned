@@ -38,44 +38,8 @@
           <button id="sync" type="button">Sync now</button>
           <a id="dashboard" href="#" target="_blank" rel="noreferrer">Open dashboard</a>
         </div>
-        <p id="status" class="status" role="status"></p>
-      </section>
-
-      <section class="card">
-        <h2>Connection</h2>
-        <div id="setupGuide" class="setup-guide" style="display: none;">
-          <div class="setup-step">
-            <strong>Connect this browser</strong>
-            <p>
-              Open the
-              <a id="setupDashboardLink" href="#" target="_blank" rel="noreferrer">Liveit dashboard</a>
-              while you are signed in. It connects this browser to your account
-              automatically — no token to copy.
-            </p>
-            <p>
-              To use a self-hosted server, set its address below and open the
-              dashboard on that server.
-            </p>
-          </div>
-        </div>
-        <label class="field">
-          <span>Server address</span>
-          <input id="backendUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://liveit.site" />
-        </label>
-        <label class="field">
-          <span>Device token</span>
-          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your device token here" />
-        </label>
-        <div class="actions">
-          <button id="save" type="button">Save connection</button>
-        </div>
         <p id="connectionStatus" class="status" role="status"></p>
-        <p class="hint">
-          While you are signed in, the Liveit dashboard connects this browser
-          automatically. A device token you already have can also be pasted
-          here; it binds to this browser on first use and can be revoked from
-          the dashboard.
-        </p>
+        <p id="status" class="status" role="status"></p>
       </section>
 
       <section class="card">
@@ -114,7 +78,7 @@
         </p>
       </section>
 
-      <footer>Liveit Browser Tracker · <span id="version">v1.0.13</span></footer>
+      <footer>Liveit Browser Tracker · <span id="version">v1.0.15</span></footer>
     </main>
     <script src="options.js"></script>
   </body>

@@ -10,12 +10,7 @@ const range = document.getElementById("range");
 const lastSync = document.getElementById("lastSync");
 const dashboard = document.getElementById("dashboard");
 const sync = document.getElementById("sync");
-const backendUrl = document.getElementById("backendUrl");
-const token = document.getElementById("token");
-const save = document.getElementById("save");
 const connectionStatus = document.getElementById("connectionStatus");
-const setupGuide = document.getElementById("setupGuide");
-const setupDashboardLink = document.getElementById("setupDashboardLink");
 const autoUpdate = document.getElementById("autoUpdate");
 const checkUpdate = document.getElementById("checkUpdate");
 const applyUpdate = document.getElementById("applyUpdate");
@@ -50,48 +45,13 @@ async function send(message) {
   }
 }
 
-// The last values the form was filled from storage. Save sends only fields that
-// changed since these, so a long-open Settings tab cannot overwrite (or wipe) a
-// pairing the dashboard created after the tab loaded.
-let loadedToken = "";
-let loadedBackend = DEFAULT_BACKEND;
-let lastTokenSet = null;
-
-function applyStored(value, preserveEdits = false) {
-  const nextBackend = value.backendUrl || DEFAULT_BACKEND;
-  const nextToken = value.token || "";
-  // On an external update, leave fields the person has edited alone (even
-  // after the field loses focus) while still updating the baseline so Save
-  // compares their draft against the latest stored credential.
-  const backendEdited =
-    preserveEdits && backendUrl.value.trim() !== loadedBackend;
-  const tokenEdited = preserveEdits && token.value.trim() !== loadedToken;
-  loadedBackend = nextBackend;
-  loadedToken = nextToken;
-  if (!backendEdited) backendUrl.value = loadedBackend;
-  if (!tokenEdited) token.value = loadedToken;
-  autoUpdate.checked = value.autoUpdate !== false;
-  if (!loadedToken) {
-    setupGuide.style.display = "block";
-    connectionStatus.textContent =
-      "Not connected yet. Open the dashboard to connect this browser.";
-    connectionStatus.style.color = "#f59e0b";
-  } else {
-    setupGuide.style.display = "none";
-  }
-  setupDashboardLink.href = dashboardFor(loadedBackend);
-}
-
 async function loadSettings() {
   try {
     const stored = await ext.storage.local.get("liveit:settings");
-    applyStored(stored["liveit:settings"] || {});
+    const value = stored["liveit:settings"] || {};
+    autoUpdate.checked = value.autoUpdate !== false;
   } catch {
-    loadedBackend = DEFAULT_BACKEND;
-    loadedToken = "";
-    backendUrl.value = DEFAULT_BACKEND;
-    token.value = "";
-    setupGuide.style.display = "block";
+    autoUpdate.checked = true;
   }
 }
 
@@ -101,21 +61,14 @@ async function refresh() {
     status.textContent = "The tracker service is starting…";
     return;
   }
-  if (!result.tokenSet) {
-    setupGuide.style.display = "block";
-    if (lastTokenSet !== false) {
-      connectionStatus.textContent =
-        "Not connected yet. Open the dashboard to connect this browser.";
-      connectionStatus.style.color = "#f59e0b";
-    }
+  if (result.tokenSet) {
+    connectionStatus.textContent = "Connected. This browser is syncing.";
+    connectionStatus.style.color = "#30d158";
   } else {
-    setupGuide.style.display = "none";
-    if (lastTokenSet !== true) {
-      connectionStatus.textContent = "Connected. This browser is syncing.";
-      connectionStatus.style.color = "#30d158";
-    }
+    connectionStatus.textContent =
+      "Not connected yet. Open the Liveit dashboard while signed in — this browser connects automatically.";
+    connectionStatus.style.color = "#f59e0b";
   }
-  lastTokenSet = Boolean(result.tokenSet);
   total.textContent = formatMinutes(result.totalMinutes);
   current.textContent = result.current
     ? `${result.current.label} · ${formatMinutes(result.current.minutes)}`
@@ -137,75 +90,6 @@ async function refresh() {
       result.updateReady && !result.autoUpdate ? "inline-block" : "none";
   }
 }
-
-save.addEventListener("click", async () => {
-  save.disabled = true;
-  connectionStatus.textContent = "Saving…";
-  connectionStatus.style.color = "#aaa294";
-  // A custom/self-hosted backend lives outside the declared host list, so it
-  // needs host permission at runtime. This click is a user gesture; asking
-  // anywhere else is ignored by the browser.
-  try {
-    const parsed = new URL(backendUrl.value.trim() || DEFAULT_BACKEND);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      await ext.permissions.request({ origins: [`${parsed.origin}/*`] });
-    }
-  } catch {
-    /* keep saving: sync will surface a permission failure */
-  }
-  const nextBackend = backendUrl.value.trim() || DEFAULT_BACKEND;
-  const nextToken = token.value.trim();
-  // Send only credential fields the person actually edited. A long-open tab
-  // must not resubmit a stale (empty or old) token and unpair/down-pair a
-  // connection the dashboard made since the form loaded; autoUpdate and an
-  // untouched token are only written when they differ from storage.
-  const settings = { autoUpdate: autoUpdate.checked };
-  if (nextBackend !== loadedBackend) settings.backendUrl = nextBackend;
-  if (nextToken !== loadedToken) settings.token = nextToken;
-  const result = await send({ type: "liveit-settings", settings });
-  save.disabled = false;
-  if (!result) {
-    connectionStatus.textContent = "Could not save the connection.";
-    connectionStatus.style.color = "#ef4444";
-    return;
-  }
-  loadedBackend = result.backendUrl || loadedBackend;
-  loadedToken = result.token || "";
-  backendUrl.value = loadedBackend;
-  token.value = loadedToken;
-  setupDashboardLink.href = dashboardFor(loadedBackend);
-
-  if (result.token) {
-    connectionStatus.textContent = "Connection saved. Syncing now…";
-    connectionStatus.style.color = "#30d158";
-    setupGuide.style.display = "none";
-    const syncResult = await send({ type: "liveit-sync" });
-    if (!syncResult) {
-      status.textContent = "The tracker service is starting…";
-    } else if (syncResult.ok) {
-      status.textContent = syncResult.skipped
-        ? "Already up to date — nothing new."
-        : `Synced ${syncResult.sites ?? 0} sites · ${formatMinutes(
-            syncResult.minutes ?? 0,
-          )}.`;
-    } else if (
-      syncResult.reason !== "empty" &&
-      syncResult.reason !== "missing-token"
-    ) {
-      status.textContent = `Sync failed: ${syncResult.reason}`;
-    }
-    lastTokenSet = true;
-    connectionStatus.textContent = "Connected. This browser is syncing.";
-    connectionStatus.style.color = "#30d158";
-  } else {
-    connectionStatus.textContent =
-      "Saved without a token. Connect from the dashboard or paste one below.";
-    connectionStatus.style.color = "#f59e0b";
-    setupGuide.style.display = "block";
-    lastTokenSet = false;
-  }
-  await refresh();
-});
 
 sync.addEventListener("click", async () => {
   sync.disabled = true;
@@ -290,12 +174,12 @@ loadSettings();
 refresh();
 setInterval(refresh, 3000);
 
-// Reflect pairing changes made elsewhere (dashboard connect/unpair, a 401 clear)
-// in an already-open tab, so its save can't act on a stale baseline — but never
-// clobber a credential the person is mid-typing.
+// Reflect pairing and preference changes made elsewhere (dashboard connect,
+// unpair, a 401 clear or another options tab) in an already-open page.
 if (ext.storage?.onChanged) {
   ext.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes["liveit:settings"]) return;
-    applyStored(changes["liveit:settings"].newValue || {}, true);
+    const value = changes["liveit:settings"].newValue || {};
+    autoUpdate.checked = value.autoUpdate !== false;
   });
 }
