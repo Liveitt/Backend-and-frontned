@@ -82,10 +82,16 @@ A self-hosted instance requires building from source with its origin added to
 - Minutes and number of visits for that hostname today.
 - Session start and end times for the timeline.
 
-It does not store or send full URLs, paths, query strings, page content, form
-data, cookies or credentials. It runs a small bridge script only on Liveit's
-own pages so the dashboard can connect and request a sync; it does not run
-content scripts on the sites you visit.
+Tracking records do not include full URLs, paths, query strings, page content,
+form data, cookies or credentials, and none of those are sent to Liveit. During
+focus mode the extension temporarily keeps a blocked tab's exact URL in browser
+session memory so ending the block can return you to the same page; it is
+cleared as soon as the tab is released, navigates away or closes. Focus mode
+also uses the current URL to enforce blocks before a blocked site loads.
+
+It runs a small bridge script only on Liveit's own pages so the dashboard can
+connect and request a sync; it does not run content scripts on the sites you
+visit.
 
 ## What it cannot see
 

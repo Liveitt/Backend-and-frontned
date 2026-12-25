@@ -2,8 +2,10 @@
  * Liveit Browser Tracker
  *
  * Counts only the active browser tab, by hostname, and syncs a cumulative
- * daily aggregate to the user's own Liveit backend. It never reads page
- * content, full URLs, paths or form data.
+ * daily aggregate to the user's own Liveit backend. Tracking records never
+ * include page content, full URLs, paths or form data. Focus mode does
+ * inspect tab URLs to enforce the block and briefly keeps the blocked tab's
+ * exact URL in browser session memory so it can be restored when focus ends.
  */
 
 // `browser` in Firefox, `chrome` in Chrome/Edge — same promise API.
@@ -20,6 +22,8 @@ const UPDATE_ALARM = "liveit:update";
 const UPDATE_READY_KEY = "liveit:updateReady";
 const DATA_OWNER_KEY = "liveit:dataOwner";
 const FOCUS_KEY = "liveit:focus";
+const FOCUS_RESUME_PREFIX = "liveit:focusResume:";
+const focusResumeMemory = new Map();
 const FOCUS_CACHE_MS = 5_000;
 const DEFAULT_BACKEND = "https://liveit.site";
 const SKIP_HOSTS = new Set([
@@ -617,6 +621,81 @@ function isExtensionUrl(url) {
   }
 }
 
+function isFocusBlockedPageUrl(url) {
+  try {
+    return String(url || "").startsWith(ext.runtime.getURL("blocked.html"));
+  } catch {
+    return false;
+  }
+}
+
+function normalizeFocusResumeUrl(value) {
+  try {
+    const parsed = new URL(String(value || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    return parsed.href;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Remember the exact page a tab was on before focus replaced it so closing
+ * focus returns to that path/query instead of the site root. The URL lives
+ * only in session memory (never local storage or any network request) and is
+ * removed as soon as the tab is released, navigates away, or closes.
+ */
+async function rememberFocusResume(tabId, url) {
+  if (tabId == null) return;
+  const safe = normalizeFocusResumeUrl(url);
+  if (!safe) return;
+  focusResumeMemory.set(tabId, safe);
+  try {
+    await ext.storage?.session?.set?.({
+      [`${FOCUS_RESUME_PREFIX}${tabId}`]: safe,
+    });
+  } catch {
+    /* session storage unavailable: the in-memory copy still works */
+  }
+}
+
+async function readFocusResume(tabId) {
+  if (tabId == null) return "";
+  let value = focusResumeMemory.get(tabId) || "";
+  if (!value) {
+    try {
+      const key = `${FOCUS_RESUME_PREFIX}${tabId}`;
+      const stored = await ext.storage?.session?.get?.(key);
+      value = stored?.[key] || "";
+    } catch {
+      value = "";
+    }
+  }
+  return normalizeFocusResumeUrl(value);
+}
+
+async function forgetFocusResume(tabId) {
+  if (tabId == null) return;
+  focusResumeMemory.delete(tabId);
+  try {
+    await ext.storage?.session?.remove?.(`${FOCUS_RESUME_PREFIX}${tabId}`);
+  } catch {
+    /* session storage unavailable */
+  }
+}
+
+async function takeFocusResume(tabId) {
+  const value = await readFocusResume(tabId);
+  await forgetFocusResume(tabId);
+  return value;
+}
+
+async function moveFocusResume(fromTabId, toTabId) {
+  if (fromTabId == null || toTabId == null || fromTabId === toTabId) return;
+  const value = await takeFocusResume(fromTabId);
+  if (value) await rememberFocusResume(toTabId, value);
+}
+
 function focusBlockUrl(host, focus, originalUrl) {
   const url = new URL(ext.runtime.getURL("blocked.html"));
   url.searchParams.set("domain", host);
@@ -625,8 +704,8 @@ function focusBlockUrl(host, focus, originalUrl) {
     url.searchParams.set("ends", String(focus.endsAtEpochMs));
   }
   // Remember only the scheme and host so releasing the tab restores the right
-  // scheme and port. The path and query stay out of the blocked page URL:
-  // full URLs are never stored or exposed by the extension.
+  // scheme and port. The path and query stay out of the blocked page URL; the
+  // exact URL is retained only in ephemeral session memory for the resume.
   if (originalUrl && /^https?:/i.test(originalUrl)) {
     try {
       url.searchParams.set("return", new URL(originalUrl).origin);
@@ -652,9 +731,15 @@ async function isTrackedActiveTab(tab) {
 
 async function blockTab(tabId, host, focus, originalUrl) {
   if (tabId == null) return;
-  await ext.tabs.update(tabId, {
-    url: focusBlockUrl(host, focus, originalUrl),
-  });
+  await rememberFocusResume(tabId, originalUrl);
+  try {
+    await ext.tabs.update(tabId, {
+      url: focusBlockUrl(host, focus, originalUrl),
+    });
+  } catch (error) {
+    await forgetFocusResume(tabId);
+    throw error;
+  }
 }
 
 async function enforceFocus(tabId, url) {
@@ -2108,16 +2193,23 @@ ext.tabs.onCreated.addListener((tab) => {
 });
 ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
+    if (!isFocusBlockedPageUrl(changeInfo.url)) {
+      void forgetFocusResume(tabId);
+    }
     enforceFocusQueued(tabId, changeInfo.url).catch(() => {});
   } else if (changeInfo.status === "complete" && tab?.url) {
     enforceFocusQueued(tabId, tab.url).catch(() => {});
   }
   scheduleTick();
 });
-ext.tabs.onRemoved.addListener(() => scheduleTick());
+ext.tabs.onRemoved.addListener((tabId) => {
+  void forgetFocusResume(tabId);
+  scheduleTick();
+});
 if (ext.tabs.onReplaced?.addListener) {
-  ext.tabs.onReplaced.addListener((addedTabId) => {
+  ext.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
     void (async () => {
+      await moveFocusResume(removedTabId, addedTabId);
       try {
         const tab = await ext.tabs.get(addedTabId);
         const url = tab?.url || tab?.pendingUrl;
@@ -2150,6 +2242,7 @@ for (const eventName of ["onHistoryStateUpdated", "onReferenceFragmentUpdated"])
 if (ext.webNavigation?.onTabReplaced?.addListener) {
   ext.webNavigation.onTabReplaced.addListener((details) => {
     void (async () => {
+      await moveFocusResume(details.replacedTabId, details.tabId);
       try {
         const tab = await ext.tabs.get(details.tabId);
         const url = tab?.url || tab?.pendingUrl;
@@ -2539,6 +2632,30 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })().catch(() => {
       sendResponse(null);
     });
+    return true;
+  }
+  if (message?.type === "liveit-focus-resume") {
+    const senderUrl = _sender?.url || _sender?.tab?.url || "";
+    const senderTabId = _sender?.tab?.id;
+    const claimedTabId =
+      Number.isInteger(message.tabId) && message.tabId >= 0
+        ? message.tabId
+        : null;
+    if (
+      fromContentScript ||
+      !isFocusBlockedPageUrl(senderUrl) ||
+      (senderTabId != null &&
+        claimedTabId != null &&
+        senderTabId !== claimedTabId)
+    ) {
+      sendResponse({ url: "" });
+      return true;
+    }
+    const tabId = senderTabId ?? claimedTabId;
+    takeFocusResume(tabId).then(
+      (url) => sendResponse({ url }),
+      () => sendResponse({ url: "" }),
+    );
     return true;
   }
   if (message?.type === "liveit-focus") {

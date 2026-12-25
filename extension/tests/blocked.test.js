@@ -293,6 +293,53 @@ function loadBlocked(search, focusReply, options = {}) {
     "failed lookup does not masquerade as an empty allowlist",
   );
 
+  // 8. Releasing a blocked tab returns the exact page URL stored by the
+  //    background (e.g. the same YouTube video) instead of only the origin.
+  page = loadBlocked(
+    "?domain=youtube.com&return=https%3A%2F%2Fyoutube.com",
+    (message) => {
+      if (message.type === "liveit-focus-resume") {
+        return { url: "https://www.youtube.com/watch?v=abc123&t=42s" };
+      }
+      return {
+        active: false,
+        label: "Focus",
+        allowedDomains: [],
+        backendUrl: "https://liveit.site",
+      };
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://www.youtube.com/watch?v=abc123&t=42s"],
+    "blocked page resumes the exact original page URL",
+  );
+
+  // 9. A malformed resume URL is rejected and falls back to the origin.
+  page = loadBlocked(
+    "?domain=example.com&return=https%3A%2F%2Fexample.com",
+    (message) => {
+      if (message.type === "liveit-focus-resume") {
+        return { url: "javascript:alert(1)" };
+      }
+      return {
+        active: false,
+        label: "Focus",
+        allowedDomains: [],
+        backendUrl: "https://liveit.site",
+      };
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://example.com"],
+    "non-http(s) resume target falls back to the blocked origin",
+  );
+
   console.log("blocked tests passed");
 })().catch((error) => {
   console.error(error);

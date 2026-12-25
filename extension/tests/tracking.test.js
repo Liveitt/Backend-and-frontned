@@ -35,6 +35,7 @@ globalThis.Date = FakeDate;
 
 // --- mocked extension APIs ------------------------------------------------
 const storage = new Map();
+const sessionStorage = new Map();
 const fetchLog = [];
 const tabUpdates = [];
 const reloadLog = [];
@@ -72,6 +73,27 @@ globalThis.browser = {
       },
       async remove(key) {
         for (const k of Array.isArray(key) ? key : [key]) storage.delete(k);
+      },
+    },
+    session: {
+      async get(key) {
+        if (key === null) {
+          const out = {};
+          for (const [k, v] of sessionStorage) out[k] = v;
+          return out;
+        }
+        if (typeof key === "string") return { [key]: sessionStorage.get(key) };
+        const out = {};
+        for (const k of key) out[k] = sessionStorage.get(k);
+        return out;
+      },
+      async set(obj) {
+        for (const [k, v] of Object.entries(obj)) sessionStorage.set(k, v);
+      },
+      async remove(key) {
+        for (const k of Array.isArray(key) ? key : [key]) {
+          sessionStorage.delete(k);
+        }
       },
     },
   },
@@ -304,6 +326,53 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "blocked page URL never carries the original path or query",
   );
   assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:5"),
+    "https://blocked.test/page?q=1",
+    "the exact blocked URL is retained in session memory for resuming",
+  );
+  assert.ok(
+    ![...storage.keys()].some((k) => k.startsWith("liveit:focusResume:")),
+    "resume URLs are never written to persistent local storage",
+  );
+  const blockedPageSender = {
+    id: "mock-ext-id",
+    url: "chrome-extension://mock/blocked.html?domain=blocked.test",
+    frameId: 0,
+    tab: {
+      id: 5,
+      url: "chrome-extension://mock/blocked.html?domain=blocked.test",
+    },
+  };
+  const resumeResult = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-focus-resume" },
+      blockedPageSender,
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    resumeResult.url,
+    "https://blocked.test/page?q=1",
+    "releasing blocked tab 5 returns its exact original URL",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:5"),
+    undefined,
+    "consumed resume URL is removed from session memory",
+  );
+  const resumeAgain = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-focus-resume" },
+      blockedPageSender,
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    resumeAgain.url,
+    "",
+    "resume URL is handed out only once",
+  );
+  assert.strictEqual(
     await enforceFocus(6, "https://allowed.test/some/page"),
     false,
     "allowlisted domain passes",
@@ -312,6 +381,23 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     await enforceFocus(7, "http://[::1]:8180/"),
     true,
     "IPv6 loopback is enforced instead of bypassing the lock",
+  );
+  const spoofedResume = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-focus-resume" },
+      { url: "https://liveit.site/app", frameId: 0, tab: { id: 7 } },
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    spoofedResume.url,
+    "",
+    "web-page content scripts cannot read a blocked tab's resume URL",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:7"),
+    "http://[::1]:8180/",
+    "unauthorized resume request leaves the real tab's URL intact",
   );
   // The dashboard may be opened through any loopback alias of the paired
   // backend; a different local server on another port must not be.

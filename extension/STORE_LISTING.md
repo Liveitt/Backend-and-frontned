@@ -21,7 +21,8 @@ Settings instead of overwriting it during the periodic status refresh, and
 1.0.15's removal of the unnecessary manual server/token form and optional
 host permission, and 1.0.16's consistent focus-mode blocked page across
 restricted sites (stable layout with fixed heading/exemption slots, cached
-lock painted immediately, and SPA/history/tab-replacement enforcement).
+lock painted immediately, SPA/history/tab-replacement enforcement, and exact
+page-URL restoration when a block ends).
 Upload 1.0.16 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
@@ -81,10 +82,17 @@ What it records:
 - Minutes per site and visit counts
 - Session start and end times for the timeline
 
-What it never touches:
-- Page content, full URLs, paths or query strings
-- Form data, cookies or credentials
+What it never records or sends:
+- Page content or form data
+- Cookies or credentials
 - Keystrokes, messages, camera or microphone
+- Paths or query strings in tracking records
+
+Focus mode checks the current tab URL to enforce blocks. While a tab is blocked,
+its exact URL is held only in browser session memory so the same page can be
+restored when focus ends; it is cleared as soon as the tab is released,
+navigates away or closes, and is never included in tracking records or sent to
+Liveit.
 
 The extension pauses when you step away, lock the screen, lose window focus or leave the browser idle. It runs a small bridge only on Liveit's own pages so the dashboard can connect and request a sync; it does not run content scripts on the sites you visit.
 
@@ -119,8 +127,11 @@ Privacy policy: https://liveit.site/privacy
   passed from the signed-in dashboard for pairing, stored locally),
   authentication information (the device token, stored locally and sent to the
   user's own backend), web history (active-tab hostnames and visit times) and
-  user activity (minutes per site). No page content, full URLs, paths, queries,
-  form data or credentials.
+  user activity (minutes per site). Tracking records contain no page content,
+  full URLs, paths, queries, form data or credentials. Focus mode checks tab
+  URLs to enforce blocks and keeps a blocked tab's exact URL only in browser
+  session memory so it can be restored when the block ends; that URL is never
+  added to tracking data or sent to Liveit.
 - **Data use:** app functionality and syncing only. No advertising, profiling,
   sale or sharing.
 - **Remote code:** No.
@@ -130,7 +141,9 @@ Privacy policy: https://liveit.site/privacy
 ### Permission justification (for the review form)
 
 - `tabs` — read the active tab's hostname so time and visits can be counted
-  per site. Only the hostname is stored; full URLs are never read.
+  per site. Tracking stores only the hostname. Focus mode also checks tab URLs
+  to enforce blocks and briefly retains a blocked tab's URL in browser session
+  memory so it can restore that page when the block ends.
 - `storage` — keep per-site totals and up to 90 days of daily records in the
   browser until synced.
 - `unlimitedStorage` — keep up to 90 days of local daily records for offline
@@ -206,9 +219,9 @@ Liveit counts the active browser tab — minutes and visits per site — and syn
 
 What it records: the active tab's hostname only (for example github.com), minutes per site, visit counts, and session start/end times for the timeline.
 
-What it never touches: page content, full URLs, paths, queries, form data, cookies or credentials. A small bridge script runs only on Liveit's own pages so the dashboard can connect and request a sync; it does not run content scripts on the sites you visit. Counting pauses the moment you step away, lock the screen, or switch windows.
+What it never records or sends: page content, form data, cookies, credentials, or paths and queries in tracking records. A small bridge script runs only on Liveit's own pages so the dashboard can connect and request a sync; it does not run content scripts on the sites you visit. Counting pauses the moment you step away, lock the screen, or switch windows.
 
-Focus mode: during an active focus session, sites outside your allow-list are blocked until it ends.
+Focus mode: during an active focus session, sites outside your allow-list are blocked until it ends. To enforce blocks the extension checks the current tab URL, and while a tab is blocked the exact URL stays only in browser session memory so the same page can be restored when focus ends. It is cleared as soon as the tab is released, navigates away or closes, and is never sent to Liveit.
 
 Install it and it is already connected to hosted Liveit — just browse, then open the Browser page on your dashboard.
 ```
@@ -238,7 +251,9 @@ is needed. All features are free.
 
 PERMISSIONS
 - tabs: read the active tab's hostname to count time and visits per site.
-  Only the hostname is stored; full URLs are never read.
+  Tracking stores only the hostname. Focus mode checks tab URLs to block
+  restricted sites and briefly retains a blocked tab's URL in browser session
+  memory so it can restore that page when the block ends.
 - storage: keep today's per-site totals in the browser until synced.
 - alarms: wake once a minute to count; periodic sync.
 - idle: stop counting when the computer is idle or locked.
@@ -247,9 +262,12 @@ PERMISSIONS
   the daily aggregate to the user's own backend. Both are the same app; the
   second is its previous address. No localhost origins are in this package.
 
-No page content, full URLs, paths, query strings, form data, cookies or
-credentials are read or transmitted. Privacy policy:
-https://liveit.site/privacy
+No page content, form data, cookies or credentials are read or transmitted,
+and tracking records contain only hostnames, minutes and visit times. Focus
+mode checks tab URLs to enforce blocks and keeps a blocked tab's URL only in
+browser session memory to restore it afterward; that URL is cleared when the
+tab is released, navigates away or closes and is never sent to Liveit. Privacy
+policy: https://liveit.site/privacy
 ```
 
 ### After approval
@@ -318,13 +336,16 @@ aggregate to your Liveit dashboard, next to focus sessions and your browsing his
 **What it records:** the active tab's hostname only (for example `github.com`), minutes
 per site, visit counts, and session start/end times for the timeline.
 
-**What it never touches:** page content, full URLs, paths, queries, form data, cookies or
-credentials. A small bridge runs only on Liveit's own pages; it does not run on the sites
-you visit. Counting pauses the moment
+**What it never records or sends:** page content, form data, cookies, credentials, or
+paths and queries in tracking records. A small bridge runs only on Liveit's own pages; it
+does not run on the sites you visit. Counting pauses the moment
 you step away, lock the screen, or switch windows.
 
 **Focus mode:** during an active focus session, sites outside your allow-list are blocked
-until it ends.
+until it ends. To enforce blocks the extension checks the current tab URL, and while a tab
+is blocked its exact URL stays only in browser session memory so the same page can be
+restored when focus ends. It is cleared as soon as the tab is released, navigates away or
+closes, and is never sent to Liveit.
 
 **Data collection (declared):** browsing activity — hostnames and time only — is required
 to use the add-on. Sharing the browser name (technical data) is optional and only sent
@@ -349,8 +370,9 @@ during review.
 
 DATA COLLECTION DECLARATION (browser_specific_settings.gecko.data_collection_permissions)
 - required: browsingActivity — the active tab's hostname and minutes are POSTed to
-  the user's own backend at /api/ingest/browser. Hostnames only, never full URLs or
-  page content.
+  the user's own backend at /api/ingest/browser. Tracking sends hostnames only, never
+  full URLs or page content. Focus mode keeps a blocked tab's URL only in browser
+  session memory to restore it when focus ends; it is never sent to the backend.
 - optional: technicalAndInteraction — the browser family name ("Firefox"/"Chrome"/"Edge").
   Only transmitted when the user grants the optional consent; feature-detected via
   browser.permissions.getAll() (technicalDataGranted() in background.js).

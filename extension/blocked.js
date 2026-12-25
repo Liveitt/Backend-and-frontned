@@ -103,7 +103,7 @@ function urlForDomain(item) {
   }
 }
 
-/** Where to send the tab when the block lifts. */
+/** Fallback origin used if the exact blocked URL was not retained. */
 function releaseUrl() {
   if (returnUrl) {
     try {
@@ -116,6 +116,44 @@ function releaseUrl() {
     }
   }
   return blockedDomain ? urlForDomain(blockedDomain) : "";
+}
+
+let releasing = false;
+
+/** Exact URL the tab was on before focus replaced it, or the origin fallback. */
+async function releaseTarget() {
+  let tabId = null;
+  try {
+    const current = await ext.tabs?.getCurrent?.();
+    tabId = current?.id ?? null;
+  } catch {
+    tabId = null;
+  }
+  try {
+    const reply = await send({ type: "liveit-focus-resume", tabId });
+    const raw = typeof reply === "string" ? reply : reply?.url;
+    if (raw) {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    }
+  } catch {
+    /* fall back to the origin */
+  }
+  return releaseUrl();
+}
+
+async function releaseTab() {
+  if (releasing) return true;
+  releasing = true;
+  const target = await releaseTarget();
+  if (target) {
+    window.location.replace(target);
+    return true;
+  }
+  releasing = false;
+  return false;
 }
 
 function renderAllowed() {
@@ -204,11 +242,7 @@ async function refresh(force = false) {
     allowedStatus = "error";
   }
   if (!focus.active) {
-    const target = releaseUrl();
-    if (target) {
-      window.location.replace(target);
-      return;
-    }
+    if (await releaseTab()) return;
   }
   if (
     blockedDomain &&
@@ -216,11 +250,7 @@ async function refresh(force = false) {
       domainMatches(blockedDomain, item),
     )
   ) {
-    const target = releaseUrl();
-    if (target) {
-      window.location.replace(target);
-      return;
-    }
+    if (await releaseTab()) return;
   }
   render();
   if (force) {
@@ -237,18 +267,14 @@ check.addEventListener("click", async () => {
 
 render();
 seedFromCache().finally(() => refresh());
-window.setInterval(() => {
+window.setInterval(async () => {
   // The block's own deadline has passed. Release the tab immediately instead
   // of waiting on the once-a-minute alarm or the slow visibility poll:
   // background.js already treats a passed endsAtEpochMs as an inactive lock
   // (normalizeFocusLock), so holding the tab on "Ending…" would only disagree
   // with the extension and trap the person after their focus is over.
   if (focus.active && focus.endsAtEpochMs && Date.now() >= focus.endsAtEpochMs) {
-    const target = releaseUrl();
-    if (target) {
-      window.location.replace(target);
-      return;
-    }
+    if (await releaseTab()) return;
   }
   countdown.textContent = remainingText();
 }, 1000);
@@ -264,8 +290,7 @@ if (ext.storage?.onChanged) {
     focus = { ...focus, ...value };
     allowedStatus = "ready";
     if (!focus.active) {
-      const target = releaseUrl();
-      if (target) window.location.replace(target);
+      void releaseTab();
       return;
     }
     if (
@@ -274,8 +299,7 @@ if (ext.storage?.onChanged) {
         domainMatches(blockedDomain, item),
       )
     ) {
-      const target = releaseUrl();
-      if (target) window.location.replace(target);
+      void releaseTab();
       return;
     }
     render();
