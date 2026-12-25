@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.16**: it builds on all fixes from
-1.0.3–1.0.15 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.17**: it builds on all fixes from
+1.0.3–1.0.16 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -19,11 +19,12 @@ time recorded before a reinstall or on another browser — matching the
 dashboard, 1.0.14's fix keeping the "Saved without a token" notice in
 Settings instead of overwriting it during the periodic status refresh, and
 1.0.15's removal of the unnecessary manual server/token form and optional
-host permission, and 1.0.16's consistent focus-mode blocked page across
+host permission, 1.0.16's consistent focus-mode blocked page across
 restricted sites (stable layout with fixed heading/exemption slots, cached
-lock painted immediately, SPA/history/tab-replacement enforcement, and exact
-page-URL restoration when a block ends).
-Upload 1.0.16 to both stores; existing installs keep syncing through the old
+lock painted immediately, and SPA/history/tab-replacement enforcement), and
+1.0.17's exact page-URL restoration so ending focus returns a blocked tab to
+the same page or video instead of the site root.
+Upload 1.0.17 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -179,7 +180,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.16).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.17).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -282,8 +283,8 @@ policy: https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.16**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.16 are in the sections below.
+`extension/manifest.json` is now **1.0.17**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.17 are in the sections below.
 
 ### Build and validation (done)
 
@@ -293,7 +294,7 @@ store version. Release notes for 1.0.5–1.0.16 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.16`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.17`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -394,6 +395,32 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.17 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.17 — resume the exact page after focus mode
+
+- When a focus block ends, blocked tabs now return to the exact page you were on — including a specific YouTube video or article — instead of only the site home page.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.17
+No permission, host, or data-collection changes. Focus-mode resume fix:
+- A blocked tab's exact original URL is kept only in browser session memory
+  while the block is active, then used to restore that tab when focus ends,
+  the site is exempted, the timer expires, or the user stops focus.
+- The URL is removed as soon as the tab is released, navigates away, closes,
+  or is replaced, and is never stored in persistent data or sent to the
+  backend. The blocked-page URL continues to carry only the site origin.
+- Added regression tests covering exact URL restore, one-time consumption,
+  sender validation, and invalid-URL fallback.
+Includes all fixes through 1.0.16.
 ```
 
 ### Version 1.0.16 — submit form text
