@@ -72,7 +72,7 @@ function makePage(initialSettings, options = {}) {
     firstOpen: "2026-12-23T09:00:00Z",
     lastClose: "2026-12-23T09:45:00Z",
     lastSync: "2026-12-23T09:44:00Z",
-    version: "1.0.15",
+    version: "1.0.16",
     autoUpdate: settings.autoUpdate !== false,
     updateReady: false,
   };
@@ -179,7 +179,7 @@ function makePage(initialSettings, options = {}) {
     page.elements.get("dashboard").href,
     "https://liveit.site/app/browser",
   );
-  assert.strictEqual(page.elements.get("version").textContent, "v1.0.15");
+  assert.strictEqual(page.elements.get("version").textContent, "v1.0.16");
   assert.strictEqual(
     page.elements.get("connectionStatus").textContent,
     "Connected. This browser is syncing.",

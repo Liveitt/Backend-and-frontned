@@ -43,7 +43,7 @@ function makeElement(id) {
   };
 }
 
-function loadBlocked(search, focusReply) {
+function loadBlocked(search, focusReply, options = {}) {
   const elements = new Map();
   for (const id of [
     "domain",
@@ -60,6 +60,7 @@ function loadBlocked(search, focusReply) {
 
   const sent = [];
   const replaced = [];
+  const storedFocus = options.cachedFocus || null;
   const win = {
     location: {
       search,
@@ -89,6 +90,11 @@ function loadBlocked(search, focusReply) {
       },
     },
     storage: {
+      local: {
+        async get(key) {
+          return storedFocus ? { [key]: storedFocus } : {};
+        },
+      },
       onChanged: {
         addListener() {},
       },
@@ -192,6 +198,99 @@ function loadBlocked(search, focusReply) {
     page.elements.get("allowed").children[0].children[0].href,
     "https://github.com",
     "valid allowed domain produces a clean https origin link",
+  );
+
+  // 5. First paint is a neutral loading state, not a false "0 sites" claim,
+  //    and settles once the lock reply arrives.
+  let releaseFocus;
+  page = loadBlocked(
+    "?domain=example.com",
+    () =>
+      new Promise((resolve) => {
+        releaseFocus = resolve;
+      }),
+  );
+  assert.strictEqual(
+    page.elements.get("allowedCount").textContent,
+    "Loading…",
+    "count starts as loading instead of claiming zero sites",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children[0].textContent,
+    "Loading exemptions…",
+    "allowed list starts with a loading placeholder",
+  );
+  await flush();
+  releaseFocus({
+    active: true,
+    label: "Focus",
+    allowedDomains: [],
+    backendUrl: "https://liveit.site",
+  });
+  await flush();
+  await flush();
+  assert.strictEqual(
+    page.elements.get("allowedCount").textContent,
+    "0 sites",
+    "loading state resolves to the real count after the refresh",
+  );
+
+  // 6. The cached focus lock paints immediately without waiting on a hanging
+  //    service-worker reply, so every blocked tab shows the same exemptions.
+  const endsAt = Date.now() + 90_000;
+  const cachedFocus = {
+    active: true,
+    label: "Pomodoro",
+    endsAtEpochMs: endsAt,
+    allowedDomains: ["github.com"],
+    backendUrl: "https://liveit.site",
+    fetchedAt: Date.now(),
+  };
+  page = loadBlocked(
+    "?domain=distraction.example",
+    () =>
+      new Promise((resolve) => {
+        releaseFocus = resolve;
+      }),
+    { cachedFocus },
+  );
+  await flush();
+  await flush();
+  assert.strictEqual(
+    page.elements.get("allowedCount").textContent,
+    "1 site",
+    "cached lock renders its exemption count before the network reply",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children[0].children[0].href,
+    "https://github.com",
+    "cached lock renders its exemption link immediately",
+  );
+  assert.strictEqual(
+    page.elements.get("domainNote").textContent,
+    "distraction.example",
+    "blocked hostname renders in the note",
+  );
+  releaseFocus(cachedFocus);
+  await flush();
+  await flush();
+
+  // 7. A failed service-worker reply is shown honestly instead of looking
+  //    like the user has no exemptions.
+  page = loadBlocked("?domain=example.com", () => {
+    throw new Error("offline");
+  });
+  await flush();
+  await flush();
+  assert.strictEqual(
+    page.elements.get("allowedCount").textContent,
+    "Unavailable",
+    "failed exemption lookup is labelled unavailable",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children[0].textContent,
+    "Exemptions unavailable right now",
+    "failed lookup does not masquerade as an empty allowlist",
   );
 
   console.log("blocked tests passed");

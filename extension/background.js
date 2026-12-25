@@ -2115,11 +2115,49 @@ ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   scheduleTick();
 });
 ext.tabs.onRemoved.addListener(() => scheduleTick());
+if (ext.tabs.onReplaced?.addListener) {
+  ext.tabs.onReplaced.addListener((addedTabId) => {
+    void (async () => {
+      try {
+        const tab = await ext.tabs.get(addedTabId);
+        const url = tab?.url || tab?.pendingUrl;
+        if (url) await enforceFocusQueued(addedTabId, url);
+      } catch {
+        /* tab closed before it could be read */
+      }
+    })();
+    scheduleTick();
+  });
+}
 
 if (ext.webNavigation?.onBeforeNavigate) {
   ext.webNavigation.onBeforeNavigate.addListener((details) => {
     if (details.frameId !== 0 || !details.url) return;
     enforceFocusQueued(details.tabId, details.url).catch(() => {});
+  });
+}
+// Same-document navigations (pushState/replaceState/hash) and prerendered tab
+// swaps do not fire onBeforeNavigate. Without these, an SPA can move onto a
+// restricted route and keep its own UI instead of the focus screen.
+for (const eventName of ["onHistoryStateUpdated", "onReferenceFragmentUpdated"]) {
+  if (ext.webNavigation?.[eventName]?.addListener) {
+    ext.webNavigation[eventName].addListener((details) => {
+      if (details.frameId !== 0 || !details.url) return;
+      enforceFocusQueued(details.tabId, details.url).catch(() => {});
+    });
+  }
+}
+if (ext.webNavigation?.onTabReplaced?.addListener) {
+  ext.webNavigation.onTabReplaced.addListener((details) => {
+    void (async () => {
+      try {
+        const tab = await ext.tabs.get(details.tabId);
+        const url = tab?.url || tab?.pendingUrl;
+        if (url) await enforceFocusQueued(details.tabId, url);
+      } catch {
+        /* tab closed before it could be read */
+      }
+    })();
   });
 }
 
@@ -2508,8 +2546,28 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse(null);
       return true;
     }
-    if (message.force) invalidateFocusRefresh();
-    getFocusLock(true).then(sendResponse, () => sendResponse(null));
+    // Blocked tabs ask for the lock on load and on a slow poll. Answer from
+    // the cached lock immediately so every tab paints the same state without
+    // waiting on the network; "Check again" forces a fresh fetch.
+    if (message.force) {
+      invalidateFocusRefresh();
+      getFocusLock(true).then(sendResponse, () => sendResponse(null));
+      return true;
+    }
+    peekFocusLock().then(
+      (focus) => {
+        if (focus) {
+          sendResponse(focus);
+          // The cached answer paints instantly; refresh in the background so
+          // exemptions changed on another device still arrive without waiting
+          // for the once-a-minute alarm.
+          void getFocusLock(false).catch(() => undefined);
+          return;
+        }
+        getFocusLock(true).then(sendResponse, () => sendResponse(null));
+      },
+      () => sendResponse(null),
+    );
     return true;
   }
   if (message?.type === "liveit-stop-focus") {

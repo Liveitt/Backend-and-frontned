@@ -1089,6 +1089,86 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     },
   });
 
+  // 26b. Blocked pages receive the cached lock immediately even while a
+  //      background refresh is hanging; that refresh still updates storage.
+  const savedFetchFocusMessage = globalThis.fetch;
+  let releaseFocusMessage = null;
+  let focusMessageCalls = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      focusMessageCalls += 1;
+      await new Promise((resolve) => {
+        releaseFocusMessage = resolve;
+      });
+      const body = {
+        active: true,
+        label: "Sprint",
+        ends_at_epoch_ms: Date.now() + 600_000,
+        allowed_domains: ["github.com"],
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }
+    return savedFetchFocusMessage(url, opts);
+  };
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Pomodoro",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["docs.google.com"],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now() - 60_000,
+    },
+  });
+  const cachedFocusReply = await new Promise((resolve) => {
+    messageListener({ type: "liveit-focus" }, {}, resolve);
+  });
+  assert.strictEqual(
+    cachedFocusReply.label,
+    "Pomodoro",
+    "blocked page gets the cached lock without waiting on the network",
+  );
+  assert.deepStrictEqual(
+    cachedFocusReply.allowedDomains,
+    ["docs.google.com"],
+    "cached exemptions are returned immediately",
+  );
+  await settle();
+  assert.strictEqual(
+    typeof releaseFocusMessage,
+    "function",
+    "a stale cached lock starts a background refresh",
+  );
+  assert.strictEqual(focusMessageCalls, 1);
+  releaseFocusMessage();
+  await settle();
+  await settle();
+  const refreshedFocus = (await browser.storage.local.get("liveit:focus"))[
+    "liveit:focus"
+  ];
+  assert.strictEqual(
+    refreshedFocus.label,
+    "Sprint",
+    "background refresh updates the cached lock for open blocked tabs",
+  );
+  assert.deepStrictEqual(refreshedFocus.allowedDomains, ["github.com"]);
+  globalThis.fetch = savedFetchFocusMessage;
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+
   // 27. Midnight rollover while screen is locked closes the visit at lastSeen
   //     instead of crediting locked screen time into the new day.
   fakeNow = Date.parse("2099-07-01T23:56:00");

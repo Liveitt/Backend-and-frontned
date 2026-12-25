@@ -16,6 +16,8 @@ const allowedCount = document.getElementById("allowedCount");
 const dashboard = document.getElementById("dashboard");
 const check = document.getElementById("check");
 
+const FOCUS_KEY = "liveit:focus";
+
 let focus = {
   active: true,
   label: initialLabel,
@@ -23,6 +25,10 @@ let focus = {
   allowedDomains: [],
   backendUrl: "https://liveit.site",
 };
+// "loading" until the cached lock or a live reply provides the exemption
+// list, so a newly opened tab never claims there are zero exemptions first.
+let allowedStatus = "loading";
+let refreshed = false;
 
 function send(message) {
   try {
@@ -114,6 +120,22 @@ function releaseUrl() {
 
 function renderAllowed() {
   allowed.replaceChildren();
+  if (allowedStatus === "loading") {
+    allowedCount.textContent = "Loading…";
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "Loading exemptions…";
+    allowed.appendChild(empty);
+    return;
+  }
+  if (allowedStatus === "error") {
+    allowedCount.textContent = "Unavailable";
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "Exemptions unavailable right now";
+    allowed.appendChild(empty);
+    return;
+  }
   const domains = Array.isArray(focus.allowedDomains) ? focus.allowedDomains : [];
   allowedCount.textContent = `${domains.length} site${domains.length === 1 ? "" : "s"}`;
   if (domains.length === 0) {
@@ -130,6 +152,7 @@ function renderAllowed() {
     const link = document.createElement("a");
     link.href = href;
     link.textContent = item;
+    link.title = item;
     li.appendChild(link);
     allowed.appendChild(li);
   }
@@ -137,12 +160,31 @@ function renderAllowed() {
 
 function render() {
   label.textContent = focus.label || "Focus";
+  label.title = focus.label || "Focus";
   countdown.textContent = remainingText();
   dashboard.href = dashboardFor(focus.backendUrl);
   document.title = `Focus mode · ${blockedDomain || "Liveit"}`;
   domain.textContent = blockedDomain || "This site";
+  domain.title = blockedDomain || "This site";
   domainNote.textContent = blockedDomain || "this site";
+  domainNote.title = blockedDomain || "this site";
   renderAllowed();
+}
+
+// Paint the lock the extension already cached before waiting on any network
+// reply. Every blocked tab then opens with the same exemptions and dashboard
+// link instead of showing a transient "0 sites" state.
+async function seedFromCache() {
+  try {
+    const stored = await ext.storage?.local?.get?.(FOCUS_KEY);
+    const cached = stored?.[FOCUS_KEY];
+    if (refreshed || !cached || !cached.active) return;
+    focus = { ...focus, ...cached };
+    allowedStatus = "ready";
+    render();
+  } catch {
+    /* storage unavailable: the live refresh below still runs */
+  }
 }
 
 async function refresh(force = false) {
@@ -154,7 +196,13 @@ async function refresh(force = false) {
     // instead of leaving "Check again" stuck on "Checking…".
     result = null;
   }
-  if (result) focus = { ...focus, ...result };
+  refreshed = true;
+  if (result) {
+    focus = { ...focus, ...result };
+    allowedStatus = "ready";
+  } else if (allowedStatus !== "ready") {
+    allowedStatus = "error";
+  }
   if (!focus.active) {
     const target = releaseUrl();
     if (target) {
@@ -188,7 +236,7 @@ check.addEventListener("click", async () => {
 });
 
 render();
-refresh();
+seedFromCache().finally(() => refresh());
 window.setInterval(() => {
   // The block's own deadline has passed. Release the tab immediately instead
   // of waiting on the once-a-minute alarm or the slow visibility poll:
@@ -212,7 +260,9 @@ if (ext.storage?.onChanged) {
     if (area !== "local" || !changes["liveit:focus"]) return;
     const value = changes["liveit:focus"].newValue;
     if (!value) return;
+    refreshed = true;
     focus = { ...focus, ...value };
+    allowedStatus = "ready";
     if (!focus.active) {
       const target = releaseUrl();
       if (target) window.location.replace(target);

@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #171512;
   --panel: #1e1c18;
   --border: rgba(233, 227, 217, 0.08);
@@ -19,11 +20,16 @@
   box-sizing: border-box;
 }
 
+html {
+  min-height: 100%;
+  background: var(--bg);
+}
+
 body {
   margin: 0;
   min-height: 100vh;
-  display: grid;
-  place-items: center;
+  min-height: 100dvh;
+  display: flex;
   background:
     radial-gradient(
       ellipse 70% 50% at 50% 0%,
@@ -36,22 +42,28 @@ body {
   font-size: 14px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
+/* margin:auto centers safely: when content is taller than the viewport the
+   top stays reachable instead of being clipped above the scroll area. */
 .focus-block {
   width: min(620px, calc(100% - 40px));
-  padding: 34px 0;
+  margin: auto;
+  padding: 24px 0;
 }
 
 .focus-brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 29px;
   margin-bottom: 26px;
   color: var(--text);
 }
 
 .focus-mark {
+  flex: 0 0 auto;
   width: 29px;
   height: 29px;
   border: 1px solid rgba(233, 227, 217, 0.34);
@@ -72,6 +84,7 @@ body {
   font-size: 20px;
   font-weight: 500;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .focus-word span {
@@ -86,6 +99,7 @@ body {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--faint);
+  white-space: nowrap;
 }
 
 .focus-card {
@@ -118,18 +132,34 @@ body {
   background: var(--green);
 }
 
+/* Two fixed lines and one-line ellipsis for the hostname: every restricted
+   site gets the exact same heading height and card layout. */
 .focus-card h1 {
+  display: flex;
+  flex-direction: column;
   margin: 18px 0 0;
   font-family: var(--serif);
-  font-size: clamp(36px, 6vw, 52px);
+  font-size: clamp(34px, 5.4vw, 50px);
   font-weight: 400;
-  line-height: 1.02;
+  line-height: 1.04;
   letter-spacing: -0.025em;
   color: #f2ece1;
 }
 
-.focus-card h1 span {
+.focus-card h1 > span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-card h1 .focus-site {
   color: #e9e3d9;
+}
+
+.focus-card h1 .focus-hold {
+  color: #f2ece1;
 }
 
 .focus-lede {
@@ -155,6 +185,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
   padding: 13px 15px;
   background: #24211c;
 }
@@ -169,10 +200,14 @@ body {
 }
 
 .focus-session strong {
+  overflow: hidden;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.4;
   color: #efe8dc;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .focus-allowed {
@@ -186,6 +221,7 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  min-height: 18px;
 }
 
 .focus-allowed h2 {
@@ -198,10 +234,23 @@ body {
 .focus-allowed ul {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 6px;
+  /* Two chip rows: the card keeps the same height whether a site shows 0 or
+     dozens of exemptions, and extra rows scroll inside this fixed slot. */
+  height: 62px;
   margin: 10px 0 0;
-  padding: 0;
+  padding: 0 2px 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   list-style: none;
+  scrollbar-color: rgba(233, 227, 217, 0.16) transparent;
+  scrollbar-width: thin;
+}
+
+.focus-allowed li {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .focus-allowed li a,
@@ -209,17 +258,26 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
   padding: 5px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: rgba(233, 227, 217, 0.03);
   font-size: 10px;
+  line-height: 1.5;
   color: var(--dim);
   text-decoration: none;
 }
 
+.focus-allowed li a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .focus-allowed li a::before {
   content: "";
+  flex: 0 0 auto;
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -246,6 +304,7 @@ body {
   min-height: 36px;
   padding: 0 14px;
   border-radius: 9px;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -279,14 +338,21 @@ body {
 
 .focus-note {
   margin: 18px 0 0;
+  min-height: 32px;
   font-size: 10.5px;
   line-height: 1.55;
   color: var(--faint);
 }
 
 .focus-note strong {
+  display: inline-block;
+  max-width: 18ch;
+  overflow: hidden;
   font-weight: 500;
   color: var(--dim);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
 }
 
 .focus-foot {
@@ -300,8 +366,17 @@ body {
 }
 
 @media (max-width: 560px) {
+  .focus-block {
+    width: min(620px, calc(100% - 28px));
+    padding: 16px 0;
+  }
+
   .focus-card {
     padding: 22px 18px;
+  }
+
+  .focus-card h1 {
+    font-size: 34px;
   }
 
   .focus-session {

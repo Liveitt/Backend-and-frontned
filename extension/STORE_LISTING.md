@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.15**: it builds on all fixes from
-1.0.3–1.0.14 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.16**: it builds on all fixes from
+1.0.3–1.0.15 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -19,8 +19,11 @@ time recorded before a reinstall or on another browser — matching the
 dashboard, 1.0.14's fix keeping the "Saved without a token" notice in
 Settings instead of overwriting it during the periodic status refresh, and
 1.0.15's removal of the unnecessary manual server/token form and optional
-host permission. Upload 1.0.15 to both stores; existing installs keep
-syncing through the old host, which serves the same backend and data.
+host permission, and 1.0.16's consistent focus-mode blocked page across
+restricted sites (stable layout with fixed heading/exemption slots, cached
+lock painted immediately, and SPA/history/tab-replacement enforcement).
+Upload 1.0.16 to both stores; existing installs keep syncing through the old
+host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
 - Chrome: https://chromewebstore.google.com/detail/liveit/obgbgljomgiecamdjhlopehjognoghad
@@ -163,7 +166,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.15).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.16).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -261,8 +264,8 @@ https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.15**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.15 are in the sections below.
+`extension/manifest.json` is now **1.0.16**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.16 are in the sections below.
 
 ### Build and validation (done)
 
@@ -272,7 +275,7 @@ store version. Release notes for 1.0.5–1.0.15 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.15`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.16`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -369,6 +372,36 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.16 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.16 — consistent focus-mode block screen
+
+- Restricted sites now show the same focus-mode screen regardless of hostname length or how many websites are exempted.
+- The blocked page renders instantly from the cached focus lock instead of briefly showing an empty exemptions list.
+- Same-page navigation updates and replaced tabs are now enforced during focus mode.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.16
+No permission, host, or data-collection changes. Focus-mode blocked page fix:
+- Stabilized the blocked-page layout for every restricted site: the hostname
+  is a single-line ellipsis in a fixed two-line heading, the allowed-sites
+  list is a fixed-height scrollable slot, and card height stays identical
+  across sites and exemption counts.
+- Blocked pages paint the cached focus lock immediately and show honest
+  loading/unavailable states instead of briefly claiming zero exemptions.
+- Added enforcement for SPA history/hash updates and tab replacement so
+  restricted sites cannot keep their own UI.
+- Added dark/theme-color metadata and regression tests for blocked-page
+  loading/cache/error states and cached focus message replies.
+Includes all fixes through 1.0.15.
 ```
 
 ### Version 1.0.15 — submit form text
