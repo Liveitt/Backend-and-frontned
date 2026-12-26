@@ -27,8 +27,10 @@ def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)
     previous_stmt = select(DailyStat).where(
         DailyStat.day >= previous_start, DailyStat.day <= previous_end
     )
-    app_stmt = select(AppUsage).where(
-        AppUsage.day >= start, AppUsage.day <= today
+    app_stmt = (
+        select(AppUsage)
+        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .order_by(AppUsage.day.desc())
     )
     hour_stmt = select(HourlyStat).where(
         HourlyStat.day >= start, HourlyStat.day <= today

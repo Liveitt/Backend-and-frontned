@@ -71,8 +71,10 @@ def daily_report(
     stats_stmt = select(DailyStat).where(
         DailyStat.day >= start, DailyStat.day <= today
     )
-    usage_stmt = select(AppUsage).where(
-        AppUsage.day >= start, AppUsage.day <= today
+    usage_stmt = (
+        select(AppUsage)
+        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .order_by(AppUsage.day.desc())
     )
     sessions_stmt = select(AppSession).where(
         AppSession.day >= start, AppSession.day <= today

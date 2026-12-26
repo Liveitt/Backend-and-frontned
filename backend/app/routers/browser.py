@@ -425,9 +425,13 @@ def browser_report(
 
     only_domain = _clean_domain(domain) if domain else None
 
-    usage_stmt = select(BrowserUsage).where(
-        BrowserUsage.day >= start,
-        BrowserUsage.day <= today,
+    usage_stmt = (
+        select(BrowserUsage)
+        .where(
+            BrowserUsage.day >= start,
+            BrowserUsage.day <= today,
+        )
+        .order_by(BrowserUsage.day.asc())
     )
     sessions_stmt = select(BrowserSession).where(
         BrowserSession.day >= start,

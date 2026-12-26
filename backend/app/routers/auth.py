@@ -119,7 +119,9 @@ def _secure_cookie(request: Request | None = None) -> bool:
     # still follows the environment flag; when the flag is not set at all,
     # production defaults to Secure and development does not.
     if request is not None:
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        if request.url.scheme.lower() == "https":
+            return True
+        proto = request.headers.get("x-forwarded-proto", "")
         if proto.split(",", 1)[0].strip().lower() == "https":
             return True
     raw = os.getenv("SESSION_COOKIE_SECURE", "").strip()

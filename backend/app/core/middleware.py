@@ -362,33 +362,77 @@ class SecurityHeadersMiddleware:
 
 
 class _SlidingWindow:
+    _MAX_BUCKETS = 10_000
+
     def __init__(self, limit: int, window_seconds: int) -> None:
         self.limit = limit
         self.window = window_seconds
         self._buckets: dict[str, deque[float]] = {}
         self._last_cleanup = time.monotonic()
 
+    def _cleanup(self, now: float, cutoff: float, *, force: bool = False) -> None:
+        if not force and now - self._last_cleanup <= 60:
+            return
+        self._last_cleanup = now
+        expired = [
+            name
+            for name, value in self._buckets.items()
+            if not value or value[-1] <= cutoff
+        ]
+        for name in expired:
+            self._buckets.pop(name, None)
+        while len(self._buckets) >= self._MAX_BUCKETS:
+            oldest_key = min(
+                self._buckets,
+                key=lambda name: self._buckets[name][-1]
+                if self._buckets[name]
+                else 0.0,
+            )
+            self._buckets.pop(oldest_key, None)
+
     def hit(self, key: str) -> tuple[bool, int, int]:
+        return self.hit_all([key])
+
+    def hit_all(self, keys: list[str]) -> tuple[bool, int, int]:
+        """Atomically check all keys before recording a hit.
+
+        Checking every key up front ensures a rate-limited IP cannot grow
+        ``_buckets`` unboundedly by sending random bearer tokens on rejected
+        429s, and an over-limit token cannot drain a shared NAT IP's budget.
+        """
         now = time.monotonic()
-        bucket = self._buckets.setdefault(key, deque())
         cutoff = now - self.window
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        allowed = len(bucket) < self.limit
-        if allowed:
+        allowed = True
+        reset = self.window
+        for key in keys:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                continue
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                self._buckets.pop(key, None)
+                continue
+            if len(bucket) >= self.limit:
+                allowed = False
+                bucket_reset = int(self.window - (now - bucket[0]))
+                reset = min(reset, max(1, bucket_reset))
+
+        if not allowed:
+            self._cleanup(now, cutoff)
+            return False, 0, max(1, reset)
+
+        self._cleanup(
+            now, cutoff, force=len(self._buckets) + len(keys) > self._MAX_BUCKETS
+        )
+        remaining = self.limit
+        for key in keys:
+            bucket = self._buckets.setdefault(key, deque())
             bucket.append(now)
-        remaining = max(0, self.limit - len(bucket))
-        reset = int(self.window - (now - bucket[0])) if bucket else self.window
-        if now - self._last_cleanup > 60:
-            self._last_cleanup = now
-            expired = [
-                name
-                for name, value in self._buckets.items()
-                if not value or value[-1] <= cutoff
-            ]
-            for name in expired:
-                self._buckets.pop(name, None)
-        return allowed, remaining, max(1, reset)
+            remaining = min(remaining, max(0, self.limit - len(bucket)))
+            bucket_reset = int(self.window - (now - bucket[0]))
+            reset = min(reset, max(1, bucket_reset))
+        return True, remaining, max(1, reset)
 
 
 class RateLimitMiddleware:
@@ -428,14 +472,7 @@ class RateLimitMiddleware:
             # cannot spend the whole IP's budget or hide behind NAT.
             keys.append(f"sensitive:{credential}")
 
-        allowed = True
-        remaining = limit
-        reset = settings.RATE_LIMIT_WINDOW_SECONDS
-        for key in keys:
-            bucket_allowed, bucket_remaining, bucket_reset = limiter.hit(key)
-            allowed = allowed and bucket_allowed
-            remaining = min(remaining, bucket_remaining)
-            reset = min(reset, bucket_reset)
+        allowed, remaining, reset = limiter.hit_all(keys)
         if not allowed:
             key = ",".join(keys)
             # Never log a raw IP: a short one-way reference is enough to

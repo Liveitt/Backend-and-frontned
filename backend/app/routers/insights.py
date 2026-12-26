@@ -171,11 +171,17 @@ def insights(
     previous_daily_stmt = select(DailyStat).where(
         DailyStat.day >= previous_start, DailyStat.day <= previous_end
     )
-    usage_stmt = select(AppUsage).where(
-        AppUsage.day >= start, AppUsage.day <= today
+    usage_stmt = (
+        select(AppUsage)
+        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .order_by(AppUsage.day.desc())
     )
-    previous_usage_stmt = select(AppUsage).where(
-        AppUsage.day >= previous_start, AppUsage.day <= previous_end
+    previous_usage_stmt = (
+        select(AppUsage)
+        .where(
+            AppUsage.day >= previous_start, AppUsage.day <= previous_end
+        )
+        .order_by(AppUsage.day.desc())
     )
     session_stmt = select(AppSession).where(
         AppSession.day >= start, AppSession.day <= today

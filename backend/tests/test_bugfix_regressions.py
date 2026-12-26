@@ -1056,6 +1056,324 @@ class BugfixRegressionsTest(unittest.TestCase):
         body = self.client.get(f"/api/day/{today.isoformat()}").json()
         self.assertEqual(body["hourly"][0]["focus"], 30)
 
+    def test_day_detail_subminute_midnight_spill_keeps_hourly_focus(self) -> None:
+        """A spill session with no whole-minute slice on today must not wipe today's hourly focus."""
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.work",
+                        app_name="Work",
+                        category="Productivity",
+                        minutes=30,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.work",
+                        app_name="Work",
+                        start=datetime.combine(yesterday, time(23, 30, 0)),
+                        end=datetime.combine(today, time(0, 0, 30)),
+                        minutes=30,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=today,
+                        hour=10,
+                        focus_minutes=40,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+        day_body = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day_body["hourly"][10]["focus"], 40)
+
+    def test_overlapping_focus_sessions_cap_hourly_focus_at_60(self) -> None:
+        today = date.today()
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=today,
+                        package="com.example.work",
+                        app_name="Work",
+                        category="Productivity",
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=today,
+                        package="com.example.work",
+                        app_name="Work",
+                        start=datetime.combine(today, time(10, 0)),
+                        end=datetime.combine(today, time(10, 45)),
+                        minutes=45,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=today,
+                        package="com.example.work",
+                        app_name="Work",
+                        start=datetime.combine(today, time(10, 15)),
+                        end=datetime.combine(today, time(10, 55)),
+                        minutes=40,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=today,
+                        hour=10,
+                        focus_minutes=60,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+        day_body = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day_body["hourly"][10]["focus"], 60)
+        act_body = self.client.get("/api/activity?range=week").json()
+        cells = {
+            (row["date"], row["hour"]): row
+            for row in act_body["heatmap"]["hours"]
+        }
+        self.assertEqual(cells[(today.isoformat(), 10)]["value"], 60)
+
+    def test_multiday_app_endpoints_use_latest_day_category(self) -> None:
+        """Reclassifying an app on a newer day must reflect across multi-day summaries."""
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        pkg = "com.example.reclass"
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package=pkg,
+                        app_name="Reclass",
+                        category="Social",
+                        minutes=45,
+                    ),
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=today,
+                        package=pkg,
+                        app_name="Reclass",
+                        category="Productivity",
+                        minutes=30,
+                    ),
+                ]
+            )
+            db.commit()
+
+        apps_body = self.client.get("/api/apps?days=7").json()
+        self.assertEqual(apps_body["today"][0]["category"], "Productivity")
+        self.assertTrue(apps_body["today"][0]["focus"])
+        self.assertEqual(apps_body["range"][0]["category"], "Productivity")
+        self.assertTrue(apps_body["range"][0]["focus"])
+        self.assertEqual(
+            apps_body["popular"]["week"]["category"], "Productivity"
+        )
+
+        analysis_body = self.client.get(
+            f"/api/apps/{pkg}/analysis?days=7"
+        ).json()
+        self.assertEqual(analysis_body["category"], "Productivity")
+
+        report_body = self.client.get("/api/report?days=7").json()
+        self.assertEqual(report_body["apps"][0]["category"], "Productivity")
+        self.assertTrue(report_body["apps"][0]["focus"])
+
+        insights_body = self.client.get("/api/insights?days=7").json()
+        self.assertEqual(insights_body["apps"][0]["category"], "Productivity")
+        self.assertTrue(insights_body["apps"][0]["focus"])
+
+        analytics_body = self.client.get("/api/analytics?days=7").json()
+        self.assertEqual(analytics_body["apps"][0]["category"], "Productivity")
+
+    def test_concurrent_device_create_respects_cap(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        from app.routers.devices import MAX_DEVICES_PER_USER
+
+        suffix = uuid.uuid4().hex
+        future = utcnow() + timedelta(days=1)
+        # setUp already created 1 active device; leave room for strictly 2 more.
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    Device(
+                        user_id=self.user_id,
+                        name=f"Active {index}",
+                        token_hash=hash_token(f"lv1_act_{suffix}_{index}"),
+                        token_hint="lv1_act…",
+                        expires_at=future,
+                        revoked=False,
+                    )
+                    for index in range(MAX_DEVICES_PER_USER - 3)
+                ]
+            )
+            db.commit()
+
+        session_cookie = self.client.cookies.get("liveit_session")
+
+        def mint(i: int) -> int:
+            local = TestClient(app)
+            local.cookies.set("liveit_session", session_cookie)
+            return local.post(
+                "/api/devices", json={"name": f"Race {i}"}
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            statuses = list(pool.map(mint, range(6)))
+
+        self.assertEqual(statuses.count(201), 2, statuses)
+        self.assertEqual(statuses.count(429), 4, statuses)
+
+    def test_revoke_already_revoked_device_preserves_reason(self) -> None:
+        suffix = uuid.uuid4().hex
+        with SessionLocal() as db:
+            row = Device(
+                user_id=self.user_id,
+                name="Compromised",
+                token_hash=hash_token(f"lv1_comp_{suffix}"),
+                token_hint="lv1_comp…",
+                revoked=True,
+                revoked_reason="device_mismatch",
+            )
+            db.add(row)
+            db.commit()
+            public_id = row.public_id
+
+        response = self.client.post(f"/api/devices/{public_id}/revoke")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json()["device"]["revoked_reason"], "device_mismatch"
+        )
+
+    def test_concurrent_first_bind_triggers_mismatch_not_overwrite(self) -> None:
+        from app.scope import device_from_token
+
+        raw = f"lv1_race_{uuid.uuid4().hex}"
+        with SessionLocal() as db:
+            row = Device(
+                user_id=self.user_id,
+                name="Unbound",
+                token_hash=hash_token(raw),
+                token_hint="lv1_rac…",
+                expires_at=utcnow() + timedelta(hours=1),
+                revoked=False,
+            )
+            db.add(row)
+            db.commit()
+            dev_id = row.id
+
+        # Hold two stale sessions that both observed device_id=None before
+        # a winning session atomically binds the token to device-a.
+        with SessionLocal() as db_same, SessionLocal() as db_attacker:
+            self.assertIsNone(db_same.get(Device, dev_id).device_id)
+            self.assertIsNone(db_attacker.get(Device, dev_id).device_id)
+
+            with SessionLocal() as db_winner:
+                user_ok, _dev_ok, reason_ok = device_from_token(
+                    db_winner, raw, "device-a"
+                )
+                self.assertEqual(reason_ok, "ok")
+                self.assertIsNotNone(user_ok)
+
+            # Racing request from the same install id sees rowcount=0,
+            # reloads the bound row, and succeeds cleanly without lockdown.
+            user_same, _dev_same, reason_same = device_from_token(
+                db_same, raw, "device-a"
+            )
+            self.assertEqual(reason_same, "ok")
+            self.assertIsNotNone(user_same)
+
+            # Racing request from a different install id sees rowcount=0,
+            # reloads device-a, and triggers the mismatch lockdown instead of
+            # silently overwriting device_id.
+            user_bad, _dev_bad, reason_bad = device_from_token(
+                db_attacker, raw, "device-b"
+            )
+            self.assertIsNone(user_bad)
+            self.assertEqual(reason_bad, "device-mismatch")
+
+        with SessionLocal() as db:
+            bound_row = db.get(Device, dev_id)
+            self.assertTrue(bound_row.revoked)
+            self.assertEqual(bound_row.device_id, "device-a")
+            self.assertEqual(bound_row.revoked_reason, "device_mismatch")
+
+    def test_rate_limiter_hit_all_no_bucket_bloat_or_nat_drain(self) -> None:
+        from app.core.middleware import _SlidingWindow
+
+        window = _SlidingWindow(limit=2, window_seconds=60)
+        # Exhaust one token key behind a shared NAT IP.
+        self.assertTrue(window.hit_all(["ip:shared", "token:bad"])[0])
+        self.assertTrue(window.hit_all(["ip:shared", "token:bad"])[0])
+        # Increase IP limit via a second window to verify rejected token
+        # requests do not drain a healthy shared IP bucket.
+        nat = _SlidingWindow(limit=5, window_seconds=60)
+        for _ in range(5):
+            self.assertTrue(nat.hit_all(["token:bad"])[0])
+        # token:bad is now exhausted; 10 rejected calls must leave ip:shared untouched.
+        for _ in range(10):
+            allowed, remaining, _reset = nat.hit_all(["ip:shared", "token:bad"])
+            self.assertFalse(allowed)
+            self.assertEqual(remaining, 0)
+        self.assertNotIn("ip:shared", nat._buckets)
+        # Once ip:flood is exhausted, random bearer tokens must not create buckets.
+        for _ in range(2):
+            self.assertTrue(window.hit_all(["ip:flood"])[0])
+        for i in range(50):
+            allowed, _rem, _res = window.hit_all(["ip:flood", f"token:rand-{i}"])
+            self.assertFalse(allowed)
+        self.assertNotIn("token:rand-0", window._buckets)
+        self.assertNotIn("token:rand-49", window._buckets)
+
+    def test_secure_cookie_never_downgrades_https_via_xfp_header(self) -> None:
+        from starlette.requests import Request as StarletteRequest
+
+        from app.routers import auth as auth_router
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "scheme": "https",
+            "path": "/api/auth/google/login",
+            "headers": [(b"x-forwarded-proto", b"http")],
+            "query_string": b"",
+            "server": ("example.com", 443),
+        }
+        req = StarletteRequest(scope)
+        self.assertTrue(auth_router._secure_cookie(req))
+
+    def test_metrics_excludes_expired_devices(self) -> None:
+        from app.routers import metrics as metrics_router
+
+        metrics_router._CACHE.clear()
+        before = self.client.get("/api/metrics/summary?days=13").json()["totals"]
+        with SessionLocal() as db:
+            db.add(
+                Device(
+                    user_id=self.user_id,
+                    name="Expired Metrics Device",
+                    token_hash=hash_token(f"lv1_mexp_{uuid.uuid4().hex}"),
+                    token_hint="lv1_mex…",
+                    expires_at=utcnow() - timedelta(minutes=5),
+                    revoked=False,
+                )
+            )
+            db.commit()
+        metrics_router._CACHE.clear()
+        after = self.client.get("/api/metrics/summary?days=13").json()["totals"]
+        self.assertEqual(after["paired_devices"], before["paired_devices"])
+
 
 if __name__ == "__main__":
     unittest.main()

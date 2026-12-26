@@ -84,7 +84,9 @@ def apps_overview(
     allowed = focus_package_set(profile)
 
     usage = db.scalars(
-        select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
+        select(AppUsage)
+        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .order_by(AppUsage.day.desc())
     ).all()
     session_rows = db.scalars(
         select(AppSession).where(AppSession.day >= start, AppSession.day <= today)
@@ -186,8 +188,10 @@ def _build_analysis(
     start = today - timedelta(days=days - 1)
     profile = ensure_profile(db)
 
-    usage_stmt = select(AppUsage).where(
-        AppUsage.day >= start, AppUsage.day <= today
+    usage_stmt = (
+        select(AppUsage)
+        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .order_by(AppUsage.day.desc())
     )
     session_stmt = select(AppSession).where(
         AppSession.day >= start, AppSession.day <= today

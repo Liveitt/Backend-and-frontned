@@ -173,22 +173,25 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         previous_day: {app.package: app.category for app in previous_apps},
     }
     all_sessions = list(session_rows) + list(spill_rows)
-    if all_sessions:
-        hour_focus = [0] * 24
-        for session in all_sessions:
-            category = category_by_day.get(session.day, {}).get(
-                session.package, "Other"
-            )
-            if not is_focus_app(session.package, category, allowed):
-                continue
-            for slice_day, hour, minutes in hour_slices(
-                session.start, session.end
-            ):
-                if slice_day == day:
-                    hour_focus[hour] += minutes
+    session_hour_focus = [0] * 24
+    has_day_sessions = False
+    for session in all_sessions:
+        category = category_by_day.get(session.day, {}).get(
+            session.package, "Other"
+        )
+        focus_session = is_focus_app(session.package, category, allowed)
+        for slice_day, hour, minutes in hour_slices(
+            session.start, session.end
+        ):
+            if slice_day == day:
+                has_day_sessions = True
+                if focus_session:
+                    session_hour_focus[hour] += minutes
+    if has_day_sessions:
+        hour_focus = [min(60, value) for value in session_hour_focus]
     else:
-        # No app sessions to reclassify: keep the phone's hourly focus rows
-        # instead of wiping them to zero.
+        # No app session slices on this day: keep the phone's hourly focus
+        # rows instead of wiping them to zero.
         hour_focus = [
             next(
                 (row.focus_minutes for row in hour_rows if row.hour == h),
@@ -214,7 +217,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for (_session_day, hour), minutes in parts.items():
             hour_focus[hour] += minutes
             manual_for_day += minutes
-    if all_sessions or manual_for_day > 0:
+    if has_day_sessions or manual_for_day > 0:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly
         ]

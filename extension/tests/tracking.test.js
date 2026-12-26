@@ -48,6 +48,10 @@ let reloadCalls = 0;
 let manifestVersion = "test";
 let messageListener = null;
 let alarmListener = null;
+let tabUpdatedListener = null;
+let tabRemovedListener = null;
+let tabReplacedListener = null;
+let webNavTabReplacedListener = null;
 let mockTabs = null;
 let failingTabIds = new Set();
 let lastBadgeText = "";
@@ -132,8 +136,24 @@ globalThis.browser = {
   tabs: {
     onActivated: mkListener(),
     onCreated: mkListener(),
-    onUpdated: mkListener(),
-    onRemoved: mkListener(),
+    onUpdated: {
+      addListener(fn) {
+        tabUpdatedListener = fn;
+      },
+      removeListener() {},
+    },
+    onRemoved: {
+      addListener(fn) {
+        tabRemovedListener = fn;
+      },
+      removeListener() {},
+    },
+    onReplaced: {
+      addListener(fn) {
+        tabReplacedListener = fn;
+      },
+      removeListener() {},
+    },
     async query(queryInfo) {
       if (mockTabs) {
         if (queryInfo && queryInfo.active) {
@@ -174,7 +194,15 @@ globalThis.browser = {
     },
     setDetectionInterval() {},
   },
-  webNavigation: { onBeforeNavigate: mkListener() },
+  webNavigation: {
+    onBeforeNavigate: mkListener(),
+    onTabReplaced: {
+      addListener(fn) {
+        webNavTabReplacedListener = fn;
+      },
+      removeListener() {},
+    },
+  },
   action: {
     async setBadgeText({ text }) {
       lastBadgeText = text;
@@ -1820,6 +1848,166 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "https://liveit.site",
     "content-script liveit-pair binds to verified sender origin, ignoring spoofed backendUrl",
   );
+
+  // 37. focusResume security & lifecycle:
+  //     (a) URLs with embedded credentials or >8KB are never retained in
+  //         session memory;
+  //     (b) tabs.onUpdated firing on a blocked URL does not race and drop the
+  //         saved resume URL, whereas navigating to an allowed site forgets it;
+  //     (c) duplicate tabs.onReplaced + webNavigation.onTabReplaced preserve
+  //         the resume URL cleanly on the replacement tab;
+  //     (d) liveit-focus-resume refuses a mismatched ?domain= parameter;
+  //     (e) normal focus stop preserves resume URLs for open blocked tabs,
+  //         while liveit-unpair and account switches wipe all resume URLs;
+  //     (f) pruneFocusResumes removes orphaned entries for non-blocked tabs.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_resume_sec",
+    account: "resume@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["allowed.test"],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  await enforceFocus(41, "https://user:secret@blocked.test/private");
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:41"),
+    undefined,
+    "URLs with embedded credentials are never stored in session memory",
+  );
+  await enforceFocus(42, `https://blocked.test/${"a".repeat(9000)}`);
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:42"),
+    undefined,
+    "oversized URLs (>8KB) are not stored in session memory",
+  );
+
+  // Blocked navigation followed immediately by tabs.onUpdated must keep the URL.
+  const blockedExactUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s";
+  void enforceFocusQueued(43, blockedExactUrl);
+  tabUpdatedListener(43, { url: blockedExactUrl }, { id: 43, url: blockedExactUrl });
+  await settle();
+  await settle();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:43"),
+    blockedExactUrl,
+    "tabs.onUpdated on a blocked URL does not race and wipe focusResume",
+  );
+
+  // Mismatched ?domain= on blocked.html must be refused without deleting tab 43's URL.
+  const wrongDomainResume = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-focus-resume" },
+      {
+        id: "mock-ext-id",
+        url: "chrome-extension://mock/blocked.html?domain=reddit.com",
+        frameId: 0,
+        tab: { id: 43, url: "chrome-extension://mock/blocked.html?domain=reddit.com" },
+      },
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    wrongDomainResume.url,
+    "",
+    "mismatched ?domain= on blocked.html is refused",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:43"),
+    blockedExactUrl,
+    "refused mismatch leaves the real resume entry intact",
+  );
+
+  // Both tabs.onReplaced and webNavigation.onTabReplaced firing for the same
+  // swap move tab 43's URL to tab 44 without losing it.
+  mockTabs = [
+    {
+      id: 44,
+      url: "chrome-extension://mock/blocked.html?domain=youtube.com",
+      active: false,
+    },
+  ];
+  tabReplacedListener(44, 43);
+  webNavTabReplacedListener({ replacedTabId: 43, tabId: 44 });
+  await settle();
+  await settle();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:43"),
+    undefined,
+    "old tab ID resume entry is removed after swap",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:44"),
+    blockedExactUrl,
+    "replacement tab ID keeps the exact resume URL across duplicate events",
+  );
+
+  // Normal emergency stop preserves focusResume so open blocked tabs can resume.
+  await new Promise((resolve) => {
+    messageListener({ type: "liveit-stop-focus" }, {}, resolve);
+  });
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:44"),
+    blockedExactUrl,
+    "normal focus stop preserves resume URLs for open blocked tabs",
+  );
+
+  // Navigating a tab to an allowed site forgets its resume entry.
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["allowed.test"],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  await enforceFocusQueued(45, "https://blocked.test/before-allowed");
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:45"),
+    "https://blocked.test/before-allowed",
+  );
+  tabUpdatedListener(45, { url: "https://allowed.test/ok" }, { id: 45, url: "https://allowed.test/ok" });
+  await settle();
+  await settle();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:45"),
+    undefined,
+    "navigating to an allowed site clears the tab's resume URL",
+  );
+
+  // pruneFocusResumes removes orphaned entries whose tab is not on blocked.html
+  // while preserving active blocked tab 44.
+  await rememberFocusResume(999, "https://orphan.test/stale");
+  await pruneFocusResumes();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:999"),
+    undefined,
+    "orphan resume entry is pruned",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:44"),
+    blockedExactUrl,
+    "open blocked tab resume entry survives pruning",
+  );
+
+  // Signing out (liveit-unpair) clears all ephemeral resume URLs.
+  await new Promise((resolve) => {
+    messageListener({ type: "liveit-unpair" }, {}, resolve);
+  });
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:44"),
+    undefined,
+    "liveit-unpair clears ephemeral resume URLs from session memory",
+  );
+  mockTabs = null;
 
   console.log("tracking tests passed");
 })().catch((error) => {

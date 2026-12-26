@@ -340,6 +340,52 @@ function loadBlocked(search, focusReply, options = {}) {
     "non-http(s) resume target falls back to the blocked origin",
   );
 
+  // 10. A resume URL with embedded credentials or for a different host is
+  //     rejected and falls back to the blocked origin.
+  page = loadBlocked(
+    "?domain=youtube.com&return=https%3A%2F%2Fyoutube.com",
+    (message) => {
+      if (message.type === "liveit-focus-resume") {
+        return { url: "https://user:secret@www.youtube.com/watch?v=1" };
+      }
+      return {
+        active: false,
+        label: "Focus",
+        allowedDomains: [],
+        backendUrl: "https://liveit.site",
+      };
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://youtube.com"],
+    "resume target with credentials falls back to the blocked origin",
+  );
+
+  page = loadBlocked(
+    "?domain=youtube.com&return=https%3A%2F%2Fyoutube.com",
+    (message) => {
+      if (message.type === "liveit-focus-resume") {
+        return { url: "https://evil.example/phish" };
+      }
+      return {
+        active: false,
+        label: "Focus",
+        allowedDomains: [],
+        backendUrl: "https://liveit.site",
+      };
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://youtube.com"],
+    "cross-host resume target is rejected and falls back to the blocked origin",
+  );
+
   console.log("blocked tests passed");
 })().catch((error) => {
   console.error(error);

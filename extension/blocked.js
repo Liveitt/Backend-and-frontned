@@ -120,6 +120,15 @@ function releaseUrl() {
 
 let releasing = false;
 
+function normalizedHost(hostname) {
+  const clean = String(hostname || "")
+    .trim()
+    .replace(/^www\./i, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+  return clean === "::1" ? "[::1]" : clean;
+}
+
 /** Exact URL the tab was on before focus replaced it, or the origin fallback. */
 async function releaseTarget() {
   let tabId = null;
@@ -134,7 +143,14 @@ async function releaseTarget() {
     const raw = typeof reply === "string" ? reply : reply?.url;
     if (raw) {
       const parsed = new URL(raw);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      const expectedHost = blockedDomain ? normalizedHost(blockedDomain) : "";
+      if (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.hostname &&
+        !parsed.username &&
+        !parsed.password &&
+        (!expectedHost || normalizedHost(parsed.hostname) === expectedHost)
+      ) {
         return parsed.href;
       }
     }

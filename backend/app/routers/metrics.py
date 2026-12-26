@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, time as dt_time, timedelta
 
-from sqlalchemy import distinct, func, select, union, union_all
+from sqlalchemy import distinct, func, or_, select, union, union_all
 from sqlalchemy.orm import Session
 
 from fastapi import APIRouter, Query
@@ -58,7 +58,8 @@ def _build(days: int) -> dict:
     # Server-local `date.today()` would shift the window by the host offset
     # while every stored timestamp is naive UTC — days would be double-counted
     # or dropped around midnight on any non-UTC deployment.
-    today = utcnow().date()
+    now = utcnow()
+    today = now.date()
     start_day = today - timedelta(days=days - 1)
     # One calendar-day window for both the totals and the daily series.
     start_dt = datetime.combine(start_day, dt_time.min)
@@ -76,13 +77,17 @@ def _build(days: int) -> dict:
             "connected_users": _count(
                 session,
                 select(func.count(distinct(Device.user_id))).where(
-                    Device.user_id > 0, Device.revoked.is_(False)
+                    Device.user_id > 0,
+                    Device.revoked.is_(False),
+                    or_(Device.expires_at.is_(None), Device.expires_at >= now),
                 ),
             ),
             "paired_devices": _count(
                 session,
                 select(func.count(Device.id)).where(
-                    Device.user_id > 0, Device.revoked.is_(False)
+                    Device.user_id > 0,
+                    Device.revoked.is_(False),
+                    or_(Device.expires_at.is_(None), Device.expires_at >= now),
                 ),
             ),
             "focus_sessions": _count(

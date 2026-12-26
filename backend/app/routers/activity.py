@@ -308,7 +308,7 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             phone = stat.screen_minutes if stat else 0
             manual = manual_by_day[day][hour]
             if day in days_with_sessions:
-                session_focus = focus_by_day[day][hour]
+                session_focus = min(60, focus_by_day[day][hour])
                 value = session_focus + manual
                 screen = max(0, phone - session_focus)
             else:

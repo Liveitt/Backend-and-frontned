@@ -33,7 +33,7 @@ export function PrivacyPage() {
         <p>
           Liveit brings your web browsing into one private dashboard. The browser
           extension records the active tab&apos;s hostname and time with your
-          permission and sends daily aggregates to the backend you configure. The
+          permission and sends daily aggregates to your Liveit account. The
           web app turns those aggregates into heatmaps, reports and focus
           sessions.
         </p>
@@ -71,7 +71,10 @@ export function PrivacyPage() {
             synced: connection settings (account email, device token, server
             address, update preference), a random device id, the open visit,
             today&apos;s focus lock, an update-ready flag, and per-day aggregates
-            kept for up to 90 days so offline days can upload later.
+            kept for up to 90 days so offline days can upload later. During focus
+            mode, a blocked tab&apos;s exact URL is also kept only in browser
+            session memory (never written to persistent storage or sent to the
+            server) so the tab can return there when focus ends.
           </li>
           <li>
             <strong>Feedback you send.</strong> If you use the feedback form or
@@ -205,8 +208,10 @@ export function PrivacyPage() {
           </li>
         </ul>
         <p>
-          The extension records only the active tab&apos;s hostname. Liveit does
-          not see which pages, paths or queries you open.
+          The extension records and uploads only the active tab&apos;s hostname.
+          Focus mode briefly holds a blocked tab&apos;s exact URL only in local
+          browser session memory to restore it when focus ends; paths and
+          queries are never sent to the server.
         </p>
       </LegalSection>
 
@@ -574,7 +579,9 @@ export function CookiePolicyPage() {
           account email, so one account&apos;s browsing is never uploaded to
           another) and daily aggregates (kept up to 90 days) in your
           browser&apos;s extension storage so it can sync and support offline
-          days.
+          days. During focus mode, a blocked tab&apos;s exact URL is held only
+          in browser session memory (never written to persistent storage or sent
+          to the backend) so it can be restored when focus ends.
         </p>
       </LegalSection>
 

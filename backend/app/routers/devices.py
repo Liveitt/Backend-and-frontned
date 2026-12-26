@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -7,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from ..core.audit import audit
 from ..database import get_db
-from ..models import Device
+from ..models import Device, User
 from ..scope import current_user_id, issue_device_token
 from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api", tags=["devices"])
+_create_lock = threading.Lock()
 
 # Cap active (non-revoked, unexpired) device tokens per account. Minting is a
 # normal session-auth action, so a dashboard XSS (or a user with many installs)
@@ -73,28 +75,36 @@ def create_device(
     db: Session = Depends(get_db),
 ) -> dict:
     user_id = current_user_id()
-    now = utcnow()
-    active_devices = (
+    # Serialize the active-device cap check + insert per account:
+    # SELECT ... FOR UPDATE locks across workers on PostgreSQL, while the
+    # process lock covers SQLite (which ignores FOR UPDATE) under concurrent
+    # requests.
+    with _create_lock:
         db.scalar(
-            select(func.count())
-            .select_from(Device)
-            .where(
-                Device.user_id == user_id,
-                Device.revoked.is_(False),
-                or_(Device.expires_at.is_(None), Device.expires_at >= now),
+            select(User.id).where(User.id == user_id).with_for_update()
+        )
+        now = utcnow()
+        active_devices = (
+            db.scalar(
+                select(func.count())
+                .select_from(Device)
+                .where(
+                    Device.user_id == user_id,
+                    Device.revoked.is_(False),
+                    or_(Device.expires_at.is_(None), Device.expires_at >= now),
+                )
             )
+            or 0
         )
-        or 0
-    )
-    if active_devices >= MAX_DEVICES_PER_USER:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many devices. Revoke one before connecting another.",
+        if active_devices >= MAX_DEVICES_PER_USER:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many devices. Revoke one before connecting another.",
+            )
+        # Narrow the unbound window atomically on insert: see UNBOUND_TOKEN_GRACE.
+        device, raw = issue_device_token(
+            db, user_id, payload.name, expires_in=UNBOUND_TOKEN_GRACE
         )
-    # Narrow the unbound window atomically on insert: see UNBOUND_TOKEN_GRACE.
-    device, raw = issue_device_token(
-        db, user_id, payload.name, expires_in=UNBOUND_TOKEN_GRACE
-    )
     audit(
         "device.created",
         user_id=user_id,
@@ -118,6 +128,9 @@ def revoke_device(
     )
     if device is None:
         raise HTTPException(status_code=404, detail="Device not found")
+    if device.revoked:
+        # Preserve prior forensic reasons (e.g. device_mismatch, logout_all).
+        return {"device": _payload(device)}
     device.revoked = True
     device.revoked_reason = "revoked_by_user"
     db.commit()

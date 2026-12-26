@@ -629,10 +629,14 @@ function isFocusBlockedPageUrl(url) {
   }
 }
 
+const MAX_FOCUS_RESUME_URL_LENGTH = 8192;
+
 function normalizeFocusResumeUrl(value) {
   try {
     const parsed = new URL(String(value || ""));
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (!parsed.hostname || parsed.username || parsed.password) return "";
+    if (parsed.href.length > MAX_FOCUS_RESUME_URL_LENGTH) return "";
     return parsed.href;
   } catch {
     return "";
@@ -684,8 +688,56 @@ async function forgetFocusResume(tabId) {
   }
 }
 
-async function takeFocusResume(tabId) {
+async function clearAllFocusResumes() {
+  focusResumeMemory.clear();
+  try {
+    const all = await ext.storage?.session?.get?.(null);
+    if (all && typeof all === "object") {
+      const keys = Object.keys(all).filter((key) =>
+        key.startsWith(FOCUS_RESUME_PREFIX),
+      );
+      if (keys.length) await ext.storage?.session?.remove?.(keys);
+    }
+  } catch {
+    /* session storage unavailable */
+  }
+}
+
+async function pruneFocusResumes() {
+  try {
+    const tabs = await ext.tabs.query({});
+    const blockedTabIds = new Set();
+    for (const tab of tabs || []) {
+      if (
+        tab?.id != null &&
+        isFocusBlockedPageUrl(tab.url || tab.pendingUrl || "")
+      ) {
+        blockedTabIds.add(tab.id);
+      }
+    }
+    for (const tabId of [...focusResumeMemory.keys()]) {
+      if (!blockedTabIds.has(tabId)) focusResumeMemory.delete(tabId);
+    }
+    const all = await ext.storage?.session?.get?.(null);
+    if (all && typeof all === "object") {
+      const remove = Object.keys(all).filter((key) => {
+        if (!key.startsWith(FOCUS_RESUME_PREFIX)) return false;
+        const id = Number(key.slice(FOCUS_RESUME_PREFIX.length));
+        return !Number.isInteger(id) || !blockedTabIds.has(id);
+      });
+      if (remove.length) await ext.storage?.session?.remove?.(remove);
+    }
+  } catch {
+    /* session storage or tabs API unavailable */
+  }
+}
+
+async function takeFocusResume(tabId, expectedDomain = "") {
   const value = await readFocusResume(tabId);
+  if (!value) return "";
+  if (expectedDomain && hostOf(value) !== expectedDomain) {
+    return "";
+  }
   await forgetFocusResume(tabId);
   return value;
 }
@@ -750,9 +802,15 @@ async function enforceFocus(tabId, url) {
   // chrome:// pages to extension pages at all — they pass through.
   // Loopback hosts are enforced like any other host below; the tracker's
   // skip list must never become a focus-lock bypass.
-  if (!host) return false;
+  if (!host) {
+    await forgetFocusResume(tabId);
+    return false;
+  }
   const [settings, focus] = await Promise.all([getSettings(), peekFocusLock()]);
-  if (!focus?.active || focusAllows(host, focus, settings, url)) return false;
+  if (!focus?.active || focusAllows(host, focus, settings, url)) {
+    await forgetFocusResume(tabId);
+    return false;
+  }
   let tab = null;
   try {
     tab = await ext.tabs.get(tabId);
@@ -842,6 +900,7 @@ function endCredentialChange() {
 
 function clearLocalBrowsingRecords() {
   return chainDayWrites(async () => {
+    await clearAllFocusResumes();
     const all = await ext.storage.local.get(null);
     const remove = [
       CURRENT_KEY,
@@ -1591,8 +1650,9 @@ async function performSync(day = dayKey()) {
         // Only clear the token this request actually used, checked atomically
         // inside settingsChain so a slow sync can never wipe a fresh pairing.
         if (await clearTokenIfMatches(settings.token)) {
-          // Drop cached cross-device account summaries and release any active
-          // focus block once this browser is no longer authenticated.
+          // Drop cached cross-device account summaries, ephemeral resume URLs,
+          // and any active focus block once this browser is no longer signed in.
+          await clearAllFocusResumes();
           await clearDaySummaries();
           await clearFocusLock();
           void updateBadge().catch(() => {});
@@ -2145,6 +2205,7 @@ ext.runtime.onStartup.addListener(() => {
   // any sync runs, otherwise the first upload counts the time the browser
   // was closed.
   enqueue(async () => {
+    await clearAllFocusResumes();
     const current = await readCurrent();
     if (current) await flush(current.lastSeen || current.start);
     await tick();
@@ -2169,6 +2230,7 @@ ext.alarms.onAlarm.addListener((alarm) => {
     void scheduleSync().catch(() => {});
     void syncUnsyncedDays().catch(() => {});
     void pruneDays().catch(() => {});
+    enqueue(() => pruneFocusResumes()).catch(() => {});
   }
   if (alarm.name === FOCUS_ALARM) {
     // Keep the network fetch off the tracking queue so a slow or offline
@@ -2191,11 +2253,21 @@ ext.tabs.onCreated.addListener((tab) => {
   }
   scheduleTick();
 });
+function handleTabReplaced(removedTabId, addedTabId) {
+  enqueue(async () => {
+    await moveFocusResume(removedTabId, addedTabId);
+    try {
+      const tab = await ext.tabs.get(addedTabId);
+      const url = tab?.url || tab?.pendingUrl;
+      if (url) await enforceFocus(addedTabId, url);
+    } catch {
+      /* tab closed before it could be read */
+    }
+  }).catch(() => {});
+}
+
 ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
-    if (!isFocusBlockedPageUrl(changeInfo.url)) {
-      void forgetFocusResume(tabId);
-    }
     enforceFocusQueued(tabId, changeInfo.url).catch(() => {});
   } else if (changeInfo.status === "complete" && tab?.url) {
     enforceFocusQueued(tabId, tab.url).catch(() => {});
@@ -2203,21 +2275,12 @@ ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   scheduleTick();
 });
 ext.tabs.onRemoved.addListener((tabId) => {
-  void forgetFocusResume(tabId);
+  enqueue(() => forgetFocusResume(tabId)).catch(() => {});
   scheduleTick();
 });
 if (ext.tabs.onReplaced?.addListener) {
   ext.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
-    void (async () => {
-      await moveFocusResume(removedTabId, addedTabId);
-      try {
-        const tab = await ext.tabs.get(addedTabId);
-        const url = tab?.url || tab?.pendingUrl;
-        if (url) await enforceFocusQueued(addedTabId, url);
-      } catch {
-        /* tab closed before it could be read */
-      }
-    })();
+    handleTabReplaced(removedTabId, addedTabId);
     scheduleTick();
   });
 }
@@ -2241,16 +2304,7 @@ for (const eventName of ["onHistoryStateUpdated", "onReferenceFragmentUpdated"])
 }
 if (ext.webNavigation?.onTabReplaced?.addListener) {
   ext.webNavigation.onTabReplaced.addListener((details) => {
-    void (async () => {
-      await moveFocusResume(details.replacedTabId, details.tabId);
-      try {
-        const tab = await ext.tabs.get(details.tabId);
-        const url = tab?.url || tab?.pendingUrl;
-        if (url) await enforceFocusQueued(details.tabId, url);
-      } catch {
-        /* tab closed before it could be read */
-      }
-    })();
+    handleTabReplaced(details.replacedTabId, details.tabId);
   });
 }
 
@@ -2471,8 +2525,9 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         if (previous.token && !previous.account && !owner) {
           await clearLocalBrowsingRecords();
         } else {
-          // Drop cached cross-device account summaries so signing out never
-          // leaves another browser's domains/totals visible in this browser.
+          // Drop cached cross-device account summaries and ephemeral resume
+          // URLs so signing out never leaves private paths/sites in memory.
+          await clearAllFocusResumes();
           await clearDaySummaries();
         }
         await setSettings({ token: "", account: "" });
@@ -2651,8 +2706,18 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ url: "" });
       return true;
     }
+    let expectedDomain = "";
+    try {
+      expectedDomain = (new URL(senderUrl).searchParams.get("domain") || "")
+        .trim()
+        .replace(/^www\./i, "")
+        .replace(/\.+$/, "")
+        .toLowerCase();
+    } catch {
+      expectedDomain = "";
+    }
     const tabId = senderTabId ?? claimedTabId;
-    takeFocusResume(tabId).then(
+    takeFocusResume(tabId, expectedDomain).then(
       (url) => sendResponse({ url }),
       () => sendResponse({ url: "" }),
     );

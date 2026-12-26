@@ -15,7 +15,7 @@ from contextvars import ContextVar, Token
 from datetime import timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import delete, event, select, update
+from sqlalchemy import delete, event, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, with_loader_criteria
 
@@ -169,21 +169,45 @@ def device_from_token(
 
     now = utcnow()
     if device.device_id is None:
-        device.device_id = device_id
-        device.last_seen = now
-        device.expires_at = now + timedelta(days=settings.DEVICE_TOKEN_DAYS)
-        # No IP: binding uses the random device id; storing addresses
-        # would keep personal data nothing ever reads.
-        db.commit()
-        # First-bind is when a stolen unbound token (within its short grace
-        # window) becomes permanently bound — audit it so operators can see
-        # which device id claimed each token and when.
-        audit(
-            "device.bound",
-            user_id=device.user_id,
-            device=device.public_id,
+        # Bind atomically so two concurrent first requests from different
+        # install ids cannot overwrite each other instead of triggering the
+        # mismatch lockdown below.
+        bound = db.execute(
+            update(Device)
+            .where(
+                Device.id == device.id,
+                Device.revoked.is_(False),
+                Device.device_id.is_(None),
+                or_(Device.expires_at.is_(None), Device.expires_at >= now),
+            )
+            .values(
+                device_id=device_id,
+                last_seen=now,
+                expires_at=now + timedelta(days=settings.DEVICE_TOKEN_DAYS),
+            )
         )
-        return db.get(User, device.user_id), device, "ok"
+        if bound.rowcount == 1:
+            # No IP: binding uses the random device id; storing addresses
+            # would keep personal data nothing ever reads.
+            db.commit()
+            db.refresh(device)
+            # First-bind is when a stolen unbound token (within its short grace
+            # window) becomes permanently bound — audit it so operators can see
+            # which device id claimed each token and when.
+            audit(
+                "device.bound",
+                user_id=device.user_id,
+                device=device.public_id,
+            )
+            return db.get(User, device.user_id), device, "ok"
+        db.rollback()
+        device = db.get(Device, device.id)
+        if device is None or device.revoked:
+            return None, None, "invalid"
+        if device.expires_at is not None and device.expires_at < now:
+            return None, device, "expired"
+        if device.device_id is None:
+            return None, device, "invalid"
 
     if device.device_id != device_id:
         # A token copied to another device is an immediate compromise signal:
