@@ -39,6 +39,7 @@ type LinkState = "checking" | "paired" | "error";
 function BrowserSetup() {
   const platform = useMemo(clientPlatform, []);
   const isChrome = platform.isChromium && !platform.isEdge;
+  const isEdge = platform.isEdge;
   const { user } = useAuth();
   const extension = useExtensionStatus();
   const [link, setLink] = useState<LinkState>("checking");
@@ -369,7 +370,7 @@ function BrowserSetup() {
                 {platform.isFirefox ? "Chrome Web Store" : "Firefox Add-ons"}
               </a>
             </>
-          ) : (
+          ) : isEdge ? (
             <>
               <a
                 className="btn btn-primary"
@@ -377,6 +378,25 @@ function BrowserSetup() {
                 download
               >
                 <Download size={14} /> Download for Edge
+              </a>
+              <a
+                className="btn"
+                href={FIREFOX_ADDON_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink size={14} /> Firefox Add-ons
+              </a>
+            </>
+          ) : (
+            <>
+              <a
+                className="btn btn-primary"
+                href={CHROME_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink size={14} /> Chrome Web Store
               </a>
               <a
                 className="btn"
@@ -410,11 +430,16 @@ function BrowserSetup() {
                   <em>Add to Chrome</em> and approve the permissions. It stays
                   installed and updates itself.
                 </p>
-              ) : (
+              ) : isEdge ? (
                 <p>
                   Download the zip and unzip it. In Edge open{" "}
                   <code>edge://extensions</code>, turn on Developer mode,
                   choose <em>Load unpacked</em> and select the unzipped folder.
+                </p>
+              ) : (
+                <p>
+                  Liveit supports Chrome, Edge and Firefox on desktop. Open
+                  Liveit in one of those browsers to install the extension.
                 </p>
               )}
             </div>
@@ -693,12 +718,9 @@ export function BrowserSitePage() {
     );
   };
 
-  let domain = params.domain ?? "";
-  try {
-    domain = decodeURIComponent(domain);
-  } catch {
-    /* keep the raw segment */
-  }
+  // React Router already URI-decodes route params once; decoding a second
+  // time corrupts hostnames/segments containing literal `%XX` sequences.
+  const domain = params.domain ?? "";
 
   const report = useApi<BrowserReport>(
     domain ? `/browser?days=${days}&domain=${encodeURIComponent(domain)}` : null,
@@ -713,17 +735,7 @@ export function BrowserSitePage() {
   );
 
   if (report.error && !report.data) {
-    return (
-      <motion.main className="page">
-        {back}
-        <PageHeader
-          eyebrow="Site analysis"
-          title={domain || "Site"}
-          subtitle="No records for this site in this range."
-        />
-        <p className="empty-note">{report.error}</p>
-      </motion.main>
-    );
+    return <ErrorState message={report.error} onRetry={report.reload} />;
   }
 
   if (!report.data) {

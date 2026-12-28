@@ -38,17 +38,19 @@ export function StatRing({
           stroke={RING_TRACK}
           strokeWidth="3.5"
         />
-        <circle
-          cx="18"
-          cy="18"
-          r={r}
-          fill="none"
-          stroke={accent ? RING_ACCENT : RING_FILL}
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeDasharray={`${Math.max(0.02, clamped * c)} ${c}`}
-          transform="rotate(-90 18 18)"
-        />
+        {clamped > 0 && (
+          <circle
+            cx="18"
+            cy="18"
+            r={r}
+            fill="none"
+            stroke={accent ? RING_ACCENT : RING_FILL}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeDasharray={`${Math.max(0.02, clamped * c)} ${c}`}
+            transform="rotate(-90 18 18)"
+          />
+        )}
       </svg>
       <div>
         <strong>{value}</strong>
@@ -80,22 +82,28 @@ export function ShareDonut({
 }) {
   const r = 54;
   const c = 2 * Math.PI * r;
-  let offset = 25;
+  let offset = 0;
   return (
     <div className="share-donut-wrap">
-      <svg viewBox="0 0 140 140" className="share-donut" role="img">
+      <svg
+        viewBox="0 0 140 140"
+        className="share-donut"
+        role="img"
+        aria-label={`${centerLabel}: ${total}`}
+      >
         {items.map((item, index) => {
           const length = Math.max(0, (item.share / 100) * c);
+          const dash = Math.min(c, Math.max(0.5, length - 2));
           const el = (
             <circle
-              key={item.name}
+              key={`${item.name}-${index}`}
               cx="70"
               cy="70"
               r={r}
               fill="none"
               stroke={MONO[index % MONO.length]}
               strokeWidth={17}
-              strokeDasharray={`${Math.max(0.5, length - 2)} ${c - Math.max(0.5, length - 2)}`}
+              strokeDasharray={`${dash} ${Math.max(0, c - dash)}`}
               strokeDashoffset={-offset}
               transform="rotate(-90 70 70)"
             >
@@ -116,7 +124,7 @@ export function ShareDonut({
       </svg>
       <ul className="share-legend">
         {items.map((item, index) => (
-          <li key={item.name}>
+          <li key={`${item.name}-${index}`}>
             <span
               className="share-swatch"
               style={{ background: MONO[index % MONO.length] }}

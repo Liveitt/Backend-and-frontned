@@ -29,6 +29,7 @@ function newBridge(hostname, pathname, options = {}) {
   const handlers = {};
   const origin = options.origin || `https://${hostname}`;
   let backendUrl = options.backendUrl || "https://liveit.site";
+  let devLoopbackPorts = options.devLoopbackPorts;
   let failSettingsOnce = Boolean(options.failSettingsOnce);
 
   const win = {
@@ -64,6 +65,11 @@ function newBridge(hostname, pathname, options = {}) {
           if (message.type === "liveit-get-settings" && failSettingsOnce) {
             failSettingsOnce = false;
             throw new Error("worker waking");
+          }
+          if (message.type === "liveit-get-settings") {
+            return devLoopbackPorts !== undefined
+              ? { ok: true, backendUrl, devLoopbackPorts }
+              : { ok: true, backendUrl };
           }
           return { ok: true, backendUrl };
         },
@@ -251,6 +257,70 @@ function newBridge(hostname, pathname, options = {}) {
     bridge.runtimeCalls.length,
     0,
     "messages with a mismatched event.origin are ignored",
+  );
+
+  // 11. Unpacked dev builds (declaring devLoopbackPorts while unpaired) allow
+  //     initial liveit-extension-status and liveit-pair from declared localhost
+  //     dev ports only, while blocking sync/focus/unpair and undeclared ports.
+  bridge = newBridge("localhost", "/app/browser", {
+    origin: "http://localhost:8180",
+    backendUrl: "https://liveit.site",
+    devLoopbackPorts: ["7180", "8180"],
+  });
+  await bridge.fire({ type: "liveit-extension-status" });
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "lv1_dev", account: "dev@example.com" },
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  await bridge.fire({ type: "liveit-focus-now" });
+  await bridge.fire({ type: "liveit-unpair" });
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-extension-status"),
+    "unpacked unpaired dev origin can query status to bootstrap pairing",
+  );
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-pair"),
+    "unpacked unpaired dev origin can pair on declared dev port",
+  );
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) =>
+      ["liveit-sync", "liveit-focus-now", "liveit-unpair"].includes(m.type),
+    ).length,
+    0,
+    "non-pair commands stay blocked until paired to the loopback origin",
+  );
+
+  // Undeclared local port (e.g. 5173) is refused even for liveit-pair.
+  bridge = newBridge("localhost", "/app/browser", {
+    origin: "http://localhost:5173",
+    backendUrl: "https://liveit.site",
+    devLoopbackPorts: ["7180", "8180"],
+  });
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "lv1_dev", account: "dev@example.com" },
+  });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-pair").length,
+    0,
+    "undeclared loopback port cannot pair even when unpaired",
+  );
+
+  // Already paired to hosted (devLoopbackPorts empty): localhost:8180 refused.
+  bridge = newBridge("localhost", "/app/browser", {
+    origin: "http://localhost:8180",
+    backendUrl: "https://liveit.site",
+    devLoopbackPorts: [],
+  });
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "lv1_hijack", account: "evil@example.com" },
+  });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-pair").length,
+    0,
+    "paired hosted install refuses localhost pairing hijack",
   );
 
   console.log("bridge tests passed");

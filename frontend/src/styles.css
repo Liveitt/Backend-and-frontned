@@ -2773,6 +2773,7 @@ ol {
 .donut {
   position: relative;
   flex: 0 0 auto;
+  width: min(300px, 100%);
 }
 
 .donut-center {
@@ -13430,10 +13431,15 @@ samp {
   font-size: 11.5px;
 }
 
+@media (max-width: 900px) {
+  .update-banner {
+    bottom: 86px;
+  }
+}
+
 @media (max-width: 680px) {
   .update-banner {
     right: 16px;
-    bottom: 86px;
     left: 16px;
     justify-content: space-between;
     transform: none;
@@ -14720,6 +14726,7 @@ textarea:focus-visible {
   
   .donut-legend {
     width: 100%;
+    min-width: 0;
     max-width: 400px;
   }
 }

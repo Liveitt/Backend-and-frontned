@@ -152,19 +152,22 @@ export function CommandPalette() {
   const [loadingExtras, setLoadingExtras] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const extrasLoaded = useRef(false);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const commandRef = useRef<HTMLDivElement>(null);
+  const hashScrollTimer = useRef<number | null>(null);
   useFocusTrap(commandRef, open);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        // A day report is already a modal; opening the palette behind it
-        // would hide the input and stack two scroll locks.
-        if (document.querySelector("[data-modal-open]")) return;
+        // A day report or feedback dialog is already open; opening the
+        // palette behind it would hide the input and stack focus traps.
+        // Exclude our own backdrop so Cmd/Ctrl+K can still toggle closed.
+        if (document.querySelector("[data-modal-open]:not(.command-backdrop)")) {
+          return;
+        }
         setOpen((value) => !value);
-      } else if (event.key === "Escape") {
-        setOpen(false);
       }
     };
     const onCommand = () => {
@@ -178,6 +181,15 @@ export function CommandPalette() {
       window.removeEventListener("liveit:command", onCommand);
     };
   }, []);
+
+  useEffect(
+    () => () => {
+      if (hashScrollTimer.current !== null) {
+        window.clearTimeout(hashScrollTimer.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const page = PAGES.find((item) => item.path === location.pathname);
@@ -195,8 +207,19 @@ export function CommandPalette() {
     const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
     const focusBefore = document.activeElement as HTMLElement | null;
     lockBodyScroll();
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const modals = document.querySelectorAll("[data-modal-open]");
+      if (modals.length > 0 && modals[modals.length - 1] !== backdropRef.current) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      setOpen(false);
+    };
+    window.addEventListener("keydown", onEscape);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener("keydown", onEscape);
       unlockBodyScroll();
       focusBefore?.focus?.();
     };
@@ -226,15 +249,21 @@ export function CommandPalette() {
       .finally(() => setLoadingExtras(false));
   }, [open]);
 
-  const go = (path: string, label: string) => {
+  const go = (path: string) => {
     const [pathname, hash] = path.split("#");
-    if (PAGES.some((page) => page.path === pathname)) {
-      remember({ label, path: pathname });
+    const known = PAGES.find((page) => page.path === pathname);
+    if (known) {
+      remember({ label: known.label, path: known.path });
+      setRecent(loadRecent());
     }
     navigate(path);
     setOpen(false);
     if (hash) {
-      window.setTimeout(() => {
+      if (hashScrollTimer.current !== null) {
+        window.clearTimeout(hashScrollTimer.current);
+      }
+      hashScrollTimer.current = window.setTimeout(() => {
+        hashScrollTimer.current = null;
         document.getElementById(hash)?.scrollIntoView({
           behavior: "smooth",
           block: "center",
@@ -357,7 +386,7 @@ export function CommandPalette() {
       setOpen(false);
       return;
     }
-    if (item.path) go(item.path, item.label);
+    if (item.path) go(item.path);
   };
 
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -381,7 +410,9 @@ export function CommandPalette() {
 
   return createPortal(
     <div
+      ref={backdropRef}
       className="command-backdrop"
+      data-modal-open
       onMouseDown={() => setOpen(false)}
       role="presentation"
     >

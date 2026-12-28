@@ -11,12 +11,13 @@ import re
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
 from ..core.mailer import send_feedback_email
+from ..core.validation import NoNulModel
 from ..database import SessionLocal, get_db
 from ..models import Feedback, User
 from ..scope import maybe_user_id
@@ -26,7 +27,9 @@ router = APIRouter(prefix="/api", tags=["feedback"])
 
 # One address only: commas/semicolons would otherwise let the Reply-To header
 # carry extra recipients when the operator replies.
-EMAIL_PATTERN = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
+EMAIL_PATTERN = re.compile(
+    r"^[^@\s,;\x00-\x1f\x7f]+@[^@\s,;\x00-\x1f\x7f]+\.[^@\s,;\x00-\x1f\x7f]+$"
+)
 
 # A feedback form is a direct line to the operator's inbox. The IP limiter is
 # shared with every other request; this per-account cap stops one signed-in
@@ -36,7 +39,7 @@ FEEDBACK_WINDOW = timedelta(hours=1)
 FEEDBACK_PER_WINDOW = 5
 
 
-class FeedbackCreate(BaseModel):
+class FeedbackCreate(NoNulModel):
     message: str = Field(default="", max_length=4000)
     rating: int | None = Field(default=None, ge=1, le=5)
     email: str | None = Field(default=None, max_length=200)

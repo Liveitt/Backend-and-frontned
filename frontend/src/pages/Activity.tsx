@@ -20,7 +20,13 @@ import type {
   BrowserReport,
   SetupStatus,
 } from "../types";
-import { formatMinutes, formatNumber, longDate, shortDate } from "../utils";
+import {
+  formatMinutes,
+  formatNumber,
+  localTodayIso,
+  longDate,
+  shortDate,
+} from "../utils";
 
 export function ActivityPage() {
   const navigate = useNavigate();
@@ -51,9 +57,7 @@ export function ActivityPage() {
   const todayReels = today.reduce((sum, app) => sum + app.reels, 0);
   // Use the server's day, so the header and the returned rows agree even when
   // the browser's timezone differs from the backend's.
-  const todayLabel = longDate(
-    overview.data.end || new Date().toLocaleDateString("en-CA"),
-  );
+  const todayLabel = longDate(overview.data.end || localTodayIso());
   // Any phone row in the 90-day window counts, even if today is empty or the
   // only recorded values are opens/touches with zero minutes.
   const phoneHasData =

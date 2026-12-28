@@ -108,6 +108,7 @@ export function SetupPage() {
   const navigate = useNavigate();
   const platform = useMemo(clientPlatform, []);
   const isChrome = platform.isChromium && !platform.isEdge;
+  const isEdge = platform.isEdge;
   const [browserChecking, setBrowserChecking] = useState(false);
   const [browserMessage, setBrowserMessage] = useState<string | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SetupStatus | null>(null);
@@ -269,12 +270,13 @@ export function SetupPage() {
             <div className="setup-download-panel">
               <div className="setup-download-copy">
                 <span className="setup-download-eyebrow">
-                  Recommended for{" "}
                   {platform.isFirefox
-                    ? "Firefox"
-                    : platform.isChromium
-                      ? "Chrome / Edge"
-                      : "your browser"}
+                    ? "Recommended for Firefox"
+                    : isChrome
+                      ? "Recommended for Chrome"
+                      : isEdge
+                        ? "Recommended for Edge"
+                        : "Chrome, Edge or Firefox"}
                 </span>
                 <strong>
                   {platform.isMobile
@@ -283,14 +285,18 @@ export function SetupPage() {
                       ? "Firefox add-on"
                       : isChrome
                         ? "Chrome extension"
-                        : "Edge build"}
+                        : isEdge
+                          ? "Edge build"
+                          : "Open in Chrome, Edge or Firefox"}
                 </strong>
                 <p>
                   {platform.isFirefox
                     ? "Install it from Mozilla Add-ons — one click, stays installed, updates itself. Hostnames only — never page content or full URLs."
                     : isChrome
                       ? "Install it from the Chrome Web Store — one click, stays installed, updates itself. Hostnames only — never page content or full URLs."
-                      : "Unzip it, load it once, and leave it running. Hostnames only — never page content or full URLs."}
+                      : isEdge
+                        ? "Unzip it, load it once, and leave it running. Hostnames only — never page content or full URLs."
+                        : "The Liveit extension runs in Chrome, Edge and Firefox on desktop. Open Liveit in one of those browsers to install it."}
                 </p>
               </div>
               <div className="setup-download-actions">
@@ -325,7 +331,7 @@ export function SetupPage() {
                         : "Firefox Add-ons"}
                     </a>
                   </>
-                ) : (
+                ) : isEdge ? (
                   <>
                     <a
                       className="btn btn-primary"
@@ -334,6 +340,27 @@ export function SetupPage() {
                     >
                       <Download size={14} />
                       Download for Edge
+                    </a>
+                    <a
+                      className="btn"
+                      href={FIREFOX_ADDON_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink size={14} />
+                      Firefox Add-ons
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <a
+                      className="btn btn-primary"
+                      href={CHROME_STORE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink size={14} />
+                      Chrome Web Store
                     </a>
                     <a
                       className="btn"
@@ -361,7 +388,9 @@ export function SetupPage() {
                       ? "Add it to Firefox"
                       : isChrome
                         ? "Add it to Chrome"
-                        : "Download and load it"}
+                        : isEdge
+                          ? "Download and load it"
+                          : "Open in Chrome, Edge or Firefox"}
                 </strong>
                 {platform.isMobile ? (
                   <p>
@@ -381,11 +410,17 @@ export function SetupPage() {
                     permissions, then pin the extension. Chrome keeps it
                     installed and updates it automatically.
                   </p>
-                ) : (
+                ) : isEdge ? (
                   <p>
                     Unzip the download, open <code>edge://extensions</code>,
                     turn on Developer mode, choose <em>Load unpacked</em> and
                     select the unzipped folder.
+                  </p>
+                ) : (
+                  <p>
+                    This browser cannot run Chrome or Firefox extensions. Open
+                    liveit.site in Chrome, Edge or Firefox on desktop to install
+                    the extension.
                   </p>
                 )}
               </div>

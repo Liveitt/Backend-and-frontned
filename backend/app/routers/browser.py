@@ -1,14 +1,16 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..core.validation import NoNulModel
 from ..rounding import round_half_up
-from ..database import gather, get_db
+from ..database import SessionLocal, gather, get_db
 from ..focus_split import hour_slices
 from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
@@ -27,7 +29,7 @@ def _is_private_domain(domain: str) -> bool:
     return domain in PRIVATE_DOMAINS or domain.endswith(".localhost")
 
 
-class BrowserSitePayload(BaseModel):
+class BrowserSitePayload(NoNulModel):
     # Hostnames can be up to 253 characters. The handler truncates to the
     # storage width, but accepting the real maximum avoids a 422 from one long
     # domain failing the whole sync.
@@ -40,7 +42,7 @@ class BrowserSitePayload(BaseModel):
     opens: int = Field(default=0, ge=0, le=1_000_000)
 
 
-class BrowserSessionPayload(BaseModel):
+class BrowserSessionPayload(NoNulModel):
     domain: str = Field(min_length=1, max_length=253)
     label: str = Field(default="", max_length=180)
     start: datetime
@@ -57,7 +59,7 @@ class BrowserSessionPayload(BaseModel):
         return local_naive(value)
 
 
-class BrowserIngestPayload(BaseModel):
+class BrowserIngestPayload(NoNulModel):
     day: date | None = None
     browser: str = Field(default="Browser", max_length=40)
     sites: list[BrowserSitePayload] = Field(default_factory=list, max_length=2000)
@@ -67,17 +69,27 @@ class BrowserIngestPayload(BaseModel):
 
 
 def _clean_domain(value: str) -> str:
-    domain = value.strip().lower()
-    if "://" in domain:
-        domain = domain.split("://", 1)[1]
-    domain = domain.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-    if domain.startswith("["):
-        if "]" in domain:
-            domain = domain[: domain.index("]") + 1]
-    elif domain.count(":") == 1:
-        domain = domain.split(":", 1)[0]
-    domain = domain.removeprefix("www.").rstrip(".")
-    return domain[:180]
+    raw = value.strip().lower()
+    if not raw:
+        return ""
+    candidate = raw if "://" in raw else f"http://{raw}"
+    try:
+        host = urlsplit(candidate).hostname or ""
+    except ValueError:
+        host = ""
+    if not host:
+        domain = raw.split("://", 1)[-1]
+        domain = domain.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        if "@" in domain:
+            domain = domain.rsplit("@", 1)[1]
+        if domain.startswith("["):
+            if "]" in domain:
+                domain = domain[: domain.index("]") + 1]
+        elif domain.count(":") == 1:
+            domain = domain.split(":", 1)[0]
+        host = domain
+    host = host.removeprefix("www.").rstrip(".")
+    return host[:180]
 
 
 def _label_text(value: str, fallback: str) -> str:
@@ -200,9 +212,9 @@ def ingest_browser(
     # matches this token, so it is safe to use as the bucket key.
     device = request_device_id(request)[:120]
 
-    # Normalize first: www.example.com and example.com collapse to one row,
-    # and a duplicate domain in one payload would otherwise break the unique
-    # index with a 500.
+    # Normalize first: www.example.com and example.com collapse into one row
+    # (summing their time and opens so neither host is silently lost), and a
+    # single device's calendar day is capped at 86,400 seconds (24h).
     site_map: dict[str, tuple[str, str, str, int, int, int]] = {}
     for site in payload.sites:
         domain = _clean_domain(site.domain)
@@ -214,15 +226,26 @@ def ingest_browser(
             if site.seconds is not None
             else minutes * 60
         )
-        site_map[domain] = (
-            domain,
-            _label(site),
-            (site.category or "Browsing")[:60],
-            minutes,
-            seconds,
-            max(0, site.opens),
-        )
+        opens = max(0, site.opens)
+        label = _label(site)
+        category = (site.category or "Browsing")[:60]
+        prev = site_map.get(domain)
+        if prev is not None:
+            seconds = min(86_400, prev[4] + seconds)
+            minutes = min(1440, round_half_up(seconds / 60))
+            opens = min(1_000_000, prev[5] + opens)
+        site_map[domain] = (domain, label, category, minutes, seconds, opens)
     sites = list(site_map.values())
+    total_day_seconds = sum(item[4] for item in sites)
+    if total_day_seconds > 86_400:
+        scaled: list[tuple[str, str, str, int, int, int]] = []
+        for domain, label, category, _minutes, seconds, opens in sites:
+            capped_sec = int(seconds * 86_400 // total_day_seconds)
+            capped_min = min(1440, round_half_up(capped_sec / 60))
+            scaled.append(
+                (domain, label, category, capped_min, capped_sec, opens)
+            )
+        sites = scaled
 
     # Always replace the day's rows, even for an empty site list, so a device
     # that clears its data does not leave stale sites on the dashboard.
@@ -414,14 +437,16 @@ def browser_report(
         description="Skip the previous-period query for the home map.",
     ),
     exclude_today: bool = Query(default=False),
-    db: Session = Depends(get_db),
 ) -> dict:
+    if domain is not None and "\x00" in domain:
+        raise HTTPException(
+            status_code=422, detail="Domain cannot contain NUL bytes"
+        )
     actual_today = client_today()
     today = actual_today - timedelta(days=1) if exclude_today else actual_today
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
-    profile = ensure_profile(db)
 
     only_domain = _clean_domain(domain) if domain else None
 
@@ -443,13 +468,15 @@ def browser_report(
     )
 
     if light:
-        usage, sessions = gather(
+        profile, usage, sessions = gather(
+            lambda session: ensure_profile(session),
             lambda session: session.scalars(usage_stmt).all(),
             lambda session: session.scalars(sessions_stmt).all(),
         )
         previous_usage = []
     else:
-        usage, sessions, previous_usage = gather(
+        profile, usage, sessions, previous_usage = gather(
+            lambda session: ensure_profile(session),
             lambda session: session.scalars(usage_stmt).all(),
             lambda session: session.scalars(sessions_stmt).all(),
             lambda session: session.scalars(previous_stmt).all(),
@@ -476,11 +503,12 @@ def browser_report(
         )
         if only_domain:
             stmt = stmt.where(BrowserUsage.domain == only_domain)
-        day_set = set(db.scalars(stmt.distinct()).all())
         sess = select(BrowserSession.day).where(BrowserSession.day <= today)
         if only_domain:
             sess = sess.where(BrowserSession.domain == only_domain)
-        day_set.update(db.scalars(sess.distinct()).all())
+        with SessionLocal() as session:
+            day_set = set(session.scalars(stmt.distinct()).all())
+            day_set.update(session.scalars(sess.distinct()).all())
         return day_set
 
     if not usage and not sessions:

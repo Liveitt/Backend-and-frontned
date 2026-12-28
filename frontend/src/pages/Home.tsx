@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Cell, Pie, PieChart, Tooltip } from "recharts";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import {
   ArrowRight,
   CalendarDays,
@@ -209,24 +209,26 @@ export function HomePage() {
   const byDate = new Map(bDaily.map((d) => [d.date, d]));
   const bCells: HeatCell[] = [];
   // Anchor "today" to the server's date so a browser in another timezone
-  // does not look up the wrong day's rows.
-  const serverToday = bdata.today ?? bNow.toLocaleDateString("en-CA");
+  // does not look up the wrong day's rows. Anchor loop bounds to local noon
+  // so midnight DST spring-forward transitions cannot shift `day` to 01:00
+  // and drop the final day of the month or year.
+  const serverToday = bdata.today ?? localTodayIso(bNow);
   const firstDay =
     bRange === "year"
-      ? new Date(bNow.getFullYear(), 0, 1)
+      ? new Date(bNow.getFullYear(), 0, 1, 12, 0, 0)
       : bRange === "four"
-        ? fourStart
-        : new Date(bNow.getFullYear(), bNow.getMonth(), 1);
+        ? new Date(fourStart.getFullYear(), fourStart.getMonth(), 1, 12, 0, 0)
+        : new Date(bNow.getFullYear(), bNow.getMonth(), 1, 12, 0, 0);
   const lastDay =
     bRange === "year"
-      ? new Date(bNow.getFullYear(), 11, 31)
-      : new Date(bNow.getFullYear(), bNow.getMonth() + 1, 0);
+      ? new Date(bNow.getFullYear(), 11, 31, 12, 0, 0)
+      : new Date(bNow.getFullYear(), bNow.getMonth() + 1, 0, 12, 0, 0);
   for (
     let day = new Date(firstDay);
     day <= lastDay;
     day.setDate(day.getDate() + 1)
   ) {
-    const iso = day.toLocaleDateString("en-CA");
+    const iso = localTodayIso(day);
     const future = iso > serverToday;
     const entry = future ? undefined : byDate.get(iso);
     const minutes = entry?.minutes ?? 0;
@@ -252,8 +254,8 @@ export function HomePage() {
     days: bCells,
     hours: [],
     total_minutes: bTotal,
-    start: firstDay.toLocaleDateString("en-CA"),
-    end: lastDay.toLocaleDateString("en-CA"),
+    start: localTodayIso(firstDay),
+    end: localTodayIso(lastDay),
   };
   const bTop = bdata.domains.slice(0, 8);
   const bRest = bdata.domains.slice(8);
@@ -516,27 +518,29 @@ export function HomePage() {
             aria-label={`Site usage breakdown. Total browser time ${formatMinutes(bTotal)}.`}
           >
             <div className="donut">
-              <PieChart width={300} height={300}>
-                <Pie
-                  data={bDonut}
-                  dataKey="minutes"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={86}
-                  outerRadius={118}
-                  paddingAngle={2}
-                  stroke="#171512"
-                  strokeWidth={2}
-                  isAnimationActive={!reduceMotion}
-                  animationDuration={700}
-                >
-                  {bDonut.map((site, index) => (
-                    <Cell key={site.domain} fill={SLICE[index % SLICE.length]} />
-                  ))}
-                </Pie>
-                <Tooltip content={<PieTip />} />
-              </PieChart>
+              <ResponsiveContainer width="100%" aspect={1}>
+                <PieChart>
+                  <Pie
+                    data={bDonut}
+                    dataKey="minutes"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius="57%"
+                    outerRadius="79%"
+                    paddingAngle={2}
+                    stroke="#171512"
+                    strokeWidth={2}
+                    isAnimationActive={!reduceMotion}
+                    animationDuration={700}
+                  >
+                    {bDonut.map((site, index) => (
+                      <Cell key={site.domain} fill={SLICE[index % SLICE.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<PieTip />} />
+                </PieChart>
+              </ResponsiveContainer>
               <div className="donut-center">
                 <span className="donut-value">
                   <CountUp value={bTotal / 60} decimals={1} suffix="h" />

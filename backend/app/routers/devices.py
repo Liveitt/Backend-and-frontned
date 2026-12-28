@@ -2,11 +2,12 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
+from ..core.validation import NoNulModel
 from ..database import get_db
 from ..models import Device, User
 from ..scope import current_user_id, issue_device_token
@@ -31,7 +32,7 @@ MAX_DEVICES_PER_USER = 25
 UNBOUND_TOKEN_GRACE = timedelta(minutes=60)
 
 
-class DeviceCreate(BaseModel):
+class DeviceCreate(NoNulModel):
     name: str = Field(default="Device", max_length=80)
 
 
@@ -121,6 +122,10 @@ def revoke_device(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
+    if "\x00" in device_id:
+        raise HTTPException(
+            status_code=422, detail="Device id cannot contain NUL bytes"
+        )
     device = db.scalar(
         select(Device).where(
             Device.public_id == device_id, Device.user_id == current_user_id()

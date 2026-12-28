@@ -47,6 +47,21 @@ function hourLabel(hour: number): string {
   return String(hour).padStart(2, "0");
 }
 
+function formatVisitDuration(
+  minutes: number,
+  seconds?: number | null,
+): string {
+  if (
+    typeof seconds === "number" &&
+    Number.isFinite(seconds) &&
+    seconds > 0 &&
+    seconds < 60
+  ) {
+    return `${Math.max(1, Math.round(seconds))}s`;
+  }
+  return formatMinutes(minutes);
+}
+
 function Tip({ active, payload, label, dayChart = false }: any) {
   if (!active || !payload?.length) return null;
   const title =
@@ -124,6 +139,7 @@ function SessionTimeline({
     start: string;
     end: string;
     minutes: number;
+    seconds?: number | null;
   } | null>(null);
 
   const day =
@@ -136,25 +152,31 @@ function SessionTimeline({
       {
         package: string;
         app_name: string;
-        minutes: number;
+        totalSeconds: number;
         sessions: AppAnalysis["timeline"][number]["sessions"];
       }
     >();
     for (const session of day.sessions) {
+      const spanSeconds =
+        typeof session.seconds === "number" && Number.isFinite(session.seconds)
+          ? Math.max(0, session.seconds)
+          : Math.max(0, session.minutes) * 60;
       const existing = grouped.get(session.package);
       if (existing) {
-        existing.minutes += session.minutes;
+        existing.totalSeconds += spanSeconds;
         existing.sessions.push(session);
       } else {
         grouped.set(session.package, {
           package: session.package,
           app_name: session.app_name,
-          minutes: session.minutes,
+          totalSeconds: spanSeconds,
           sessions: [session],
         });
       }
     }
-    return [...grouped.values()].sort((left, right) => right.minutes - left.minutes);
+    return [...grouped.values()].sort(
+      (left, right) => right.totalSeconds - left.totalSeconds,
+    );
   }, [day]);
 
   const visibleLanes = lanes.slice(0, 6);
@@ -213,7 +235,7 @@ function SessionTimeline({
           <p>No visits recorded on {day?.label ?? "this day"}.</p>
           <span>
             {siteMode
-              ? "Visits appear here once you spend a minute or more on a site."
+              ? "Visits appear here once you open a site and move on."
               : "Visits appear here once an open and its close are both recorded."}
           </span>
         </div>
@@ -250,7 +272,12 @@ function SessionTimeline({
               <div className="timeline-lane" key={lane.package}>
                 <div className="timeline-lane-label">
                   <strong>{lane.app_name}</strong>
-                  <span>{formatMinutes(lane.minutes)}</span>
+                  <span>
+                    {formatVisitDuration(
+                      Math.round(lane.totalSeconds / 60),
+                      lane.totalSeconds,
+                    )}
+                  </span>
                 </div>
                 <div className="timeline-track">
                   <span className="timeline-grid" style={{ left: "25%" }} />
@@ -272,6 +299,10 @@ function SessionTimeline({
                       selected.package === session.package &&
                       selected.start === start &&
                       selected.end === end;
+                    const durationLabel = formatVisitDuration(
+                      session.minutes,
+                      session.seconds,
+                    );
                     return (
                       <button
                         key={`${session.start}-${index}`}
@@ -283,8 +314,8 @@ function SessionTimeline({
                           left: `${left}%`,
                           width: `${Math.min(100 - left, width)}%`,
                         }}
-                        title={`${session.app_name} · ${start}–${end} · ${formatMinutes(session.minutes)}`}
-                        aria-label={`${session.app_name}, opened ${start}, closed ${end}, ${formatMinutes(session.minutes)}`}
+                        title={`${session.app_name} · ${start}–${end} · ${durationLabel}`}
+                        aria-label={`${session.app_name}, opened ${start}, closed ${end}, ${durationLabel}`}
                         onClick={() =>
                           setSelected({
                             app_name: session.app_name,
@@ -292,6 +323,7 @@ function SessionTimeline({
                             start,
                             end,
                             minutes: session.minutes,
+                            seconds: session.seconds,
                           })
                         }
                       />
@@ -309,7 +341,9 @@ function SessionTimeline({
                 <span>
                   {selected.start} → {selected.end}
                 </span>
-                <span>{formatMinutes(selected.minutes)}</span>
+                <span>
+                  {formatVisitDuration(selected.minutes, selected.seconds)}
+                </span>
                 <button type="button" onClick={() => setSelected(null)}>
                   Clear
                 </button>
@@ -501,8 +535,7 @@ export function AnalysisBlock({
           <div>
             <strong>Visits</strong>
             <span>
-              Check-ins that lasted about a minute or more — the ones we can
-              time.
+              Individual timed stays — opened, then closed.
             </span>
           </div>
         </div>
@@ -977,7 +1010,7 @@ export function AnalysisBlock({
                 {clock(session.start)} → {clock(session.end)}
               </span>
               <span className="session-duration">
-                {formatMinutes(session.minutes)}
+                {formatVisitDuration(session.minutes, session.seconds)}
               </span>
             </li>
           ))}

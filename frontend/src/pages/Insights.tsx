@@ -246,6 +246,12 @@ export function InsightsPage() {
   }
 
   const { summary, daily, categories, late_night, habits, insights: notes } = data;
+  // A desktop focus timer session writes a DailyStat with focus_minutes > 0,
+  // flipping /api/insights has_data to true even with zero phone app usage.
+  // Gate the Android phone insights view on actual phone usage so desktop
+  // focus blocks never hide the laptop browsing insights card.
+  const phoneHasData =
+    data.has_data && (summary.phone_minutes > 0 || data.apps.length > 0);
   const rangeLabel = `${shortDate(data.start)} – ${shortDate(data.end)}`;
   const scoreCopy =
     summary.score >= 75
@@ -274,7 +280,7 @@ export function InsightsPage() {
       eyebrow={`Last ${data.days} days · ${rangeLabel}`}
       title="Insights"
       subtitle={
-        data.has_data
+        phoneHasData
           ? "Week-over-week movement, late-night habits and the patterns behind your app time."
           : "Laptop browsing insights first — phone app insights are coming soon with the Android app."
       }
@@ -291,7 +297,7 @@ export function InsightsPage() {
             layoutId="insights-range"
             label="Insights range"
           />
-          {data.has_data && (
+          {phoneHasData && (
             <button
               type="button"
               className="btn"
@@ -307,14 +313,14 @@ export function InsightsPage() {
     />
   );
 
-  if (!data.has_data && browser.loading && !browser.data) {
+  if (!phoneHasData && browser.loading && !browser.data) {
     return <PageSkeleton />;
   }
-  if (!data.has_data && browser.error && !browser.data) {
+  if (!phoneHasData && browser.error && !browser.data) {
     return <ErrorState message={browser.error} onRetry={browser.reload} />;
   }
 
-  if (!data.has_data) {
+  if (!phoneHasData) {
     const bdata = browser.data;
     const browserHasData = !!bdata?.has_data;
     const bSummary = bdata?.summary;

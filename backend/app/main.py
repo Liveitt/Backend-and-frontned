@@ -997,28 +997,31 @@ register_exception_handlers(app)
 # from it, and a login/switch can never read another account's rows.
 _READ_CACHE_TTL = 30.0
 _READ_CACHE_MAX = 128
+_READ_CACHE_MAX_ENTRY_BYTES = 256 * 1024
+_READ_CACHE_MAX_TOTAL_BYTES = 16 * 1024 * 1024
 _read_cache: dict[str, tuple[float, bytes, str]] = {}
-# Bumped on every write. A read only stores its result if no write landed
-# while it was running; otherwise it would cache pre-write data for the TTL.
+_read_cache_bytes = 0
+# Bumped on every authenticated write. A read only stores its result if no
+# write landed while it was running; otherwise it would cache pre-write data
+# for the TTL.
 _read_cache_generation = 0
 
 
 def _invalidate_read_cache() -> None:
-    global _read_cache_generation
+    global _read_cache_generation, _read_cache_bytes
     _read_cache_generation += 1
     _read_cache.clear()
+    _read_cache_bytes = 0
 
 
 @app.middleware("http")
 async def require_session(request: Request, call_next):
+    global _read_cache_bytes
     if request.method == "OPTIONS":
         return await call_next(request)
 
     path = request.url.path
     is_write = request.method != "GET" and path.startswith("/api/")
-    # Any write invalidates the read cache so the next GET sees its effect.
-    if is_write:
-        _invalidate_read_cache()
 
     public = (
         path.startswith(PUBLIC_API_PREFIXES)
@@ -1044,12 +1047,19 @@ async def require_session(request: Request, call_next):
                 content={"detail": "Not authenticated"},
             )
 
+    # Only invalidate on authenticated writes so anonymous 401s cannot thrash
+    # every user's cached reads. Public-prefix/device writes invalidate below
+    # once they succeed (< 400).
+    if is_write and user_id is not None:
+        _invalidate_read_cache()
+
     cacheable = (
         user_id is not None
         and request.method == "GET"
         and path.startswith("/api/")
         and not path.startswith("/api/auth/")
         and not path.startswith("/api/ingest")
+        and not path.startswith("/api/export")
         and path not in {"/api/health", "/api/ready"}
     )
     # The browser's calendar day changes the response ("today", default day
@@ -1066,25 +1076,39 @@ async def require_session(request: Request, call_next):
 
     generation = _read_cache_generation
     scope_token = set_user_scope(user_id) if user_id is not None else None
+    status_code = 0
     try:
         response = await call_next(request)
+        status_code = response.status_code
     finally:
         if scope_token is not None:
             reset_user_scope(scope_token)
-        if is_write:
+        if is_write and (user_id is not None or 0 < status_code < 400):
             _invalidate_read_cache()
 
     if cacheable and response.status_code == 200:
         body = b"".join([chunk async for chunk in response.body_iterator])
         media_type = response.media_type or "application/json"
-        if generation == _read_cache_generation:
-            if len(_read_cache) >= _READ_CACHE_MAX:
+        if (
+            generation == _read_cache_generation
+            and len(body) <= _READ_CACHE_MAX_ENTRY_BYTES
+        ):
+            previous = _read_cache.get(cache_key)
+            prev_len = len(previous[1]) if previous is not None else 0
+            if (
+                len(_read_cache) >= _READ_CACHE_MAX
+                or _read_cache_bytes - prev_len + len(body)
+                > _READ_CACHE_MAX_TOTAL_BYTES
+            ):
                 _read_cache.clear()
+                _read_cache_bytes = 0
+                prev_len = 0
             _read_cache[cache_key] = (
                 time.monotonic() + _READ_CACHE_TTL,
                 body,
                 media_type,
             )
+            _read_cache_bytes += len(body) - prev_len
         return Response(content=body, media_type=media_type, status_code=200)
     return response
 

@@ -243,6 +243,7 @@ export function FeedbackPrompt() {
   const account = user?.id ?? "anon";
   const [due, setDue] = useState(false);
   const [open, setOpen] = useState(false);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open);
 
@@ -282,14 +283,30 @@ export function FeedbackPrompt() {
 
   useEffect(() => {
     if (!due || open) return;
-    if (read(accountKey(DONE_PREFIX, account))) return;
-    if (read(accountKey(RATED_PREFIX, account))) return;
-    const snoozedUntil = Number(
-      read(accountKey(SNOOZE_PREFIX, account)) || 0,
-    );
-    if (snoozedUntil > Date.now()) return;
-    if (SKIP_PROMPT_PATHS.has(location.pathname)) return;
-    setOpen(true);
+    const canOpen = () => {
+      if (read(accountKey(DONE_PREFIX, account))) return false;
+      if (read(accountKey(RATED_PREFIX, account))) return false;
+      const snoozedUntil = Number(
+        read(accountKey(SNOOZE_PREFIX, account)) || 0,
+      );
+      if (snoozedUntil > Date.now()) return false;
+      if (SKIP_PROMPT_PATHS.has(location.pathname)) return false;
+      return !document.querySelector("[data-modal-open]");
+    };
+    if (canOpen()) {
+      setOpen(true);
+      return;
+    }
+    // Wait until any open dialog (day detail or command palette) closes so
+    // two focus traps and Escape handlers never stack on top of each other.
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      if (!canOpen()) return;
+      observer.disconnect();
+      setOpen(true);
+    });
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
   }, [account, due, location.pathname, open]);
 
   useEffect(() => {
@@ -297,6 +314,11 @@ export function FeedbackPrompt() {
     lockBodyScroll();
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      const modals = document.querySelectorAll("[data-modal-open]");
+      if (modals.length > 0 && modals[modals.length - 1] !== backdropRef.current) {
+        return;
+      }
+      event.stopImmediatePropagation();
       // Escape counts as "not now": closing without recording it would let
       // the prompt reopen on the next route change.
       write(
@@ -325,6 +347,7 @@ export function FeedbackPrompt() {
 
   return createPortal(
     <motion.div
+      ref={backdropRef}
       className="day-modal-backdrop"
       data-modal-open
       role="presentation"

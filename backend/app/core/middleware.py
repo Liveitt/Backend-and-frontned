@@ -45,6 +45,7 @@ _SENSITIVE_PREFIXES = (
     "/api/auth",
     "/api/devices",
     "/api/feedback",
+    "/api/export",
     "/api/profile/token",
 )
 
@@ -80,29 +81,28 @@ def _valid_ip(value: str) -> str | None:
 
 
 def _client_ips(scope: Scope) -> list[str]:
-    """Resolve the caller without trusting the client-controlled XFF edge.
+    """Resolve the caller without trusting client-controlled proxy headers.
 
-    ``X-Forwarded-For`` is append-only, so the leftmost value is whatever the
-    caller chose to send. Reading it first let a single client rotate the
-    header and mint a fresh rate-limit bucket for every request.
+    When ``TRUST_CF_HEADERS`` is enabled (deployed exclusively behind
+    Cloudflare), ``CF-Connecting-IP`` identifies the real client without
+    collapsing users onto Cloudflare's shared edge proxy IPs.
 
-    The rightmost XFF hop was appended by our proxy and cannot be forged; it
-    always contributes a bucket. CF-Connecting-IP adds a per-client bucket on
-    Cloudflare deployments, but because it is only ever an *additional* key,
-    spoofing it cannot reset the proxy-derived bucket.
+    Otherwise, when ``TRUST_PROXY_HEADERS`` is enabled, only the rightmost
+    ``X-Forwarded-For`` hop (appended by our proxy) is trusted — never the
+    client-controlled left edge, and never a spoofable ``CF-Connecting-IP``.
     """
     addresses: list[str] = []
-    if settings.TRUST_PROXY_HEADERS:
+    if getattr(settings, "TRUST_CF_HEADERS", False):
         cloudflare = _valid_ip(_raw_header(scope, "cf-connecting-ip"))
         if cloudflare:
-            addresses.append(cloudflare)
+            return [cloudflare]
+    if settings.TRUST_PROXY_HEADERS:
         forwarded = _raw_header(scope, "x-forwarded-for")
         if forwarded:
             for candidate in reversed(forwarded.split(",")):
                 address = _valid_ip(candidate)
                 if address:
-                    if address not in addresses:
-                        addresses.append(address)
+                    addresses.append(address)
                     break
     if not addresses:
         client = scope.get("client")
@@ -168,6 +168,10 @@ def _json_response(
 # arbitrary payload in the single worker. Chunked bodies without a length are
 # still bounded by the upstream proxy; this covers the common case.
 MAX_REQUEST_BYTES = 2_000_000
+
+
+class _PayloadTooLarge(Exception):
+    """Raised when a streamed request body exceeds MAX_REQUEST_BYTES."""
 
 
 class RequestContextMiddleware:
@@ -236,8 +240,13 @@ class RequestContextMiddleware:
         token = bind_request_id(request_id)
         started = time.perf_counter()
         status = {"code": 0, "started": started, "sent": False}
+        too_large_stream = False
 
         async def send_with_headers(message: Message) -> None:
+            if too_large_stream:
+                # Suppress any 400/500 emitted by an inner body parser that
+                # caught _PayloadTooLarge; we emit the canonical 413 below.
+                return
             if message["type"] == "http.response.start":
                 status["sent"] = True
                 status["code"] = int(message.get("status") or 0)
@@ -246,34 +255,83 @@ class RequestContextMiddleware:
                 _send_header(message, "X-Process-Time-Ms", f"{elapsed:.1f}")
             await send(message)
 
-        try:
-            await self.app(scope, receive, send_with_headers)
-        except Exception as exc:  # noqa: BLE001 -- last-resort 500 envelope
-            elapsed = (time.perf_counter() - started) * 1000
-            logger.exception(
-                "unhandled error method=%s path=%s in %.1fms: %s",
-                scope.get("method"),
+        received_bytes = 0
+
+        async def bounded_receive() -> Message:
+            nonlocal received_bytes, too_large_stream
+            message = await receive()
+            if message.get("type") == "http.request":
+                body = message.get("body") or b""
+                received_bytes += len(body)
+                if received_bytes > MAX_REQUEST_BYTES:
+                    too_large_stream = True
+                    raise _PayloadTooLarge()
+            return message
+
+        async def send_too_large() -> None:
+            logger.warning(
+                "request body too large (streamed) path=%s received=%s",
                 _log_path(scope),
-                elapsed,
-                exc,
+                received_bytes,
             )
             if status["sent"]:
-                raise
+                return
             response = _json_response(
-                500,
-                code="internal_error",
-                message="Internal server error",
+                413,
+                code="payload_too_large",
+                message="The request body is too large.",
                 request_id=request_id,
             )
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 500,
-                    "headers": response["headers"],
-                }
-            )
+            elapsed = (time.perf_counter() - started) * 1000
+            start_msg: Message = {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": response["headers"],
+            }
+            _send_header(start_msg, "X-Process-Time-Ms", f"{elapsed:.1f}")
+            status["sent"] = True
+            status["code"] = 413
+            await send(start_msg)
             await send({"type": "http.response.body", "body": response["body"]})
-            status["code"] = 500
+
+        try:
+            await self.app(scope, bounded_receive, send_with_headers)
+        except _PayloadTooLarge:
+            await send_too_large()
+        except Exception as exc:  # noqa: BLE001 -- last-resort 500 envelope
+            if too_large_stream:
+                await send_too_large()
+            else:
+                elapsed = (time.perf_counter() - started) * 1000
+                logger.exception(
+                    "unhandled error method=%s path=%s in %.1fms: %s",
+                    scope.get("method"),
+                    _log_path(scope),
+                    elapsed,
+                    exc,
+                )
+                if status["sent"]:
+                    raise
+                response = _json_response(
+                    500,
+                    code="internal_error",
+                    message="Internal server error",
+                    request_id=request_id,
+                )
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 500,
+                        "headers": response["headers"],
+                    }
+                )
+                await send(
+                    {"type": "http.response.body", "body": response["body"]}
+                )
+                status["code"] = 500
+        else:
+            if too_large_stream and not status["sent"]:
+                await send_too_large()
         finally:
             duration_ms = (time.perf_counter() - started) * 1000
             path = _log_path(scope)

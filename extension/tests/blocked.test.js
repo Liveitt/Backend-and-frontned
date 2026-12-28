@@ -386,6 +386,59 @@ function loadBlocked(search, focusReply, options = {}) {
     "cross-host resume target is rejected and falls back to the blocked origin",
   );
 
+  // 11. Wildcard (*.host) and IPv6 allowlist entries match cleanly in blocked.js,
+  //     malformed path entries (*.host/path) still fail closed, and wildcard
+  //     exemptions render a valid https origin link.
+  page = loadBlocked(
+    "?domain=gist.github.com&return=https%3A%2F%2Fgist.github.com",
+    {
+      active: true,
+      allowedDomains: ["*.github.com"],
+      backendUrl: "https://liveit.site",
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["https://gist.github.com"],
+    "*.github.com allowlist entry releases subdomain blocked tab",
+  );
+
+  page = loadBlocked(
+    "?domain=%5B%3A%3A1%5D&return=http%3A%2F%2F%5B%3A%3A1%5D%3A8180",
+    {
+      active: true,
+      allowedDomains: ["[::1]:8180"],
+      backendUrl: "https://liveit.site",
+    },
+  );
+  await flush();
+  await flush();
+  assert.deepStrictEqual(
+    page.replaced,
+    ["http://[::1]:8180"],
+    "bracketed IPv6 allowlist entry releases IPv6 blocked tab",
+  );
+
+  page = loadBlocked("?domain=distraction.example", {
+    active: true,
+    allowedDomains: ["*.github.com", "*.github.com/evil"],
+    backendUrl: "https://liveit.site",
+  });
+  await flush();
+  await flush();
+  assert.strictEqual(
+    page.elements.get("allowed").children.length,
+    1,
+    "wildcard path entry is skipped while bare wildcard host renders a link",
+  );
+  assert.strictEqual(
+    page.elements.get("allowed").children[0].children[0].href,
+    "https://github.com",
+    "wildcard allowlist link strips *. to a clean https origin",
+  );
+
   console.log("blocked tests passed");
 })().catch((error) => {
   console.error(error);

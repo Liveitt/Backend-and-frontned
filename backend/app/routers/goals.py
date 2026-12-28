@@ -2,10 +2,12 @@ from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from ..core.validation import NoNulModel
 
 from ..database import get_db
 from ..focus_split import focus_session_daily
@@ -18,24 +20,24 @@ from ..timeutil import client_today, local_naive, utcnow
 router = APIRouter(prefix="/api", tags=["today"])
 
 
-class GoalCreate(BaseModel):
+class GoalCreate(NoNulModel):
     title: str = Field(min_length=1, max_length=240)
     category: str = Field(default="Work", max_length=40)
     day: Optional[date] = None
 
 
-class GoalUpdate(BaseModel):
+class GoalUpdate(NoNulModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=240)
     category: Optional[str] = Field(default=None, max_length=40)
     done: Optional[bool] = None
 
 
-class IntentionUpdate(BaseModel):
+class IntentionUpdate(NoNulModel):
     text: str = Field(default="", max_length=280)
     day: Optional[date] = None
 
 
-class SessionCreate(BaseModel):
+class SessionCreate(NoNulModel):
     minutes: int = Field(default=25, ge=1, le=240)
     label: str = Field(default="Deep work", max_length=120)
     # Client-local wall-clock start (no offset). Falls back to the
@@ -139,6 +141,10 @@ def create_goal(payload: GoalCreate, db: Session = Depends(get_db)) -> dict:
 
 @router.patch("/goals/{goal_id}")
 def update_goal(goal_id: str, payload: GoalUpdate, db: Session = Depends(get_db)) -> dict:
+    if "\x00" in goal_id:
+        raise HTTPException(
+            status_code=422, detail="Goal id cannot contain NUL bytes"
+        )
     # Scope by owner in the query itself. The global loader criteria already
     # filters UserOwned selects, but an explicit predicate keeps this endpoint
     # safe even if that hook is ever changed or bypassed.
@@ -168,6 +174,10 @@ def update_goal(goal_id: str, payload: GoalUpdate, db: Session = Depends(get_db)
 
 @router.delete("/goals/{goal_id}", status_code=204)
 def delete_goal(goal_id: str, db: Session = Depends(get_db)) -> None:
+    if "\x00" in goal_id:
+        raise HTTPException(
+            status_code=422, detail="Goal id cannot contain NUL bytes"
+        )
     goal = db.scalar(
         select(Goal).where(
             Goal.public_id == goal_id, Goal.user_id == current_user_id()
@@ -337,9 +347,11 @@ def log_session(payload: SessionCreate, db: Session = Depends(get_db)) -> dict:
         )
     stat = touched.get(today)
     if stat is None:
-        # Defensive: `parts` always covers the start day for minutes >= 1.
-        stat = get_or_create_stat(today)
-        db.refresh(stat)
+        # A 1-minute session starting at 23:59:01..23:59:59 assigns its whole
+        # minute to the next day; use that updated stat instead of calling
+        # get_or_create_stat() (whose commit/rollback would clobber uncommitted
+        # updates above and create a phantom 0-minute row).
+        stat = touched[min(touched)] if touched else get_or_create_stat(today)
     session = FocusSession(
         user_id=user_id,
         label=payload.label,

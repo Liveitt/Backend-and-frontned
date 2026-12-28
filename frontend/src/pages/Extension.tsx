@@ -99,18 +99,23 @@ export function ExtensionPage() {
   };
 
   const isChrome = platform.isChromium && !platform.isEdge;
+  const isEdge = platform.isEdge;
   const isDesktop = !platform.isMobile;
+  const isSupportedDesktop =
+    isDesktop && (platform.isFirefox || isChrome || isEdge);
   const primary = !isDesktop
     ? { href: "#", label: "Open on a laptop", store: false }
     : platform.isFirefox
       ? { href: FIREFOX_ADDON_URL, label: "Add to Firefox", store: true }
       : isChrome
         ? { href: CHROME_STORE_URL, label: "Add to Chrome", store: true }
-        : {
-            href: "/liveit-browser-extension.zip",
-            label: "Download for Edge",
-            store: false,
-          };
+        : isEdge
+          ? {
+              href: "/liveit-browser-extension.zip",
+              label: "Download for Edge",
+              store: false,
+            }
+          : { href: CHROME_STORE_URL, label: "Chrome Web Store", store: true };
   const secondary = !isDesktop
     ? { href: "#", label: "", store: false }
     : platform.isFirefox
@@ -165,7 +170,9 @@ export function ExtensionPage() {
                   ? "Firefox"
                   : isChrome
                     ? "Chrome"
-                    : "Edge"}
+                    : isEdge
+                      ? "Edge"
+                      : "Desktop browser"}
             </span>
           </div>
 
@@ -178,7 +185,9 @@ export function ExtensionPage() {
                     ? "Installed · connecting"
                     : !isDesktop
                       ? "Desktop only"
-                      : "Recommended for this browser"}
+                      : !isSupportedDesktop
+                        ? "Chrome, Edge or Firefox"
+                        : "Recommended for this browser"}
               </span>
               <strong>
                 {linked
@@ -187,7 +196,9 @@ export function ExtensionPage() {
                     ? "Extension detected"
                     : !isDesktop
                       ? "Install it on your laptop"
-                      : primary.label}
+                      : !isSupportedDesktop
+                        ? "Open in Chrome, Edge or Firefox"
+                        : primary.label}
               </strong>
               <p>
                 {linked
@@ -200,7 +211,9 @@ export function ExtensionPage() {
                         ? "One click from Mozilla Add-ons — it stays installed and updates itself."
                         : isChrome
                           ? "One click from the Chrome Web Store — it stays installed and updates itself."
-                          : "Unzip it, load it once, and leave it running."}
+                          : isEdge
+                            ? "Unzip it, load it once, and leave it running."
+                            : "The extension runs in Chrome, Edge and Firefox on desktop. Open Liveit in one of those browsers to install it."}
               </p>
             </div>
             <div className="setup-download-actions">
@@ -290,7 +303,9 @@ export function ExtensionPage() {
                     ? "Add it to Firefox"
                     : isChrome
                       ? "Add it to Chrome"
-                      : "Load it in Edge"}
+                      : isEdge
+                        ? "Load it in Edge"
+                        : "Use Chrome, Edge or Firefox"}
               </h2>
               <p className="card-sub">
                 {!isDesktop
@@ -299,7 +314,9 @@ export function ExtensionPage() {
                     ? "Install from the official Mozilla Add-ons listing — no developer mode."
                     : isChrome
                       ? "Install from the official Chrome Web Store listing — no developer mode."
-                      : "A one-time install that takes about a minute."}
+                      : isEdge
+                        ? "A one-time install that takes about a minute."
+                        : "This browser does not run Chrome or Firefox extensions."}
               </p>
             </div>
           </div>
@@ -308,6 +325,12 @@ export function ExtensionPage() {
               Browsers on a phone cannot install Liveit. Open this page on your
               laptop, install the extension once, and the dashboard will fill
               automatically. The Android app is coming later.
+            </p>
+          ) : !isSupportedDesktop ? (
+            <p className="empty-note">
+              The Liveit extension is built for Chrome, Edge and Firefox on
+              desktop. Open Liveit in one of those browsers, install the
+              extension once, and your dashboard will fill automatically.
             </p>
           ) : platform.isFirefox ? (
             <ol className="browser-steps">

@@ -17,7 +17,7 @@ import type { FocusLockResponse, ProfileResponse } from "../types";
 export function SettingsPage() {
   const { data, error, reload } = useApi<ProfileResponse>("/profile");
   const lock = useApi<FocusLockResponse>("/focus/lock");
-  const { user, logout } = useAuth();
+  const { user, logout, clearSession } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [donated, setDonated] = useState(() => hasDonated());
@@ -160,9 +160,10 @@ export function SettingsPage() {
     setSigningOutAll(true);
     try {
       await api("/auth/logout-all", { method: "POST" });
-      // The server session and device tokens are gone; clear the local user
-      // and caches too so the landing page does not still look signed in.
-      await logout();
+      // The server already deleted every session, revoked every device token
+      // and cleared the session cookie; clear local auth, caches and extension
+      // state directly without a redundant /auth/logout request.
+      clearSession();
       navigate("/", { replace: true });
     } catch (cause) {
       toast(
@@ -230,7 +231,7 @@ export function SettingsPage() {
     const valid =
       domain === "localhost" ||
       (domain.length <= 180 &&
-        /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+        /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/.test(
           domain,
         ));
     if (!valid || allowedDomains.includes(domain)) {

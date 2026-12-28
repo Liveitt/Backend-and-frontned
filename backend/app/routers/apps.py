@@ -80,17 +80,29 @@ def apps_overview(
 ) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
+    # `_popular` reports 7-day and 30-day leaders regardless of the selected
+    # range, so fetch at least 30 days once and slice `start..today` in memory.
+    popular_start = min(start, today - timedelta(days=29))
     profile = ensure_profile(db)
     allowed = focus_package_set(profile)
 
-    usage = db.scalars(
+    all_usage = db.scalars(
         select(AppUsage)
-        .where(AppUsage.day >= start, AppUsage.day <= today)
+        .where(AppUsage.day >= popular_start, AppUsage.day <= today)
         .order_by(AppUsage.day.desc())
     ).all()
-    session_rows = db.scalars(
-        select(AppSession).where(AppSession.day >= start, AppSession.day <= today)
+    all_session_rows = db.scalars(
+        select(AppSession).where(
+            AppSession.day >= popular_start, AppSession.day <= today
+        )
     ).all()
+
+    usage = [row for row in all_usage if row.day >= start]
+    session_rows = [row for row in all_session_rows if row.day >= start]
+
+    all_sessions_by_package: dict[str, list[AppSession]] = defaultdict(list)
+    for session in all_session_rows:
+        all_sessions_by_package[session.package].append(session)
 
     sessions_by_package: dict[str, list[AppSession]] = defaultdict(list)
     for session in session_rows:
@@ -166,8 +178,8 @@ def apps_overview(
         "today": today_rows,
         "range": range_rows,
         "popular": {
-            "week": _popular(usage, sessions_by_package, today, 7),
-            "month": _popular(usage, sessions_by_package, today, 30),
+            "week": _popular(all_usage, all_sessions_by_package, today, 7),
+            "month": _popular(all_usage, all_sessions_by_package, today, 30),
         },
         "totals": {
             "minutes": total_minutes,
@@ -531,4 +543,8 @@ def app_analysis(
     days: int = Query(30, ge=1, le=365),
     db: Session = Depends(get_db),
 ) -> dict:
+    if "\x00" in package:
+        raise HTTPException(
+            status_code=422, detail="Package cannot contain NUL bytes"
+        )
     return _build_analysis(db, days, package)

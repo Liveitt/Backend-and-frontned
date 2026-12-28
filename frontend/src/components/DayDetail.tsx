@@ -59,6 +59,7 @@ export function DayDetail({
   onClose: () => void;
 }) {
   const detail = useApi<DayDetailResponse>(`/day/${date}`);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   const onCloseRef = useRef(onClose);
@@ -66,7 +67,13 @@ export function DayDetail({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseRef.current();
+      if (event.key !== "Escape") return;
+      const modals = document.querySelectorAll("[data-modal-open]");
+      if (modals.length > 0 && modals[modals.length - 1] !== backdropRef.current) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      onCloseRef.current();
     };
     const focusBefore = document.activeElement as HTMLElement | null;
     lockBodyScroll();
@@ -89,6 +96,7 @@ export function DayDetail({
 
   return createPortal(
     <motion.div
+      ref={backdropRef}
       className="day-modal-backdrop"
       data-modal-open
       initial={{ opacity: 0 }}

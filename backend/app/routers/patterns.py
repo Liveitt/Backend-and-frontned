@@ -1,10 +1,9 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from ..database import gather, get_db
+from ..database import gather
 from ..models import AppSession, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile
 from ..patterns import build_patterns
@@ -20,7 +19,6 @@ def _phone_minutes(stat: DailyStat) -> int:
 @router.get("/patterns")
 def patterns(
     days: int = Query(30, ge=7, le=365),
-    db: Session = Depends(get_db),
 ) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)

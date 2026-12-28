@@ -174,7 +174,8 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
     }
     all_sessions = list(session_rows) + list(spill_rows)
     session_hour_focus = [0] * 24
-    has_day_sessions = False
+    has_own_sessions = False
+    spill_hours: set[int] = set()
     for session in all_sessions:
         category = category_by_day.get(session.day, {}).get(
             session.package, "Other"
@@ -184,16 +185,21 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             session.start, session.end
         ):
             if slice_day == day:
-                has_day_sessions = True
+                if session.day == day:
+                    has_own_sessions = True
+                else:
+                    spill_hours.add(hour)
                 if focus_session:
                     session_hour_focus[hour] += minutes
-    if has_day_sessions:
+    if has_own_sessions:
         hour_focus = [min(60, value) for value in session_hour_focus]
     else:
-        # No app session slices on this day: keep the phone's hourly focus
-        # rows instead of wiping them to zero.
+        # No app sessions recorded for this day: keep the phone's hourly focus
+        # rows on untouched hours, only overlaying any cross-midnight spill.
         hour_focus = [
-            next(
+            min(60, session_hour_focus[h])
+            if h in spill_hours
+            else next(
                 (row.focus_minutes for row in hour_rows if row.hour == h),
                 0,
             )
@@ -217,7 +223,7 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for (_session_day, hour), minutes in parts.items():
             hour_focus[hour] += minutes
             manual_for_day += minutes
-    if has_day_sessions or manual_for_day > 0:
+    if has_own_sessions or spill_hours or manual_for_day > 0:
         hourly = [
             {**row, "focus": hour_focus[row["hour"]]} for row in hourly
         ]

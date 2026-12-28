@@ -299,7 +299,10 @@ function BrowserToday({
           </p>
         </div>
         <div className="today-analysis-actions">
-          <span className="badge">{topSites.length} sites</span>
+          <span className="badge">
+            {data.domains.length}{" "}
+            {data.domains.length === 1 ? "site" : "sites"}
+          </span>
           <Link to="/app/browser" className="btn">
             Browser analysis <ArrowRight size={14} />
           </Link>
@@ -388,7 +391,11 @@ function BrowserToday({
 export function TodayAnalysis({ date }: { date: string }) {
   const phone = useApi<DayDetailResponse>(`/day/${date}`);
   const browser = useApi<BrowserReport>("/browser?days=1");
-  const phoneData = phone.data?.has_data ? phone.data : null;
+  const phoneData =
+    phone.data?.has_data &&
+    (phone.data.summary.phone_minutes > 0 || phone.data.apps.length > 0)
+      ? phone.data
+      : null;
   const browserData = browser.data?.has_data ? browser.data : null;
   // A failed fetch is not "no data": say so instead of implying the
   // tracker has nothing to show.

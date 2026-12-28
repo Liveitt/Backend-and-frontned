@@ -3,12 +3,13 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
 from ..core.audit import audit
+from ..core.validation import NoNulModel
 from ..database import get_db
 from ..focus_split import focus_session_daily, focus_session_hourly
 from ..models import DailyStat, FocusSession, Profile
@@ -26,7 +27,7 @@ WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 router = APIRouter(prefix="/api", tags=["focus"])
 
 
-class FocusLockUpdate(BaseModel):
+class FocusLockUpdate(NoNulModel):
     active: bool
     # Zero is valid for a stop request (and older extension builds send it).
     minutes: int = Field(default=25, ge=0, le=240)

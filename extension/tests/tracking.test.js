@@ -46,11 +46,22 @@ let idleStateValue = "active";
 let updateCheckStatus = "no_update";
 let reloadCalls = 0;
 let manifestVersion = "test";
+let manifestHostPermissions = [
+  "http://localhost:7180/*",
+  "http://127.0.0.1:7180/*",
+  "http://localhost:8180/*",
+  "http://127.0.0.1:8180/*",
+  "https://*.fastapicloud.dev/*",
+  "https://*.liveit.site/*",
+];
 let messageListener = null;
 let alarmListener = null;
+let startupListener = null;
+let tabCreatedListener = null;
 let tabUpdatedListener = null;
 let tabRemovedListener = null;
 let tabReplacedListener = null;
+let webNavBeforeListener = null;
 let webNavTabReplacedListener = null;
 let mockTabs = null;
 let failingTabIds = new Set();
@@ -103,7 +114,12 @@ globalThis.browser = {
   },
   runtime: {
     onInstalled: mkListener(),
-    onStartup: mkListener(),
+    onStartup: {
+      addListener(fn) {
+        startupListener = fn;
+      },
+      removeListener() {},
+    },
     onMessage: {
       addListener(fn) {
         messageListener = fn;
@@ -118,7 +134,10 @@ globalThis.browser = {
       reloadCalls += 1;
     },
     getURL: (p) => `chrome-extension://mock/${p}`,
-    getManifest: () => ({ version: manifestVersion }),
+    getManifest: () => ({
+      version: manifestVersion,
+      host_permissions: manifestHostPermissions,
+    }),
     id: "mock-ext-id",
   },
   alarms: {
@@ -135,7 +154,12 @@ globalThis.browser = {
   },
   tabs: {
     onActivated: mkListener(),
-    onCreated: mkListener(),
+    onCreated: {
+      addListener(fn) {
+        tabCreatedListener = fn;
+      },
+      removeListener() {},
+    },
     onUpdated: {
       addListener(fn) {
         tabUpdatedListener = fn;
@@ -195,7 +219,12 @@ globalThis.browser = {
     setDetectionInterval() {},
   },
   webNavigation: {
-    onBeforeNavigate: mkListener(),
+    onBeforeNavigate: {
+      addListener(fn) {
+        webNavBeforeListener = fn;
+      },
+      removeListener() {},
+    },
     onTabReplaced: {
       addListener(fn) {
         webNavTabReplacedListener = fn;
@@ -2006,6 +2035,584 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     sessionStorage.get("liveit:focusResume:44"),
     undefined,
     "liveit-unpair clears ephemeral resume URLs from session memory",
+  );
+  mockTabs = null;
+
+  // 38. Firefox for Android compatibility: loading background.js when
+  //     browser.windows and browser.idle are undefined must not throw and
+  //     must still register runtime.onMessage and answer messages.
+  {
+    let androidMsgListener = null;
+    const mkNoop = () => ({ addListener() {}, removeListener() {} });
+    const androidSandbox = {
+      browser: {
+        storage: {
+          local: {
+            async get() {
+              return {};
+            },
+            async set() {},
+            async remove() {},
+          },
+          session: {
+            async get() {
+              return {};
+            },
+            async set() {},
+            async remove() {},
+          },
+        },
+        runtime: {
+          onInstalled: mkNoop(),
+          onStartup: mkNoop(),
+          onMessage: {
+            addListener(fn) {
+              androidMsgListener = fn;
+            },
+            removeListener() {},
+          },
+          onUpdateAvailable: mkNoop(),
+          getURL: (p) => `moz-extension://android/${p}`,
+          getManifest: () => ({ version: "1.0.17", host_permissions: [] }),
+          id: "liveit-app@fastapicloud.dev",
+        },
+        alarms: {
+          onAlarm: mkNoop(),
+          async get() {
+            return null;
+          },
+          create() {},
+        },
+        tabs: {
+          onActivated: mkNoop(),
+          onCreated: mkNoop(),
+          onUpdated: mkNoop(),
+          onRemoved: mkNoop(),
+          onReplaced: mkNoop(),
+          async query() {
+            return [];
+          },
+        },
+        webNavigation: {
+          onBeforeNavigate: mkNoop(),
+          onHistoryStateUpdated: mkNoop(),
+          onReferenceFragmentUpdated: mkNoop(),
+          onTabReplaced: mkNoop(),
+        },
+        action: {
+          async setBadgeText() {},
+          async setBadgeBackgroundColor() {},
+          async setBadgeTextColor() {},
+        },
+        // windows & idle intentionally omitted (Firefox for Android has no browser.windows)
+      },
+      AbortController,
+      URL,
+      URLSearchParams,
+      Date,
+      Math,
+      Set,
+      Map,
+      Promise,
+      Error,
+      Number,
+      String,
+      Array,
+      Object,
+      Boolean,
+      JSON,
+      setTimeout,
+      clearTimeout,
+      navigator: { userAgent: "Mozilla/5.0 (Android 14; Mobile) Firefox/142.0" },
+      crypto: { randomUUID: () => "android-uuid" },
+      fetch: async () => ({ ok: true, status: 200, text: async () => "{}" }),
+      console,
+    };
+    vm.createContext(androidSandbox);
+    vm.runInContext(code, androidSandbox, { filename: "background.js" });
+    assert.strictEqual(
+      typeof androidMsgListener,
+      "function",
+      "background.js registers runtime.onMessage even without browser.windows/idle",
+    );
+    const androidReply = await new Promise((resolve) => {
+      androidMsgListener({ type: "liveit-extension-status" }, {}, resolve);
+    });
+    assert.strictEqual(
+      androidReply.version,
+      "1.0.17",
+      "Firefox for Android background responds normally to messages",
+    );
+  }
+
+  // 39. tab.pendingUrl || tab.url precedence: navigating from an allowed site
+  //     (github.com) to a blocked page (youtube.com/watch?v=...) starts
+  //     pendingUrl=blocked.html while tab.url stays github.com until commit.
+  //     A racing tabs.onUpdated({ status: "loading" }) -> tick() or
+  //     pruneFocusResumes() must NOT erase focusResume, and tabs.onCreated with
+  //     url="about:blank" + pendingUrl=<blocked> must block immediately.
+  await setSettings({
+    backendUrl: "https://liveit.site",
+    token: "lv1_pending",
+    account: "pending@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: ["github.com"],
+      backendUrl: "https://liveit.site",
+      fetchedAt: Date.now(),
+    },
+  });
+  const pendingTab = {
+    id: 51,
+    url: "https://github.com/org/repo",
+    pendingUrl: "https://www.youtube.com/watch?v=exact123",
+    active: true,
+  };
+  mockTabs = [pendingTab];
+  const origTabUpdate = globalThis.browser.tabs.update;
+  globalThis.browser.tabs.update = async (id, props) => {
+    if (id === 51) pendingTab.pendingUrl = props.url;
+    return origTabUpdate(id, props);
+  };
+  webNavBeforeListener({
+    frameId: 0,
+    tabId: 51,
+    url: "https://www.youtube.com/watch?v=exact123",
+  });
+  tabUpdatedListener(51, { status: "loading" }, pendingTab);
+  await settle();
+  await settle();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:51"),
+    "https://www.youtube.com/watch?v=exact123",
+    "tick() during pending blocked.html navigation preserves exact resume URL",
+  );
+  await pruneFocusResumes();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:51"),
+    "https://www.youtube.com/watch?v=exact123",
+    "pruneFocusResumes() retains tab whose pendingUrl is blocked.html",
+  );
+  globalThis.browser.tabs.update = origTabUpdate;
+  const updatesBeforeCreated = tabUpdates.length;
+  tabCreatedListener({
+    id: 52,
+    url: "about:blank",
+    pendingUrl: "https://blocked.test/from-window-open",
+    active: false,
+  });
+  await settle();
+  await settle();
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforeCreated)
+      .some((u) => u.id === 52 && u.props.url.includes("domain=blocked.test")),
+    "tabs.onCreated enforces pendingUrl when initial tab.url is about:blank",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:52"),
+    "https://blocked.test/from-window-open",
+    "tabs.onCreated retains exact pendingUrl for resume",
+  );
+  mockTabs = null;
+
+  // 40. HTTP 401 on GET /api/focus/lock clears the dead token, cached day
+  //     summaries, and ephemeral resumes atomically so the dashboard auto-pairs;
+  //     a stale 401 never clears a token paired while the request was in flight.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_revoked_focus",
+    account: "revoked@example.com",
+  });
+  const revokedDay = dayKey();
+  await browser.storage.local.set({
+    [`liveit:day:${revokedDay}`]: {
+      day: revokedDay,
+      sites: {},
+      sessions: [],
+      lastSync: Date.now(),
+      changedAt: Date.now(),
+      summary: {
+        day: revokedDay,
+        total_seconds: 600,
+        remote_seconds: 600,
+        remote_opens: 2,
+        remote_sites: [],
+      },
+    },
+  });
+  await rememberFocusResume(55, "https://blocked.test/revoked-session");
+  const savedFetch401Focus = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      return {
+        ok: false,
+        status: 401,
+        text: async () => JSON.stringify({ detail: "Invalid or revoked device token" }),
+        json: async () => ({ detail: "Invalid or revoked device token" }),
+      };
+    }
+    return savedFetch401Focus(url, opts);
+  };
+  const lockAfter401 = await refreshFocusLock();
+  assert.strictEqual(lockAfter401.active, false, "401 releases focus lock");
+  assert.strictEqual(
+    (await getSettings()).token,
+    "",
+    "401 on /api/focus/lock clears revoked token so dashboard can re-pair",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:55"),
+    undefined,
+    "401 on /api/focus/lock clears ephemeral resume URLs",
+  );
+  assert.strictEqual(
+    (await readDay(revokedDay)).summary,
+    undefined,
+    "401 on /api/focus/lock drops cached cross-device day summary",
+  );
+
+  // Stale 401 must not wipe a freshly paired token.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_old_focus_tok",
+    account: "stale@example.com",
+  });
+  let releaseStaleFocus401 = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      await new Promise((resolve) => {
+        releaseStaleFocus401 = resolve;
+      });
+      return {
+        ok: false,
+        status: 401,
+        text: async () => JSON.stringify({ detail: "revoked" }),
+        json: async () => ({ detail: "revoked" }),
+      };
+    }
+    return savedFetch401Focus(url, opts);
+  };
+  const staleFocusP = refreshFocusLock();
+  await settle();
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_new_focus_tok",
+    account: "stale@example.com",
+  });
+  invalidateFocusRefresh();
+  releaseStaleFocus401();
+  await staleFocusP;
+  assert.strictEqual(
+    (await getSettings()).token,
+    "lv1_new_focus_tok",
+    "stale 401 on /api/focus/lock never clears a freshly paired token",
+  );
+  globalThis.fetch = savedFetch401Focus;
+
+  // 41. Overnight laptop sleep across midnight (>5m gap): flush caps to
+  //     yesterday's lastSeen, so the new day's visit MUST count opens = 1
+  //     instead of showing 0 visits.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_sleep_midnight",
+    account: "sleep@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  idleStateValue = "active";
+  windowFocused = true;
+  activeUrl = "https://overnight-sleep.example/docs";
+  fakeNow = Date.parse("2099-09-01T23:45:00");
+  await start("overnight-sleep.example", "overnight-sleep.example", "Work");
+  fakeNow = Date.parse("2099-09-01T23:50:00");
+  await tick();
+  fakeNow = Date.parse("2099-09-02T08:00:00"); // 8h10m overnight sleep
+  await tick();
+  await settle();
+  const sleepDay2 = await readDay("2099-09-02");
+  assert.strictEqual(
+    sleepDay2.sites["overnight-sleep.example"]?.opens,
+    1,
+    "waking on the next morning after overnight sleep counts 1 visit on Day 2",
+  );
+  assert.strictEqual(
+    (await readCurrent())?.countsOpen,
+    true,
+    "Day 2 session after overnight sleep carries countsOpen=true",
+  );
+  await flush();
+
+  // 42. Focus locks discovered via FOCUS_ALARM or liveit-pair enforce ALL open
+  //     tabs (including background tabs and secondary windows), not only the
+  //     single active tab.
+  const savedFetchAllTabs = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("/api/focus/lock")) {
+      const body = {
+        active: true,
+        label: "Remote focus",
+        remaining_seconds: 600,
+        allowed_domains: ["allowed.test"],
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }
+    return savedFetchAllTabs(url, opts);
+  };
+  mockTabs = [
+    { id: 60, url: "https://allowed.test/", active: true },
+    { id: 61, url: "https://bg-youtube.example/watch?v=9", active: false },
+  ];
+  const updatesBeforeAlarm = tabUpdates.length;
+  alarmListener({ name: "liveit:focus" });
+  await settle();
+  await settle();
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforeAlarm)
+      .some((u) => u.id === 61 && u.props.url.includes("bg-youtube.example")),
+    "FOCUS_ALARM enforces already-open background tabs when a remote lock activates",
+  );
+  const updatesBeforePair = tabUpdates.length;
+  mockTabs = [
+    { id: 62, url: "https://liveit.site/app/browser", active: true },
+    { id: 63, url: "https://bg-social.example/feed", active: false },
+  ];
+  await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: {
+          backendUrl: "https://liveit.site",
+          token: "lv1_pair_alltabs",
+          account: "alltabs@example.com",
+        },
+      },
+      { id: "mock-ext-id", tab: { id: 62 }, url: "https://liveit.site/app/browser", frameId: 0 },
+      resolve,
+    );
+  });
+  await settle();
+  await settle();
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforePair)
+      .some((u) => u.id === 63 && u.props.url.includes("bg-social.example")),
+    "liveit-pair enforces background tabs when an active focus lock exists",
+  );
+  globalThis.fetch = savedFetchAllTabs;
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://liveit.site",
+      fetchedAt: Date.now(),
+    },
+  });
+
+  // 43. onStartup prunes orphaned resumes without wiping freshly restored
+  //     blocked tabs.
+  await rememberFocusResume(70, "https://youtube.com/watch?v=restored");
+  await rememberFocusResume(71, "https://orphan.example/gone");
+  mockTabs = [
+    {
+      id: 70,
+      url: "chrome-extension://mock/blocked.html?domain=youtube.com",
+      active: true,
+    },
+  ];
+  startupListener();
+  await settle();
+  await settle();
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:70"),
+    "https://youtube.com/watch?v=restored",
+    "onStartup preserves resume URL for a restored blocked tab",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:71"),
+    undefined,
+    "onStartup still prunes orphaned resume entries",
+  );
+  mockTabs = null;
+
+  // 44. normalizeDomain / domainMatches support *.host wildcards and bracketed
+  //     or bare IPv6 literals while still rejecting path-bearing entries.
+  assert.strictEqual(domainMatches("github.com", "*.github.com"), true);
+  assert.strictEqual(domainMatches("gist.github.com", "*.github.com"), true);
+  assert.strictEqual(domainMatches("github.com", "*.github.com/other"), false);
+  assert.strictEqual(domainMatches("[::1]", "[::1]:8180"), true);
+  assert.strictEqual(domainMatches("[::1]", "::1"), true);
+
+  // 45. Unpacked dev loopback auto-pairing: allowed on declared 7180/8180 ports
+  //     ONLY when unpaired AND manifest declares those localhost host_permissions.
+  await setSettings({
+    backendUrl: "https://liveit.site",
+    token: "",
+    account: "",
+  });
+  manifestHostPermissions = ["http://localhost:8180/*", "https://*.liveit.site/*"];
+  const devCsSettings = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-get-settings" },
+      { id: "mock-ext-id", tab: { id: 80 }, url: "http://localhost:8180/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.deepStrictEqual(
+    devCsSettings.devLoopbackPorts,
+    ["8180"],
+    "unpacked unpaired build exposes manifest-declared dev loopback ports",
+  );
+  const devPairOk = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: { token: "lv1_dev_pair", account: "dev@example.com" },
+      },
+      { id: "mock-ext-id", tab: { id: 80 }, url: "http://localhost:8180/app/browser", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(devPairOk.ok, true, "unpacked unpaired dev origin pairs cleanly");
+  assert.strictEqual(devPairOk.backendUrl, "http://localhost:8180");
+
+  // Once paired to hosted liveit.site, localhost:8180 is rejected again.
+  await setSettings({
+    backendUrl: "https://liveit.site",
+    token: "lv1_hosted_tok",
+    account: "hosted@example.com",
+  });
+  const hostedCsSettings = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-get-settings" },
+      { id: "mock-ext-id", tab: { id: 80 }, url: "http://localhost:8180/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.deepStrictEqual(
+    hostedCsSettings.devLoopbackPorts,
+    [],
+    "paired hosted build exposes zero dev loopback ports",
+  );
+  const hostedLocalPair = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: { token: "lv1_hijack", account: "evil@example.com" },
+      },
+      { id: "mock-ext-id", tab: { id: 80 }, url: "http://localhost:8180/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    hostedLocalPair.ok,
+    false,
+    "localhost cannot hijack an extension already paired with hosted liveit.site",
+  );
+
+  // Release build (no localhost host_permissions): rejected even when unpaired.
+  await setSettings({
+    backendUrl: "https://liveit.site",
+    token: "",
+    account: "",
+  });
+  manifestHostPermissions = ["https://liveit.site/*"];
+  const releaseLocalPair = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: { token: "lv1_release_dev", account: "dev@example.com" },
+      },
+      { id: "mock-ext-id", tab: { id: 80 }, url: "http://localhost:8180/app", frameId: 0 },
+      resolve,
+    );
+  });
+  assert.strictEqual(
+    releaseLocalPair.ok,
+    false,
+    "store release build without localhost host_permissions refuses localhost pairing",
+  );
+
+  // 46. Auto-update deferral during active focus / open blocked.html tabs:
+  //     markUpdateReady() must NOT call runtime.reload() while focus is active
+  //     or blocked tabs are still open, then applies on SYNC_ALARM once clear.
+  reloadCalls = 0;
+  await setSettings({ autoUpdate: true, token: "", account: "" });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Focus",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: [],
+      backendUrl: "https://liveit.site",
+      fetchedAt: Date.now(),
+    },
+  });
+  mockTabs = [
+    {
+      id: 90,
+      url: "chrome-extension://mock/blocked.html?domain=youtube.com",
+      active: true,
+    },
+  ];
+  await markUpdateReady();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.strictEqual(
+    reloadCalls,
+    0,
+    "auto-update defers reload while focus lock is active",
+  );
+  assert.strictEqual(
+    await getUpdateReady(),
+    true,
+    "deferred update stays flagged as ready",
+  );
+  // Lock ends, but blocked.html tab is still releasing -> still defer.
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: false,
+      label: "Focus",
+      endsAtEpochMs: null,
+      allowedDomains: [],
+      backendUrl: "https://liveit.site",
+      fetchedAt: Date.now(),
+    },
+  });
+  alarmListener({ name: "liveit:sync" });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.strictEqual(
+    reloadCalls,
+    0,
+    "auto-update keeps deferring while a blocked.html tab is still open",
+  );
+  // Once blocked tabs have released, SYNC_ALARM applies the deferred update.
+  mockTabs = [{ id: 90, url: "https://www.youtube.com/watch?v=exact123", active: true }];
+  alarmListener({ name: "liveit:sync" });
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  assert.strictEqual(
+    reloadCalls,
+    1,
+    "deferred auto-update applies once focus ends and no blocked tabs remain",
   );
   mockTabs = null;
 

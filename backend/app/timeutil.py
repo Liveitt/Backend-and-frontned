@@ -42,7 +42,7 @@ def set_client_today(raw: str | None) -> Token:
         except ValueError:
             parsed = None
         else:
-            if abs((parsed - date.today()).days) <= _MAX_DAY_SKEW:
+            if abs((parsed - utcnow().date()).days) <= _MAX_DAY_SKEW:
                 value = parsed
     return _client_today.set(value)
 

@@ -1,7 +1,14 @@
 import { useState, type FocusEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import type { HeatCell, Heatmap as HeatmapData } from "../types";
-import { formatMinutes, formatNumber, pad, parseDay, shortDate } from "../utils";
+import {
+  formatMinutes,
+  formatNumber,
+  localTodayIso,
+  pad,
+  parseDay,
+  shortDate,
+} from "../utils";
 
 const GREENS = [
   "#282420",
@@ -64,7 +71,7 @@ export function Heatmap({
   today?: string;
 }) {
   const [tip, setTip] = useState<Tip | null>(null);
-  const todayIso = today ?? new Date().toLocaleDateString("en-CA");
+  const todayIso = today ?? localTodayIso();
 
   const showTip = (
     event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>,

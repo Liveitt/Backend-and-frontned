@@ -36,7 +36,7 @@ build-ui:
 run: build-ui
 	test -x backend/.venv/bin/python || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -q -r backend/requirements.txt
-	cd backend && .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env --no-server-header --no-access-log
+	cd backend && if [ -f ../.env ]; then .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --env-file ../.env --no-server-header --no-access-log; else .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8180 --no-server-header --no-access-log; fi
 
 # Build the UI, mirror it into backend/dist, then deploy the linked
 # FastAPI Cloud app from the repository root. `make live` is an alias.

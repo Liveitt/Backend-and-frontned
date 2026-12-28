@@ -380,16 +380,24 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20_000) {
 }
 
 function normalizeDomain(value) {
-  return String(value || "")
+  let domain = String(value || "")
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .split("/")[0]
     .split("?")[0]
-    .split("#")[0]
-    .split(":")[0]
+    .split("#")[0];
+  if (domain.startsWith("[")) {
+    const close = domain.indexOf("]");
+    if (close !== -1) domain = domain.slice(0, close + 1);
+  } else if (domain.indexOf(":") === domain.lastIndexOf(":")) {
+    domain = domain.split(":")[0];
+  }
+  domain = domain
+    .replace(/^\*\./, "")
     .replace(/^www\./, "")
-    .replace(/\.$/, "");
+    .replace(/\.+$/, "");
+  return domain === "::1" ? "[::1]" : domain;
 }
 
 function domainMatches(host, allowed) {
@@ -528,8 +536,15 @@ async function refreshFocusLockInner(epoch) {
       };
     } else if (response.status === 401) {
       // The token is invalid/rotated: release the block so the user is not
-      // trapped, and let the dashboard re-pair. Any other 4xx/5xx (a proxy,
-      // a WAF, a backend hiccup) must not drop an active block.
+      // trapped, clear the dead token atomically so the dashboard re-pairs,
+      // and drop cached cross-device summaries and ephemeral resume URLs.
+      // Any other 4xx/5xx (a proxy, a WAF, a backend hiccup) must not drop
+      // an active block.
+      if (await clearTokenIfMatches(settings.token)) {
+        await clearAllFocusResumes();
+        await clearDaySummaries();
+        void updateBadge().catch(() => {});
+      }
       next = {
         active: false,
         label: "Focus",
@@ -710,7 +725,8 @@ async function pruneFocusResumes() {
     for (const tab of tabs || []) {
       if (
         tab?.id != null &&
-        isFocusBlockedPageUrl(tab.url || tab.pendingUrl || "")
+        (isFocusBlockedPageUrl(tab.url || "") ||
+          isFocusBlockedPageUrl(tab.pendingUrl || ""))
       ) {
         blockedTabIds.add(tab.id);
       }
@@ -832,6 +848,22 @@ async function enforceFocus(tabId, url) {
  */
 function enforceFocusQueued(tabId, url) {
   return enqueue(() => enforceFocus(tabId, url));
+}
+
+async function enforceAllOpenTabs() {
+  // Enforce every open tab, not only the active one: already-open background
+  // tabs and secondary windows kept playing/loading blocked sites until touched.
+  const tabs = await ext.tabs.query({});
+  for (const tab of tabs || []) {
+    const url = tab?.pendingUrl || tab?.url;
+    if (tab?.id != null && url) {
+      try {
+        await enforceFocus(tab.id, url);
+      } catch {
+        /* tab closed or cannot be updated; keep enforcing remaining tabs */
+      }
+    }
+  }
 }
 
 async function readCurrent() {
@@ -1322,18 +1354,17 @@ async function tick() {
   let resumedHost = null;
 
   if (current && dayKey(new Date(current.start)) !== today) {
-    // The visit continues across midnight: book the time split, then
-    // restart it on the new day without counting a second "open" for a
-    // site the person never left (same rule as the missed-alarm gap).
-    // If the screen is locked, close at lastSeen so locked time does not
-    // spill into the new day.
-    resumedHost = current.domain;
+    // The visit continues across midnight only when the screen is not locked
+    // and the worker did not sleep past the 5-minute flush cap. Otherwise
+    // flush() caps the visit onto yesterday's lastSeen, so morning activity on
+    // the new day is a fresh visit and must count its open.
+    const rolloverNow = Date.now();
     const rolloverIdle = await idleState();
-    await flush(
-      rolloverIdle === "locked"
-        ? current.lastSeen || current.start
-        : Date.now(),
-    );
+    const lastSeen = current.lastSeen || current.start;
+    if (rolloverIdle !== "locked" && rolloverNow - lastSeen <= 300_000) {
+      resumedHost = current.domain;
+    }
+    await flush(rolloverIdle === "locked" ? lastSeen : rolloverNow);
     // Do not await the network here: this runs inside the tracking queue.
     if (epoch === trackingEpoch) {
       void syncDay(dayKey(new Date(current.start))).catch(() => {});
@@ -1356,12 +1387,10 @@ async function tick() {
     active: true,
     lastFocusedWindow: true,
   });
-  if (
-    focusTab?.id != null &&
-    (focusTab.url || focusTab.pendingUrl || "")
-  ) {
+  const focusUrl = focusTab?.pendingUrl || focusTab?.url || "";
+  if (focusTab?.id != null && focusUrl) {
     try {
-      if (await enforceFocus(focusTab.id, focusTab.url || focusTab.pendingUrl)) {
+      if (await enforceFocus(focusTab.id, focusUrl)) {
         return;
       }
     } catch {
@@ -2043,6 +2072,35 @@ async function applyPendingUpdate() {
   }
 }
 
+async function hasFocusActivityForUpdate() {
+  try {
+    const focus = await peekFocusLock();
+    if (focus?.active) return true;
+  } catch {
+    /* storage unavailable */
+  }
+  try {
+    const tabs = await ext.tabs.query({});
+    return (tabs || []).some(
+      (tab) =>
+        isFocusBlockedPageUrl(tab?.url || "") ||
+        isFocusBlockedPageUrl(tab?.pendingUrl || ""),
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function maybeApplyAutoUpdate() {
+  const settings = await getSettings();
+  if (!settings.autoUpdate) return false;
+  if (!(await getUpdateReady())) return false;
+  // Never tear down open blocked.html tabs or wipe session resume URLs while
+  // focus mode is active or paused tabs are still waiting to release.
+  if (await hasFocusActivityForUpdate()) return false;
+  return applyPendingUpdate();
+}
+
 async function markUpdateReady() {
   updateReady = true;
   try {
@@ -2055,8 +2113,7 @@ async function markUpdateReady() {
   } catch {
     /* storage unavailable */
   }
-  const settings = await getSettings();
-  if (settings.autoUpdate) await applyPendingUpdate();
+  await maybeApplyAutoUpdate();
 }
 
 async function checkForExtensionUpdate() {
@@ -2184,7 +2241,11 @@ ext.runtime.onInstalled.addListener((details) => {
   // must not surface as an unhandled rejection in the worker log.
   void ensureAlarms().catch(() => {});
   void pruneDays().catch(() => {});
-  void getFocusLock(true).catch(() => {});
+  void getFocusLock(true)
+    .then((focus) => {
+      if (focus?.active) return enqueue(() => enforceAllOpenTabs());
+    })
+    .catch(() => {});
   // Push whatever is already on disk immediately, so a freshly installed
   // extension fills the dashboard without waiting for the first alarm.
   void scheduleSync().catch(() => {});
@@ -2199,13 +2260,18 @@ ext.runtime.onInstalled.addListener((details) => {
 ext.runtime.onStartup.addListener(() => {
   void ensureAlarms().catch(() => {});
   void pruneDays().catch(() => {});
-  void getFocusLock(true).catch(() => {});
+  void getFocusLock(true)
+    .then((focus) => {
+      if (focus?.active) return enqueue(() => enforceAllOpenTabs());
+    })
+    .catch(() => {});
   void checkForExtensionUpdate().catch(() => undefined);
   // Browser launch: close the stored open session at its last tick BEFORE
   // any sync runs, otherwise the first upload counts the time the browser
-  // was closed.
+  // was closed. Prune instead of wiping all resumes so any session-restored
+  // blocked tabs that fired before onStartup keep their exact resume URLs.
   enqueue(async () => {
-    await clearAllFocusResumes();
+    await pruneFocusResumes();
     const current = await readCurrent();
     if (current) await flush(current.lastSeen || current.start);
     await tick();
@@ -2231,11 +2297,17 @@ ext.alarms.onAlarm.addListener((alarm) => {
     void syncUnsyncedDays().catch(() => {});
     void pruneDays().catch(() => {});
     enqueue(() => pruneFocusResumes()).catch(() => {});
+    void maybeApplyAutoUpdate().catch(() => undefined);
   }
   if (alarm.name === FOCUS_ALARM) {
     // Keep the network fetch off the tracking queue so a slow or offline
     // backend cannot stall tab switches or cached focus blocks for 10 s.
     void getFocusLock(true)
+      .then((focus) => {
+        if (focus?.active) {
+          return enqueue(() => enforceAllOpenTabs()).catch(() => {});
+        }
+      })
       .catch(() => undefined)
       .finally(() => {
         scheduleTick();
@@ -2248,8 +2320,9 @@ ext.alarms.onAlarm.addListener((alarm) => {
 
 ext.tabs.onActivated.addListener(() => scheduleTick());
 ext.tabs.onCreated.addListener((tab) => {
-  if (tab.id != null && (tab.url || tab.pendingUrl)) {
-    enforceFocusQueued(tab.id, tab.url || tab.pendingUrl).catch(() => {});
+  const url = tab.pendingUrl || tab.url;
+  if (tab.id != null && url) {
+    enforceFocusQueued(tab.id, url).catch(() => {});
   }
   scheduleTick();
 });
@@ -2258,7 +2331,7 @@ function handleTabReplaced(removedTabId, addedTabId) {
     await moveFocusResume(removedTabId, addedTabId);
     try {
       const tab = await ext.tabs.get(addedTabId);
-      const url = tab?.url || tab?.pendingUrl;
+      const url = tab?.pendingUrl || tab?.url;
       if (url) await enforceFocus(addedTabId, url);
     } catch {
       /* tab closed before it could be read */
@@ -2269,8 +2342,8 @@ function handleTabReplaced(removedTabId, addedTabId) {
 ext.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) {
     enforceFocusQueued(tabId, changeInfo.url).catch(() => {});
-  } else if (changeInfo.status === "complete" && tab?.url) {
-    enforceFocusQueued(tabId, tab.url).catch(() => {});
+  } else if (changeInfo.status === "complete" && (tab?.pendingUrl || tab?.url)) {
+    enforceFocusQueued(tabId, tab.pendingUrl || tab.url).catch(() => {});
   }
   scheduleTick();
 });
@@ -2308,15 +2381,19 @@ if (ext.webNavigation?.onTabReplaced?.addListener) {
   });
 }
 
-ext.windows.onFocusChanged.addListener((windowId) => {
-  if (windowId === ext.windows.WINDOW_ID_NONE) {
-    enqueue(() => flush()).catch(() => {});
-  } else {
-    scheduleTick();
-  }
-});
+if (ext.windows?.onFocusChanged?.addListener) {
+  ext.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId === ext.windows.WINDOW_ID_NONE) {
+      enqueue(() => flush()).catch(() => {});
+    } else {
+      scheduleTick();
+    }
+  });
+}
 
-ext.idle.onStateChanged.addListener(() => scheduleTick());
+if (ext.idle?.onStateChanged?.addListener) {
+  ext.idle.onStateChanged.addListener(() => scheduleTick());
+}
 
 function isForeignExtensionSender(sender) {
   return Boolean(
@@ -2333,7 +2410,27 @@ function isContentScriptSender(sender) {
   return Boolean(sender?.tab);
 }
 
-function isTrustedBridgeSender(sender, settings, allowAnyPath = false) {
+const DEV_LOOPBACK_PORTS = ["7180", "8180"];
+
+function declaredDevLoopbackPorts() {
+  try {
+    const hosts = ext.runtime.getManifest?.()?.host_permissions || [];
+    return DEV_LOOPBACK_PORTS.filter(
+      (port) =>
+        hosts.includes(`http://localhost:${port}/*`) ||
+        hosts.includes(`http://127.0.0.1:${port}/*`),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function isTrustedBridgeSender(
+  sender,
+  settings,
+  allowAnyPath = false,
+  allowDevPair = false,
+) {
   if (typeof sender?.frameId === "number" && sender.frameId !== 0) {
     return false;
   }
@@ -2360,12 +2457,24 @@ function isTrustedBridgeSender(sender, settings, allowAnyPath = false) {
   if (host.endsWith(".fastapicloud.dev") || host.endsWith(".liveit.site")) {
     return false;
   }
+  const portOf = (url) =>
+    url.port || (url.protocol === "https:" ? "443" : "80");
+  // Unpacked dev builds declare localhost/127.0.0.1 dev ports in host_permissions
+  // (stripped from all store zips). Allow initial pairing from those ports ONLY
+  // while the extension is unpaired, never when already paired with hosted.
+  if (
+    allowDevPair &&
+    !settings?.token &&
+    parsed.protocol === "http:" &&
+    isLoopbackHost(host) &&
+    declaredDevLoopbackPorts().includes(portOf(parsed))
+  ) {
+    return true;
+  }
   if (!settings?.backendUrl) return false;
   try {
     const backend = new URL(settings.backendUrl);
     if (parsed.origin === backend.origin) return true;
-    const portOf = (url) =>
-      url.port || (url.protocol === "https:" ? "443" : "80");
     return (
       isLoopbackHost(host) &&
       isLoopbackHost(backend.hostname.toLowerCase()) &&
@@ -2408,7 +2517,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "liveit-extension-status") {
     getSettings().then(
       (settings) => {
-        if (fromContentScript && !isTrustedBridgeSender(_sender, settings)) {
+        if (
+          fromContentScript &&
+          !isTrustedBridgeSender(_sender, settings, false, true)
+        ) {
           sendResponse(null);
           return;
         }
@@ -2433,7 +2545,10 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     void (async () => {
       try {
         const previous = await getSettings();
-        if (fromContentScript && !isTrustedBridgeSender(_sender, previous)) {
+        if (
+          fromContentScript &&
+          !isTrustedBridgeSender(_sender, previous, false, true)
+        ) {
           sendResponse({ ok: false, reason: "unauthorized" });
           return;
         }
@@ -2490,13 +2605,9 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         void (async () => {
           await scheduleSync();
-          await getFocusLock(true);
-          const [tab] = await ext.tabs.query({
-            active: true,
-            lastFocusedWindow: true,
-          });
-          if (tab?.id != null && (tab.url || tab.pendingUrl)) {
-            await enforceFocusQueued(tab.id, tab.url || tab.pendingUrl);
+          const focus = await getFocusLock(true);
+          if (focus?.active) {
+            await enqueue(() => enforceAllOpenTabs());
           }
         })().catch(() => undefined);
       } catch (error) {
@@ -2557,21 +2668,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       // start/stop/allowlist changes always fetch post-mutation lock state.
       invalidateFocusRefresh();
       const focus = await getFocusLock(true);
-      await enqueue(async () => {
-        // Enforce every open tab, not only the active one: already-open
-        // background tabs kept playing/loading blocked sites until touched.
-        const tabs = await ext.tabs.query({});
-        for (const tab of tabs) {
-          const url = tab.url || tab.pendingUrl;
-          if (tab.id != null && url) {
-            try {
-              await enforceFocus(tab.id, url);
-            } catch {
-              /* tab closed or cannot be updated; keep enforcing remaining tabs */
-            }
-          }
-        }
-      });
+      await enqueue(() => enforceAllOpenTabs());
       return { ok: true, active: Boolean(focus?.active) };
     })().then(
       sendResponse,
@@ -2617,10 +2714,18 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     getSettings().then(
       (settings) =>
         sendResponse(
-          // Content scripts (the bridge) only need the backend origin to
-          // decide whether a page is trusted. Never hand the device token
-          // to an isolated world that posts messages to the page.
-          fromContentScript ? { backendUrl: settings.backendUrl } : settings,
+          // Content scripts (the bridge) only need the backend origin (plus
+          // manifest-declared dev loopback ports while unpaired) to decide
+          // whether a page is trusted. Never hand the device token to an
+          // isolated world that posts messages to the page.
+          fromContentScript
+            ? {
+                backendUrl: settings.backendUrl,
+                devLoopbackPorts: settings.token
+                  ? []
+                  : declaredDevLoopbackPorts(),
+              }
+            : settings,
         ),
       () => sendResponse(null),
     );
@@ -2681,7 +2786,7 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           void getFocusLock(true).catch(() => undefined);
         }
       } else if (next.autoUpdate && (await getUpdateReady())) {
-        void applyPendingUpdate().catch(() => undefined);
+        void maybeApplyAutoUpdate().catch(() => undefined);
       }
       sendResponse(next);
     })().catch(() => {

@@ -166,9 +166,11 @@ export function PatternPanel({
               )}.`
             : ""}
           {patterns.days_since_last !== null
-            ? ` Last used ${patterns.days_since_last} day${
-                patterns.days_since_last === 1 ? "" : "s"
-              } ago.`
+            ? patterns.days_since_last === 0
+              ? " Last used today."
+              : ` Last used ${patterns.days_since_last} day${
+                  patterns.days_since_last === 1 ? "" : "s"
+                } ago.`
             : ""}
         </p>
       )}

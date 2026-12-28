@@ -12,6 +12,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Globe2 } from "lucide-react";
 import { Segmented } from "./Segmented";
 import { useApi } from "../hooks";
+import { useExtensionSync } from "../extension";
 import type { BrowserReport } from "../types";
 import { formatMinutes, formatNumber } from "../utils";
 
@@ -45,6 +46,7 @@ function AverageDayTip({ active, payload, label }: any) {
 export function AverageDay() {
   const [days, setDays] = useState("30");
   const report = useApi<BrowserReport>(`/browser?days=${days}&light=1`);
+  useExtensionSync(report.reload);
   const data = report.data;
 
   const summary = data?.summary;

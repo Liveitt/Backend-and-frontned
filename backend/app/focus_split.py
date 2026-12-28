@@ -255,7 +255,12 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             for day, apps in apps_by_day.items()
         }
         focus_by_key: dict[tuple[date, int], int] = defaultdict(int)
-        days_with_sessions: set[date] = set()
+        # Only a day with its own AppSession rows (session.day == slice_day)
+        # should reclassify all 24 hours; a day that only received a
+        # cross-midnight spillover from the previous day must keep its own
+        # phone-derived HourlyStat focus for untouched hours.
+        days_with_own_sessions: set[date] = set()
+        spill_hours: set[tuple[date, int]] = set()
         for session_day, package, start, end in db.execute(
             select(
                 AppSession.day,
@@ -269,13 +274,19 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             )
             focus_session = is_focus_app(package, category, allowed)
             for slice_day, hour, value in hour_slices(start, end):
-                days_with_sessions.add(slice_day)
+                if slice_day == session_day:
+                    days_with_own_sessions.add(slice_day)
+                else:
+                    spill_hours.add((slice_day, hour))
                 if focus_session:
                     focus_by_key[(slice_day, hour)] += value
         for row in hourly_rows:
-            # Days without sessions keep the phone's own split — there is
-            # nothing to reclassify from.
-            if row.day in days_with_sessions:
+            # Days without own sessions keep the phone's own split on
+            # untouched hours; only spilled hours are adjusted from sessions.
+            if (
+                row.day in days_with_own_sessions
+                or (row.day, row.hour) in spill_hours
+            ):
                 row.focus_minutes = min(
                     60, focus_by_key.get((row.day, row.hour), 0)
                 )

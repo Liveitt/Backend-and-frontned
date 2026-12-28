@@ -39,7 +39,9 @@ function portOf(url) {
   return url.port || (url.protocol === "https:" ? "443" : "80");
 }
 
-async function isTrustedPage() {
+const DEV_PAIR_COMMANDS = new Set(["liveit-extension-status", "liveit-pair"]);
+
+async function isTrustedPage(commandType = "") {
   const host = window.location.hostname.toLowerCase();
   if (HOSTED_HOSTS.has(host)) return true;
   if (host.endsWith(".fastapicloud.dev") || host.endsWith(".liveit.site")) {
@@ -49,6 +51,7 @@ async function isTrustedPage() {
   // settings change in Options (or a transient service-worker wake error)
   // takes effect immediately without requiring a full page reload.
   let configuredOrigin = "";
+  let devLoopbackPorts = [];
   try {
     const value = await ext.runtime.sendMessage({
       type: "liveit-get-settings",
@@ -56,16 +59,29 @@ async function isTrustedPage() {
     configuredOrigin = value?.backendUrl
       ? new URL(value.backendUrl).origin
       : "";
+    if (Array.isArray(value?.devLoopbackPorts)) {
+      devLoopbackPorts = value.devLoopbackPorts;
+    }
   } catch {
     return false;
   }
-  if (!configuredOrigin) return false;
   let page;
   try {
     page = new URL(window.location.origin);
   } catch {
     return false;
   }
+  // Unpacked dev builds expose manifest-declared loopback dev ports only while
+  // unpaired, allowing initial auto-pairing without weakening hosted installs.
+  if (
+    DEV_PAIR_COMMANDS.has(commandType) &&
+    page.protocol === "http:" &&
+    isLoopbackHost(page.hostname.toLowerCase()) &&
+    devLoopbackPorts.includes(portOf(page))
+  ) {
+    return true;
+  }
+  if (!configuredOrigin) return false;
   if (page.origin === configuredOrigin) return true;
   // A self-hosted backend paired with the dashboard may be reached through
   // any loopback alias, but only on the paired backend's own port. Another
@@ -123,7 +139,7 @@ window.addEventListener("message", async (event) => {
   const appScoped = path === "/app" || path.startsWith("/app/");
   if (!appScoped && type !== "liveit-unpair") return;
 
-  if (!(await isTrustedPage())) return;
+  if (!(await isTrustedPage(type))) return;
 
   if (event.data?.type === "liveit-extension-status") {
     ext.runtime

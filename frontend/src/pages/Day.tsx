@@ -31,6 +31,7 @@ import { SoonTag } from "../components/SoonTag";
 import { PageSkeleton, ErrorState } from "../components/States";
 import { WaitingHero } from "./Setup";
 import { useApi } from "../hooks";
+import { useExtensionSync } from "../extension";
 import type { BrowserReport, ReportResponse } from "../types";
 import {
   formatMinutes,
@@ -71,6 +72,7 @@ export function DayPage() {
   const [showAll, setShowAll] = useState(false);
   const report = useApi<ReportResponse>("/report?days=1");
   const browserReport = useApi<BrowserReport>("/browser?days=1");
+  useExtensionSync(browserReport.reload);
   // Projections need a run of past days; the one-day reports above only hold
   // today, which made the forecast just repeat today's value.
   const phoneTrend = useApi<ReportResponse>(
@@ -90,6 +92,13 @@ export function DayPage() {
   }
 
   const data = report.data;
+  // A desktop focus timer session creates a DailyStat with focus_minutes > 0,
+  // which makes /api/report return has_data=true even with zero phone usage.
+  // Gate the Android phone view on actual phone usage so desktop focus blocks
+  // never hide laptop browsing analytics.
+  const phoneHasData =
+    data.has_data &&
+    (data.summary.total_phone_minutes > 0 || data.apps.length > 0);
   const header = (
     <PageHeader
       eyebrow={`Today · ${new Date().toLocaleDateString("en-US", {
@@ -99,7 +108,7 @@ export function DayPage() {
       })}`}
       title="Today"
       subtitle={
-        data.has_data
+        phoneHasData
           ? "Today's usage — app time, reels, opens and the hours you used most."
           : "Today's browsing — minutes and check-ins per site, hostnames only."
       }
@@ -201,7 +210,11 @@ export function DayPage() {
   }
 
   const pTrend = phoneTrend.data;
-  const pTrendData = pTrend?.has_data ? pTrend : null;
+  const pTrendData =
+    pTrend?.has_data &&
+    (pTrend.summary.total_phone_minutes > 0 || pTrend.apps.length > 0)
+      ? pTrend
+      : null;
   const pToday = pTrendData?.today ?? localTodayIso();
   const phoneProjection = trailingAverage(
     pTrendData?.daily ?? [],
@@ -254,7 +267,7 @@ export function DayPage() {
       ? `${String(summary.peak_hour).padStart(2, "0")}:00`
       : null;
 
-  if (!data.has_data && !browserReport.data) {
+  if (!phoneHasData && !browserReport.data) {
     if (browserReport.error) {
       return (
         <ErrorState
@@ -268,7 +281,7 @@ export function DayPage() {
   // If today has no rows yet, wait for the 30-day trend before falling back to
   // the "waiting for first sync" screen so existing history does not flash empty.
   if (
-    !data.has_data &&
+    !phoneHasData &&
     !browserReport.data?.has_data &&
     !bTrend &&
     browserTrend.loading
@@ -277,7 +290,7 @@ export function DayPage() {
   }
 
   if (
-    !data.has_data &&
+    !phoneHasData &&
     !browserReport.data?.has_data &&
     !bTrend?.has_data
   ) {
@@ -322,7 +335,7 @@ export function DayPage() {
     );
   }
 
-  if (!data.has_data) {
+  if (!phoneHasData) {
     const bTotal = bSummary?.total_minutes ?? 0;
     const bShareDay = (bdata?.summary?.active_daily_avg_minutes ?? 0) / 14.4;
     const bShare = bTotal > 0 ? (bdata?.domains ?? []).slice(0, 7).map((site) => ({

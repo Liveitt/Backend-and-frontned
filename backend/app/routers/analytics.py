@@ -1,12 +1,11 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
-from ..database import gather, get_db
+from ..database import gather
 from ..focus_split import focus_session_hourly
 from ..models import AppUsage, DailyStat, FocusSession, HourlyStat
 from ..timeutil import client_today
@@ -15,7 +14,7 @@ router = APIRouter(prefix="/api", tags=["analytics"])
 
 
 @router.get("/analytics")
-def analytics(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db)) -> dict:
+def analytics(days: int = Query(30, ge=1, le=365)) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
     previous_start = start - timedelta(days=days)

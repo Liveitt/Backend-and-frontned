@@ -4,10 +4,12 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from ..core.validation import NoNulModel
 
 from ..database import get_db
 from ..focus_split import (
@@ -73,7 +75,7 @@ def _derived_hourly_focus(
     return hourly
 
 
-class AppPayload(BaseModel):
+class AppPayload(NoNulModel):
     package: str = Field(min_length=1, max_length=180)
     # Display names can be longer than the storage width; truncate on write
     # instead of rejecting the whole day's sync.
@@ -85,13 +87,13 @@ class AppPayload(BaseModel):
     reels: int = Field(default=0, ge=0, le=1_000_000)
 
 
-class HourlyPayload(BaseModel):
+class HourlyPayload(NoNulModel):
     hour: int = Field(ge=0, le=23)
     focus_minutes: int = Field(default=0, ge=0, le=1440)
     screen_minutes: int = Field(default=0, ge=0, le=1440)
 
 
-class SessionPayload(BaseModel):
+class SessionPayload(NoNulModel):
     package: str = Field(min_length=1, max_length=180)
     app_name: str = Field(default="App", max_length=253)
     start: datetime
@@ -104,7 +106,7 @@ class SessionPayload(BaseModel):
         return local_naive(value)
 
 
-class UsagePayload(BaseModel):
+class UsagePayload(NoNulModel):
     day: date | None = None
     screen_minutes: int | None = Field(default=None, ge=0, le=1440)
     focus_minutes: int | None = Field(default=None, ge=0, le=1440)
@@ -276,6 +278,7 @@ def ingest_usage(
         else {}
     )
 
+    hourly_count = 0
     if payload.hourly is not None:
         # Replace the day's hour buckets with the phone's event-derived view.
         db.execute(
@@ -287,6 +290,7 @@ def ingest_usage(
         db.flush()
         # One bucket per hour: duplicate hours would break the unique index.
         buckets = {bucket.hour: bucket for bucket in payload.hourly}
+        hourly_count = len(buckets)
         for hour in sorted(buckets):
             bucket = buckets[hour]
             focus_minutes = (
@@ -440,7 +444,7 @@ def ingest_usage(
         "focus_app_minutes": focus_app_minutes,
         "screen_minutes": screen,
         "phone_minutes": raw_screen,
-        "hourly_buckets": len(payload.hourly or []),
-        "sessions": len(payload.sessions or []),
+        "hourly_buckets": hourly_count,
+        "sessions": len(valid_sessions),
         "score": stat.score,
     }

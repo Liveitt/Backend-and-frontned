@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import {
   Activity,
@@ -196,36 +197,38 @@ export function Sidebar() {
         />
       </nav>
 
-      {moreOpen && (
-        <>
-          <button
-            type="button"
-            className="mobile-more-backdrop"
-            aria-label="Close menu"
-            onClick={() => setMoreOpen(false)}
-          />
-          <div className="mobile-more-sheet" role="menu" aria-label="All pages">
-            <span className="nav-section-label">Explore</span>
-            {EXPLORE.map((item) => (
-              <SidebarLink key={item.to} item={item} pillId="nav-pill-sheet" />
-            ))}
-            <span className="nav-section-label">Account</span>
-            <SidebarLink
-              item={{ to: "/app/setup", label: "Setup", icon: Wrench, end: false }}
-              pillId="nav-pill-sheet"
+      {moreOpen &&
+        createPortal(
+          <>
+            <button
+              type="button"
+              className="mobile-more-backdrop"
+              aria-label="Close menu"
+              onClick={() => setMoreOpen(false)}
             />
-            <SidebarLink
-              item={{
-                to: "/app/settings",
-                label: "Settings",
-                icon: Settings2,
-                end: false,
-              }}
-              pillId="nav-pill-sheet"
-            />
-          </div>
-        </>
-      )}
+            <div className="mobile-more-sheet" role="menu" aria-label="All pages">
+              <span className="nav-section-label">Explore</span>
+              {EXPLORE.map((item) => (
+                <SidebarLink key={item.to} item={item} pillId="nav-pill-sheet" />
+              ))}
+              <span className="nav-section-label">Account</span>
+              <SidebarLink
+                item={{ to: "/app/setup", label: "Setup", icon: Wrench, end: false }}
+                pillId="nav-pill-sheet"
+              />
+              <SidebarLink
+                item={{
+                  to: "/app/settings",
+                  label: "Settings",
+                  icon: Settings2,
+                  end: false,
+                }}
+                pillId="nav-pill-sheet"
+              />
+            </div>
+          </>,
+          document.body,
+        )}
 
       <div className="sidebar-foot">
         <DonateLink

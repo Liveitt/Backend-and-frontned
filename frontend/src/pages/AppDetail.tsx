@@ -5,7 +5,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Segmented } from "../components/Segmented";
 import { AppIcon } from "../components/AppIcon";
 import { AnalysisBlock } from "../components/AnalysisBlock";
-import { PageSkeleton } from "../components/States";
+import { ErrorState, PageSkeleton } from "../components/States";
 import { useApi } from "../hooks";
 import type { AppAnalysis } from "../types";
 
@@ -13,12 +13,9 @@ export function AppDetailPage() {
   const params = useParams<{ package: string }>();
   const [days, setDays] = useState("30");
 
-  let packageName = params.package ?? "";
-  try {
-    packageName = decodeURIComponent(packageName);
-  } catch {
-    /* keep the raw segment */
-  }
+  // React Router already URI-decodes route params once; a second decode
+  // would corrupt package names containing literal `%XX` sequences.
+  const packageName = params.package ?? "";
 
   const analysis = useApi<AppAnalysis>(
     packageName
@@ -35,6 +32,10 @@ export function AppDetailPage() {
 
   if (analysis.loading && !analysis.data) {
     return <PageSkeleton />;
+  }
+
+  if (analysis.error && !analysis.data && analysis.errorStatus !== 404) {
+    return <ErrorState message={analysis.error} onRetry={analysis.reload} />;
   }
 
   if (!analysis.data) {
@@ -65,7 +66,11 @@ export function AppDetailPage() {
           />
         </div>
         <div className="card empty-app-card">
-          <p>{analysis.error ?? "No usage recorded for this app."}</p>
+          <p>
+            {analysis.errorStatus === 404
+              ? `No usage recorded for this app in the last ${days} days.`
+              : (analysis.error ?? "No usage recorded for this app.")}
+          </p>
           <div className="empty-app-actions">
             <button
               type="button"

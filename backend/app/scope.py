@@ -214,7 +214,7 @@ def device_from_token(
         # revoke every device token and every browser session for the account.
         db.execute(
             update(Device)
-            .where(Device.user_id == device.user_id)
+            .where(Device.user_id == device.user_id, Device.revoked.is_(False))
             .values(revoked=True, revoked_reason="device_mismatch")
         )
         db.execute(
@@ -260,7 +260,8 @@ _DEVICE_ERRORS = {
     "device-required": "Device identifier required",
     "device-mismatch": (
         "Device mismatch. All device tokens and browser sessions for this "
-        "account were revoked. Sign in with Google and create new device tokens."
+        "account were revoked. Sign in with Google and reconnect your browser "
+        "extension."
     ),
 }
 

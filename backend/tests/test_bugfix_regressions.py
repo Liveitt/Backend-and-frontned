@@ -1374,6 +1374,441 @@ class BugfixRegressionsTest(unittest.TestCase):
         after = self.client.get("/api/metrics/summary?days=13").json()["totals"]
         self.assertEqual(after["paired_devices"], before["paired_devices"])
 
+    def test_activity_and_browser_do_not_deadlock_queue_pool(self) -> None:
+        """Parent handlers must not hold a QueuePool connection across gather()."""
+        import inspect
+
+        from app.routers import activity as activity_router
+        from app.routers import browser as browser_router
+
+        self.assertNotIn("db", inspect.signature(activity_router.activity).parameters)
+        self.assertNotIn(
+            "db", inspect.signature(browser_router.browser_report).parameters
+        )
+        r_act = self.client.get("/api/activity?range=week")
+        r_br = self.client.get("/api/browser?days=7")
+        self.assertEqual(r_act.status_code, 200, r_act.text)
+        self.assertEqual(r_br.status_code, 200, r_br.text)
+
+    def test_yesterday_spill_does_not_wipe_today_sessionless_hourly_focus(
+        self,
+    ) -> None:
+        """A cross-midnight spill from yesterday must not wipe today's untouched HourlyStat hours."""
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.social",
+                        app_name="Social",
+                        category="Social",
+                        minutes=60,
+                    ),
+                    AppSession(
+                        user_id=self.user_id,
+                        day=yesterday,
+                        package="com.example.social",
+                        app_name="Social",
+                        start=datetime.combine(yesterday, time(23, 30)),
+                        end=datetime.combine(today, time(0, 30)),
+                        minutes=60,
+                    ),
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=today,
+                        hour=10,
+                        focus_minutes=45,
+                        screen_minutes=60,
+                    ),
+                ]
+            )
+            db.commit()
+
+        day_body = self.client.get(f"/api/day/{today.isoformat()}").json()
+        self.assertEqual(day_body["hourly"][10]["focus"], 45)
+
+        act_body = self.client.get("/api/activity?range=week").json()
+        cells = {
+            (row["date"], row["hour"]): row
+            for row in act_body["heatmap"]["hours"]
+        }
+        self.assertEqual(cells[(today.isoformat(), 10)]["value"], 45)
+        self.assertEqual(cells[(today.isoformat(), 10)]["screen"], 15)
+
+        with SessionLocal() as db:
+            recompute_daily_stats(db, self.user_id)
+            row = db.scalar(
+                select(HourlyStat).where(
+                    HourlyStat.user_id == self.user_id,
+                    HourlyStat.day == today,
+                    HourlyStat.hour == 10,
+                )
+            )
+            self.assertIsNotNone(row)
+            self.assertEqual(row.focus_minutes, 45)
+
+    def test_read_cache_excludes_export_and_ignores_unauth_writes(self) -> None:
+        from app.core import middleware
+        from app.main import _read_cache
+
+        self.assertIn("/api/export", middleware._SENSITIVE_PREFIXES)
+        _read_cache.clear()
+        self.assertEqual(self.client.get("/api/export?days=7").status_code, 200)
+        self.assertEqual(len(_read_cache), 0)
+
+        self.assertEqual(self.client.get("/api/apps?days=7").status_code, 200)
+        self.assertGreater(len(_read_cache), 0)
+
+        # An anonymous 401 POST must not wipe authenticated users' cached reads.
+        anon = TestClient(app)
+        self.assertEqual(
+            anon.post("/api/goals", json={"title": "blocked"}).status_code, 401
+        )
+        self.assertGreater(len(_read_cache), 0)
+
+        # An authenticated write must still invalidate the cache.
+        self.assertEqual(
+            self.client.post("/api/goals", json={"title": "real"}).status_code,
+            201,
+        )
+        self.assertEqual(len(_read_cache), 0)
+
+    def test_streamed_http2_body_over_limit_returns_413(self) -> None:
+        import asyncio
+
+        from app.core.middleware import MAX_REQUEST_BYTES
+
+        session_cookie = self.client.cookies.get("liveit_session")
+        big_payload = (
+            b'{"message":"' + (b"x" * (MAX_REQUEST_BYTES + 10_000)) + b'"}'
+        )
+
+        async def run_request() -> int:
+            sent = False
+
+            async def receive():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {
+                        "type": "http.request",
+                        "body": big_payload,
+                        "more_body": False,
+                    }
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            status_code = 0
+
+            async def send(message):
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    status_code = message["status"]
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "2",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/api/feedback",
+                "raw_path": b"/api/feedback",
+                "query_string": b"",
+                "headers": [
+                    (b"host", b"testserver"),
+                    (b"content-type", b"application/json"),
+                    (b"cookie", f"liveit_session={session_cookie}".encode()),
+                ],
+                "client": ("127.0.0.1", 12345),
+                "server": ("testserver", 80),
+            }
+            await app(scope, receive, send)
+            return status_code
+
+        self.assertEqual(asyncio.run(run_request()), 413)
+
+    def test_late_night_count_never_exceeds_window_days(self) -> None:
+        today = date.today()
+        start7 = today - timedelta(days=6)
+        with SessionLocal() as db:
+            db.add(
+                HourlyStat(
+                    user_id=self.user_id,
+                    day=start7,
+                    hour=1,
+                    focus_minutes=0,
+                    screen_minutes=20,
+                )
+            )
+            for offset in range(7):
+                db.add(
+                    HourlyStat(
+                        user_id=self.user_id,
+                        day=start7 + timedelta(days=offset),
+                        hour=23,
+                        focus_minutes=0,
+                        screen_minutes=20,
+                    )
+                )
+            db.commit()
+
+        ins = self.client.get("/api/insights?days=7").json()
+        pat = self.client.get("/api/patterns?days=7").json()
+        self.assertEqual(ins["summary"]["late_night_nights"], 7)
+        self.assertEqual(pat["patterns"]["late_night_nights"], 7)
+        for item in ins["insights"]:
+            self.assertNotIn("8 of 7", item["detail"])
+
+    def test_one_minute_focus_session_at_235930_returns_updated_stat_without_phantom_row(
+        self,
+    ) -> None:
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        response = self.client.post(
+            "/api/focus-sessions",
+            json={
+                "minutes": 1,
+                "label": "Midnight sprint",
+                "started_at": f"{yesterday.isoformat()}T23:59:30",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        body = response.json()
+        self.assertGreaterEqual(body["focus_minutes"], 1)
+        self.assertGreater(body["score"], 0)
+        with SessionLocal() as db:
+            y_stat = db.scalar(
+                select(DailyStat).where(
+                    DailyStat.user_id == self.user_id,
+                    DailyStat.day == yesterday,
+                )
+            )
+            self.assertIsNone(y_stat)
+
+    def test_nul_bytes_in_text_inputs_rejected_with_422(self) -> None:
+        self.assertEqual(
+            self.client.post(
+                "/api/feedback",
+                json={"message": "ok", "email": "a\x00b@example.com"},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/feedback", json={"message": "hi\x00there"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/goals", json={"title": "bad\x00goal"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/devices", json={"name": "bad\x00device"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.patch(
+                "/api/profile", json={"name": "bad\x00name"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.get("/api/browser?domain=bad%00.com").status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.get("/api/apps/com.bad%00app/analysis").status_code,
+            422,
+        )
+
+    def test_browser_clean_domain_strips_userinfo_merges_www_and_caps_day_seconds(
+        self,
+    ) -> None:
+        today = date.today().isoformat()
+        # Userinfo on loopback must not bypass _is_private_domain; www. and
+        # apex entries must merge instead of silently overwriting.
+        r1 = self.client.post(
+            "/api/ingest/browser",
+            headers=self.device_headers,
+            json={
+                "day": today,
+                "sites": [
+                    {
+                        "domain": "http://user:pass@127.0.0.1:8080/secret",
+                        "label": "Local",
+                        "minutes": 5,
+                        "seconds": 300,
+                        "opens": 1,
+                    },
+                    {
+                        "domain": "www.github.com",
+                        "label": "GitHub",
+                        "minutes": 20,
+                        "seconds": 1200,
+                        "opens": 5,
+                    },
+                    {
+                        "domain": "github.com",
+                        "label": "GitHub",
+                        "minutes": 10,
+                        "seconds": 600,
+                        "opens": 3,
+                    },
+                ],
+            },
+        )
+        self.assertEqual(r1.status_code, 200, r1.text)
+        body1 = r1.json()
+        self.assertEqual(body1["sites"], 1)
+        self.assertEqual(body1["summary"]["total_seconds"], 1800)
+        self.assertEqual(body1["summary"]["opens"], 8)
+
+        # Total seconds across sites on a single day are capped at 86,400.
+        r2 = self.client.post(
+            "/api/ingest/browser",
+            headers=self.device_headers,
+            json={
+                "day": today,
+                "sites": [
+                    {
+                        "domain": f"site{i}.example",
+                        "label": f"Site {i}",
+                        "minutes": 1000,
+                        "seconds": 60_000,
+                        "opens": 1,
+                    }
+                    for i in range(3)
+                ],
+            },
+        )
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertLessEqual(r2.json()["summary"]["total_seconds"], 86_400)
+
+    def test_apps_popular_month_not_truncated_by_short_range(self) -> None:
+        today = date.today()
+        with SessionLocal() as db:
+            db.add_all(
+                [
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=today - timedelta(days=20),
+                        package="com.example.heavy",
+                        app_name="Heavy",
+                        category="Social",
+                        minutes=500,
+                    ),
+                    AppUsage(
+                        user_id=self.user_id,
+                        day=today,
+                        package="com.example.light",
+                        app_name="Light",
+                        category="Social",
+                        minutes=10,
+                    ),
+                ]
+            )
+            db.commit()
+        body = self.client.get("/api/apps?days=7").json()
+        self.assertEqual(body["popular"]["month"]["package"], "com.example.heavy")
+        self.assertEqual(body["popular"]["week"]["package"], "com.example.light")
+
+    def test_profile_allows_punycode_tld_and_ingest_reports_stored_counts(
+        self,
+    ) -> None:
+        r_prof = self.client.patch(
+            "/api/profile",
+            json={"focus_allowed_domains": ["example.xn--p1ai", "bad!host"]},
+        )
+        self.assertEqual(r_prof.status_code, 200, r_prof.text)
+        self.assertEqual(
+            r_prof.json()["focus_allowed_domains"], ["example.xn--p1ai"]
+        )
+
+        today = date.today().isoformat()
+        r_ing = self.client.post(
+            "/api/ingest/usage",
+            headers=self.device_headers,
+            json={
+                "day": today,
+                "apps": [
+                    {
+                        "package": "com.example.work",
+                        "app_name": "Work",
+                        "category": "Productivity",
+                        "minutes": 30,
+                    }
+                ],
+                "hourly": [
+                    {"hour": 10, "focus_minutes": 30, "screen_minutes": 30},
+                    {"hour": 10, "focus_minutes": 30, "screen_minutes": 30},
+                ],
+                "sessions": [
+                    {
+                        "package": "com.example.work",
+                        "app_name": "Work",
+                        "start": f"{today}T10:00:00",
+                        "end": f"{today}T10:30:00",
+                        "minutes": 30,
+                    },
+                    {
+                        "package": "com.android.camera",
+                        "app_name": "Camera",
+                        "start": f"{today}T11:00:00",
+                        "end": f"{today}T11:05:00",
+                        "minutes": 5,
+                    },
+                ],
+            },
+        )
+        self.assertEqual(r_ing.status_code, 200, r_ing.text)
+        self.assertEqual(r_ing.json()["hourly_buckets"], 1)
+        self.assertEqual(r_ing.json()["sessions"], 1)
+
+    def test_device_mismatch_preserves_previously_revoked_reason(self) -> None:
+        from app.scope import device_from_token
+
+        old_raw = f"lv1_old_{uuid.uuid4().hex}"
+        active_raw = f"lv1_act_{uuid.uuid4().hex}"
+        with SessionLocal() as db:
+            old_dev = Device(
+                user_id=self.user_id,
+                name="Old",
+                token_hash=hash_token(old_raw),
+                token_hint="lv1_old…",
+                revoked=True,
+                revoked_reason="revoked_by_user",
+            )
+            active_dev = Device(
+                user_id=self.user_id,
+                name="Active",
+                token_hash=hash_token(active_raw),
+                token_hint="lv1_act…",
+                device_id="orig-device",
+                expires_at=utcnow() + timedelta(days=1),
+                revoked=False,
+            )
+            db.add_all([old_dev, active_dev])
+            db.commit()
+            old_id, active_id = old_dev.id, active_dev.id
+
+        with SessionLocal() as db:
+            user, _dev, reason = device_from_token(db, active_raw, "other-dev")
+            self.assertIsNone(user)
+            self.assertEqual(reason, "device-mismatch")
+
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Device, old_id).revoked_reason, "revoked_by_user")
+            self.assertEqual(
+                db.get(Device, active_id).revoked_reason, "device_mismatch"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

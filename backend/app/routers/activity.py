@@ -2,12 +2,12 @@ from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
-from ..database import gather, get_db
+from ..database import SessionLocal, gather
 from ..focus_split import (
     focus_package_set,
     focus_session_hourly,
@@ -265,11 +265,11 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
     ).all():
         category_by_day[row.day][row.package] = row.category
     focus_by_day: dict[date, list[int]] = defaultdict(lambda: [0] * 24)
-    # Days with any session slices use the session-derived focus; days without
-    # them must keep the phone's own hourly focus instead of reading zero.
-    # Derive the set from actual slices so a session ending exactly at midnight
-    # does not mark the next day as having sessions and wipe its focus to zero.
-    days_with_sessions: set[date] = set()
+    # Only days with their own session slices reclassify all 24 hours; a day
+    # that only received a cross-midnight spillover from the previous day must
+    # keep the phone's own hourly focus on untouched hours.
+    days_with_own_sessions: set[date] = set()
+    spill_hours: set[tuple[date, int]] = set()
     for session in sessions:
         category = category_by_day.get(session.day, {}).get(
             session.package, "Other"
@@ -279,7 +279,10 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
         # credit the right day and keep every whole minute.
         for slice_day, hour, minutes in hour_slices(session.start, session.end):
             if start <= slice_day <= today:
-                days_with_sessions.add(slice_day)
+                if slice_day == session.day:
+                    days_with_own_sessions.add(slice_day)
+                else:
+                    spill_hours.add((slice_day, hour))
                 if focus_session:
                     focus_by_day[slice_day][hour] += minutes
 
@@ -307,7 +310,10 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             stat = by_key.get((day, hour))
             phone = stat.screen_minutes if stat else 0
             manual = manual_by_day[day][hour]
-            if day in days_with_sessions:
+            if (
+                day in days_with_own_sessions
+                or (day, hour) in spill_hours
+            ):
                 session_focus = min(60, focus_by_day[day][hour])
                 value = session_focus + manual
                 screen = max(0, phone - session_focus)
@@ -424,11 +430,15 @@ def activity(
     range_: str = Query(
         "four", alias="range", pattern="^(four|year|month|week)$"
     ),
-    db: Session = Depends(get_db),
 ) -> dict:
     today = client_today()
-    profile = _profile(db)
-    allowed = focus_package_set(profile)
+    # Close the profile lookup session before entering gather() so the request
+    # never holds a QueuePool connection while waiting for worker threads.
+    with SessionLocal() as db:
+        profile = _profile(db)
+        allowed = focus_package_set(profile)
+        goal_minutes = profile.daily_focus_goal
+        screen_budget = profile.screen_budget
     if range_ == "week":
         start = today - timedelta(days=6)
         heatmap_reader = lambda session: _week_heatmap(session, today, allowed)
@@ -445,7 +455,7 @@ def activity(
     today_summary, stats, heatmap, apps = gather(
         lambda session: _today_summary(session, today),
         lambda session: _range_stats(
-            session, start, today, today, profile.daily_focus_goal
+            session, start, today, today, goal_minutes
         ),
         heatmap_reader,
         lambda session: _app_rows(session, today, allowed),
@@ -455,8 +465,8 @@ def activity(
         "range": range_,
         "today": today_summary,
         "stats": stats,
-        "goal_minutes": profile.daily_focus_goal,
-        "screen_budget": profile.screen_budget,
+        "goal_minutes": goal_minutes,
+        "screen_budget": screen_budget,
         "heatmap": heatmap,
         "apps": apps,
         "max_app_minutes": max((app["minutes"] for app in apps), default=0),

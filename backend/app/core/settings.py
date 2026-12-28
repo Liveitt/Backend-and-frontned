@@ -126,6 +126,7 @@ class Settings:
 
     TRUSTED_HOSTS: tuple[str, ...]
     TRUST_PROXY_HEADERS: bool
+    TRUST_CF_HEADERS: bool
 
     CORS_ORIGINS: tuple[str, ...]
     CORS_ALLOW_HEADERS: tuple[str, ...]
@@ -194,6 +195,7 @@ def _load() -> Settings:
         LOG_SLOW_MS=_env_int("LOG_SLOW_MS", 800, 0),
         TRUSTED_HOSTS=_trusted_hosts(frontend_url, env, cors_origins),
         TRUST_PROXY_HEADERS=_env_bool("TRUST_PROXY_HEADERS", False),
+        TRUST_CF_HEADERS=_env_bool("TRUST_CF_HEADERS", False),
         CORS_ORIGINS=cors_origins,
         CORS_ALLOW_HEADERS=(
             "Content-Type",

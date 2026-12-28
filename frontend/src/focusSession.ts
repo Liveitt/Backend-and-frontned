@@ -71,13 +71,17 @@ export function focusLockMatchesPending(
   const lockLabel = String(lock.label || "").trim();
   const pendingLabel = String(pending.label || "").trim();
   if (lockLabel && pendingLabel && lockLabel !== pendingLabel) return false;
+  // Only compare relative remaining time while the lock is still active (> 0).
+  // Expired locks always report `remaining_seconds: 0`, and flush runs after
+  // `pending.endAt` (`expectedRemaining === 0`), so checking `>= 0` turned
+  // `Math.abs(0 - 0) <= 120_000` into a rubber-stamp for stale expired locks.
   if (
     typeof lock.remaining_seconds === "number" &&
     Number.isFinite(lock.remaining_seconds) &&
-    lock.remaining_seconds >= 0
+    lock.remaining_seconds > 0
   ) {
     const expectedRemaining = Math.max(0, pending.endAt - now);
-    const lockRemaining = Math.max(0, lock.remaining_seconds * 1000);
+    const lockRemaining = lock.remaining_seconds * 1000;
     return Math.abs(lockRemaining - expectedRemaining) <= 120_000;
   }
   return Math.abs(lock.ends_at_epoch_ms - pending.endAt) <= 120_000;

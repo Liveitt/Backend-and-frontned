@@ -39,16 +39,24 @@ function send(message) {
 }
 
 function normalizeDomain(value) {
-  return String(value || "")
+  let domain = String(value || "")
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .split("/")[0]
     .split("?")[0]
-    .split("#")[0]
-    .split(":")[0]
+    .split("#")[0];
+  if (domain.startsWith("[")) {
+    const close = domain.indexOf("]");
+    if (close !== -1) domain = domain.slice(0, close + 1);
+  } else if (domain.indexOf(":") === domain.lastIndexOf(":")) {
+    domain = domain.split(":")[0];
+  }
+  domain = domain
+    .replace(/^\*\./, "")
     .replace(/^www\./, "")
-    .replace(/\.$/, "");
+    .replace(/\.+$/, "");
+  return domain === "::1" ? "[::1]" : domain;
 }
 
 function domainMatches(host, candidate) {
@@ -90,7 +98,7 @@ function dashboardFor(url) {
 function urlForDomain(item) {
   const raw = String(item || "").trim();
   if (!raw || /[\s/?#@\\]/.test(raw)) return "";
-  const host = raw.toLowerCase();
+  const host = raw.toLowerCase().replace(/^\*\./, "");
   const loopback = loopbackHosts.has(host) || host.endsWith(".localhost");
   const authority = host === "::1" ? "[::1]" : host;
   try {

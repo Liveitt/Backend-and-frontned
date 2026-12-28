@@ -1,12 +1,11 @@
 from collections import defaultdict
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
-from ..database import gather, get_db
+from ..database import gather
 from ..focus_split import focus_package_set, hour_slices, is_focus_app
 from ..models import AppSession, AppUsage, DailyStat, HourlyStat, Profile
 from ..scope import ensure_profile
@@ -107,6 +106,8 @@ def _late_apps(
     late_set: set[int],
     late_start: int = 22,
     late_end: int = 6,
+    *,
+    start: date | None = None,
 ) -> list[dict]:
     buckets: dict[str, dict] = {}
     wraps = late_end <= late_start
@@ -141,7 +142,9 @@ def _late_apps(
                 )
                 break
             cursor = slice_end
-        bucket["nights"].add(night_day or session.day)
+        resolved = night_day or session.day
+        if start is None or resolved >= start:
+            bucket["nights"].add(resolved)
     rows = [
         {
             "package": bucket["package"],
@@ -158,7 +161,6 @@ def _late_apps(
 @router.get("/insights")
 def insights(
     days: int = Query(7, ge=7, le=90),
-    db: Session = Depends(get_db),
 ) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
@@ -255,20 +257,24 @@ def insights(
         if row.hour in hour_minutes:
             hour_minutes[row.hour] += row.screen_minutes
             if row.screen_minutes > 0:
-                late_night_days.add(
+                night_day = (
                     row.day - timedelta(days=1)
                     if wraps and row.hour < late_end
                     else row.day
                 )
+                if night_day >= start:
+                    late_night_days.add(night_day)
     for row in previous_hourly:
         if row.hour in previous_hour_minutes:
             previous_hour_minutes[row.hour] += row.screen_minutes
             if row.screen_minutes > 0:
-                previous_late_night_days.add(
+                night_day = (
                     row.day - timedelta(days=1)
                     if wraps and row.hour < late_end
                     else row.day
                 )
+                if night_day >= previous_start:
+                    previous_late_night_days.add(night_day)
 
     late_total = sum(hour_minutes.values())
     previous_late_total = sum(previous_hour_minutes.values())
@@ -627,7 +633,9 @@ def insights(
                 }
                 for hour in late_order
             ],
-            "apps": _late_apps(sessions, late_set, late_start, late_end),
+            "apps": _late_apps(
+                sessions, late_set, late_start, late_end, start=start
+            ),
         },
         "habits": {
             "screen_budget": budget,

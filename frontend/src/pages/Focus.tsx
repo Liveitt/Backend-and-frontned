@@ -228,8 +228,8 @@ export function FocusPage() {
   );
 
   const setFocusLock = useCallback(
-    (active: boolean, seconds = 0) => {
-      lockQueue.current = lockQueue.current
+    (active: boolean, seconds = 0): Promise<FocusLockResponse | null> => {
+      const task = lockQueue.current
         .catch(() => undefined)
         .then(() =>
           api<FocusLockResponse>("/focus/lock", {
@@ -241,17 +241,21 @@ export function FocusPage() {
             }),
           }),
         )
-        .then(() => {
+        .then((result) => {
           refreshExtensionFocus();
           // The focus-lock-changed event below is also delivered to this
           // page's own listener, which reloads `lock`. Calling lock.reload()
           // here as well fired two identical GETs on every start/stop, so the
           // dispatch is the single reload trigger.
           window.dispatchEvent(new Event("liveit:focus-lock-changed"));
+          return result;
         })
         .catch(() => {
           toast("Could not update the focus lock");
+          return null;
         });
+      lockQueue.current = task;
+      return task;
     },
     [technique.name, toast],
   );
@@ -535,8 +539,13 @@ export function FocusPage() {
       setPaused(true);
       return;
     }
-    if (phase === "focus" && platform.isDesktop) {
-      if (extensionBlocked) {
+    const remaining =
+      secondsLeft <= 0
+        ? (phase === "focus" ? technique.focus : technique.break) * 60
+        : secondsLeft;
+
+    if (phase === "focus") {
+      if (platform.isDesktop && extensionBlocked) {
         if (extension.status === "missing") {
           toast("Install the browser extension before starting focus");
           navigate("/app/extension");
@@ -546,27 +555,48 @@ export function FocusPage() {
       if (starting.current) return;
       starting.current = true;
       const gen = ++startGeneration.current;
-      let link: "paired" | "missing" | "error";
+      // Ask while still inside the Start click gesture (before any await) so
+      // browsers with strict gesture requirements actually show the prompt.
       try {
-        link = await ensureExtensionPaired(user?.email ?? null);
+        if (
+          typeof Notification !== "undefined" &&
+          Notification.permission === "default"
+        ) {
+          void Notification.requestPermission();
+        }
+      } catch {
+        /* unsupported platform */
+      }
+      let locked: FocusLockResponse | null = null;
+      try {
+        if (platform.isDesktop) {
+          const link = await ensureExtensionPaired(user?.email ?? null);
+          if (gen !== startGeneration.current) return;
+          if (link !== "paired") {
+            toast(
+              link === "missing"
+                ? "Install the browser extension before starting focus"
+                : "Could not connect the browser extension. Try again from the extension page.",
+            );
+            navigate("/app/extension");
+            return;
+          }
+        }
+        // Confirm the server focus lock before running the countdown or
+        // storing a pending block: if PUT /focus/lock fails, running locally
+        // with no server lock would leave the block unenforced and make
+        // background flush drop the completed session on navigation/reload.
+        locked = await setFocusLock(true, remaining);
       } finally {
         starting.current = false;
       }
-      if (gen !== startGeneration.current) return;
-      if (link !== "paired") {
-        toast(
-          link === "missing"
-            ? "Install the browser extension before starting focus"
-            : "Could not connect the browser extension. Try again from the extension page.",
-        );
-        navigate("/app/extension");
+      if (gen !== startGeneration.current) {
+        if (locked?.active) void setFocusLock(false);
         return;
       }
+      if (!locked?.active) return;
     }
-    const remaining =
-      secondsLeft <= 0
-        ? (phase === "focus" ? technique.focus : technique.break) * 60
-        : secondsLeft;
+
     if (secondsLeft <= 0) setSecondsLeft(remaining);
     const resuming = paused;
     if (phase === "focus") {
@@ -587,29 +617,16 @@ export function FocusPage() {
     }
     clearPausedFocus();
     setPaused(false);
+    resumeChecked.current = true;
     lockWasActive.current = false;
     endAt.current = Date.now() + remaining * 1000;
     if (phase === "focus") {
-      void setFocusLock(true, remaining);
       pendingStored.current = rememberPendingFocus({
         endAt: endAt.current,
         minutes: technique.focus,
         label: technique.name,
         startedAt: startedAt.current ?? Date.now(),
       });
-      // Ask while the user is clicking Start — a real gesture, so the
-      // browser shows its prompt instead of silently blocking us. If the
-      // prompt is declined, completions fall back to the in-page toast.
-      try {
-        if (
-          typeof Notification !== "undefined" &&
-          Notification.permission === "default"
-        ) {
-          void Notification.requestPermission();
-        }
-      } catch {
-        /* unsupported platform */
-      }
     }
     setRunning(true);
   };

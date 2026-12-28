@@ -37,6 +37,7 @@ export function BrowserDayDetail({
   report: BrowserReport;
   onClose: () => void;
 }) {
+  const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   const onCloseRef = useRef(onClose);
@@ -44,7 +45,13 @@ export function BrowserDayDetail({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseRef.current();
+      if (event.key !== "Escape") return;
+      const modals = document.querySelectorAll("[data-modal-open]");
+      if (modals.length > 0 && modals[modals.length - 1] !== backdropRef.current) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      onCloseRef.current();
     };
     const focusBefore = document.activeElement as HTMLElement | null;
     lockBodyScroll();
@@ -68,6 +75,7 @@ export function BrowserDayDetail({
 
   return createPortal(
     <motion.div
+      ref={backdropRef}
       className="day-modal-backdrop"
       data-modal-open
       initial={{ opacity: 0 }}
@@ -210,8 +218,8 @@ export function BrowserDayDetail({
               </p>
             )}
             <p className="day-modal-note">
-              <Clock3 size={12} /> The total can exceed logged sessions: visits
-              shorter than a minute are counted but not listed.
+              <Clock3 size={12} /> The daily total can differ slightly from the
+              session sum when visits are rounded or capped.
             </p>
             <p className="day-modal-note">
               <Globe2 size={12} /> Hostnames only — Liveit never records full

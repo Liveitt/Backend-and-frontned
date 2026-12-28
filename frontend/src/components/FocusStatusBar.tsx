@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Flame, ShieldCheck } from "lucide-react";
 import { useApi } from "../hooks";
@@ -27,15 +27,16 @@ function remainingText(endsAt: number | null, now: number): string {
   const minutes = Math.floor((seconds % 3600) / 60);
   const rest = seconds % 60;
   if (hours > 0) {
-    return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+    return `${hours}h ${String(minutes).padStart(2, "0")}m left`;
   }
-  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")} left`;
 }
 
 export function FocusStatusBar() {
   const location = useLocation();
   const lock = useApi<FocusLockResponse>("/focus/lock");
   const [now, setNow] = useState(Date.now());
+  const reloadedDeadline = useRef<number | null>(null);
   // Anchor relative remaining_seconds to when this response was fetched so
   // cached /focus/lock hits never push the countdown forward by cache age.
   const deadline = useMemo(
@@ -49,6 +50,19 @@ export function FocusStatusBar() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [lock.data?.active]);
+
+  useEffect(() => {
+    if (!lock.data?.active || deadline == null) {
+      reloadedDeadline.current = null;
+      return;
+    }
+    // Refresh once as soon as the countdown hits zero instead of staying
+    // stuck on "ending…" until the 20-second poll fires.
+    if (now >= deadline && reloadedDeadline.current !== deadline) {
+      reloadedDeadline.current = deadline;
+      lock.reload();
+    }
+  }, [deadline, lock.data?.active, lock.reload, now]);
 
   useEffect(() => {
     // Poll even while the lock is off: focus can start on the Focus page or
@@ -77,7 +91,7 @@ export function FocusStatusBar() {
           <Flame size={11} /> {lock.data.label || "Focus"} is active
         </strong>
         <span>
-          {remainingText(deadline, now)} left · {apps} app
+          {remainingText(deadline, now)} · {apps} app
           {apps === 1 ? "" : "s"} and {sites} site{sites === 1 ? "" : "s"}{" "}
           exempt
         </span>

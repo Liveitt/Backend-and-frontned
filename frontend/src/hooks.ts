@@ -11,6 +11,7 @@ import { localTodayIso } from "./utils";
 interface ApiState<T> {
   data: T | null;
   error: string | null;
+  errorStatus: number | null;
   loading: boolean;
   /** Local epoch ms when `data` was fetched or mutated (preserves age across cache hits). */
   updatedAt: number | null;
@@ -185,6 +186,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
     path ? (cacheTime.get(path) ?? null) : null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [loading, setLoading] = useState(() =>
     path ? readInitialCached<T>(path) === null : false,
   );
@@ -231,6 +233,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
       setData(null);
       setUpdatedAt(null);
       setError(null);
+      setErrorStatus(null);
       setLoading(false);
       return;
     }
@@ -259,6 +262,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
       setLoading(true);
     }
     setError(null);
+    setErrorStatus(null);
 
     // A deploy restart, a cold start or a brief network blip can make one
     // request fail with a network error or a 5xx. Retry a few times with
@@ -296,6 +300,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
           // an error screen while the backend is briefly busy.
           if (cached !== null) return;
           setError(cause.message);
+          setErrorStatus(status);
         });
     };
     load(0);
@@ -316,5 +321,5 @@ export function useApi<T>(path: string | null): ApiState<T> {
     };
   }, [path, nonce, cacheEpoch]);
 
-  return { data, error, loading, updatedAt, reload, mutate };
+  return { data, error, errorStatus, loading, updatedAt, reload, mutate };
 }

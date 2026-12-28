@@ -2,10 +2,11 @@ import json
 import re
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from ..core.audit import audit
+from ..core.validation import NoNulModel
 from ..database import get_db
 from ..focus_split import recompute_daily_stats
 from ..models import Profile
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api", tags=["profile"])
 
 PACKAGE_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$")
 DOMAIN_PATTERN = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$"
 )
 
 
@@ -32,7 +33,7 @@ def clean_domain(value: str) -> str:
     return domain.removeprefix("www.").rstrip(".")
 
 
-class ProfileUpdate(BaseModel):
+class ProfileUpdate(NoNulModel):
     name: str | None = Field(default=None, max_length=80)
     handle: str | None = Field(default=None, max_length=80)
     daily_focus_goal: int | None = Field(default=None, ge=30, le=720)

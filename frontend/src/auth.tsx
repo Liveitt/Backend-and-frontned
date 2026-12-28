@@ -29,6 +29,7 @@ interface AuthValue {
   error: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  clearSession: () => void;
 }
 
 const AuthContext = createContext<AuthValue>({
@@ -37,6 +38,7 @@ const AuthContext = createContext<AuthValue>({
   error: null,
   refresh: async () => undefined,
   logout: async () => undefined,
+  clearSession: () => undefined,
 });
 
 export function useAuth() {
@@ -118,32 +120,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
+  const clearSession = useCallback(() => {
+    refreshSeq.current += 1;
+    unpairExtension();
+    // Pending and paused focus blocks belong to the session that recorded
+    // them. Leaving either behind could log into or cancel the focus lock
+    // of whichever account signs in next on this browser.
+    clearPendingFocus();
+    clearPausedFocus();
+    clearApiCache();
+    setApiCacheUser(null);
+    setUser(null);
+  }, []);
+
   useEffect(() => {
     void refresh();
-    const drop = () => {
-      refreshSeq.current += 1;
-      unpairExtension();
-      // Pending and paused focus blocks belong to the session that recorded
-      // them. Leaving either behind could log into or cancel the focus lock
-      // of whichever account signs in next on this browser.
-      clearPendingFocus();
-      clearPausedFocus();
-      clearApiCache();
-      setApiCacheUser(null);
-      setUser(null);
-    };
-    window.addEventListener("liveit:unauthorized", drop);
+    window.addEventListener("liveit:unauthorized", clearSession);
     return () => {
       refreshSeq.current += 1;
-      window.removeEventListener("liveit:unauthorized", drop);
+      window.removeEventListener("liveit:unauthorized", clearSession);
     };
-  }, [refresh]);
+  }, [clearSession, refresh]);
 
   const logout = useCallback(async () => {
-    const response = await fetch(`${API_BASE}/api/auth/logout`, {
-      method: "POST",
-      credentials: "include",
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/api/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      throw new Error(
+        "We couldn't reach Liveit. Check your connection and try again.",
+      );
+    }
     if (!response.ok && response.status !== 401) {
       let detail = "Could not sign out";
       try {
@@ -154,17 +164,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw new Error(detail);
     }
-    refreshSeq.current += 1;
-    unpairExtension();
-    clearPendingFocus();
-    clearPausedFocus();
-    clearApiCache();
-    setApiCacheUser(null);
-    setUser(null);
-  }, []);
+    clearSession();
+  }, [clearSession]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, refresh, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, error, refresh, logout, clearSession }}
+    >
       {children}
     </AuthContext.Provider>
   );

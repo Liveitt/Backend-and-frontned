@@ -340,7 +340,9 @@ class CrossUserSecurityTest(unittest.TestCase):
     def test_proxy_header_cannot_be_spoofed_to_reset_the_rate_limit(self) -> None:
         """The leftmost XFF entry is client-controlled and must be ignored."""
         original = middleware.settings
-        middleware.settings = types.SimpleNamespace(TRUST_PROXY_HEADERS=True)
+        middleware.settings = types.SimpleNamespace(
+            TRUST_PROXY_HEADERS=True, TRUST_CF_HEADERS=False
+        )
         try:
             scope = {
                 "type": "http",
@@ -356,12 +358,28 @@ class CrossUserSecurityTest(unittest.TestCase):
                 middleware._client_ips(scope), ["198.51.100.7"]
             )
 
+            # Without TRUST_CF_HEADERS, a spoofed CF-Connecting-IP must be
+            # ignored so an attacker cannot lock out an arbitrary victim IP.
             scope["headers"].append((b"cf-connecting-ip", b"192.0.2.5"))
             self.assertEqual(
                 middleware._client_ips(scope),
-                ["192.0.2.5", "198.51.100.7"],
+                ["198.51.100.7"],
             )
 
+            # With TRUST_CF_HEADERS enabled (Cloudflare-only deployment),
+            # CF-Connecting-IP identifies the client instead of Cloudflare's
+            # shared edge hop in X-Forwarded-For.
+            middleware.settings = types.SimpleNamespace(
+                TRUST_PROXY_HEADERS=True, TRUST_CF_HEADERS=True
+            )
+            self.assertEqual(
+                middleware._client_ips(scope),
+                ["192.0.2.5"],
+            )
+
+            middleware.settings = types.SimpleNamespace(
+                TRUST_PROXY_HEADERS=True, TRUST_CF_HEADERS=False
+            )
             scope["headers"] = [(b"x-forwarded-for", b"not-an-ip")]
             self.assertEqual(middleware._client_ips(scope), ["10.0.0.1"])
         finally:
