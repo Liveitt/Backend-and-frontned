@@ -2075,7 +2075,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
           },
           onUpdateAvailable: mkNoop(),
           getURL: (p) => `moz-extension://android/${p}`,
-          getManifest: () => ({ version: "1.0.19", host_permissions: [] }),
+          getManifest: () => ({ version: "1.0.20", host_permissions: [] }),
           id: "liveit-app@fastapicloud.dev",
         },
         alarms: {
@@ -2142,7 +2142,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     });
     assert.strictEqual(
       androidReply.version,
-      "1.0.19",
+      "1.0.20",
       "Firefox for Android background responds normally to messages",
     );
   }
@@ -2857,6 +2857,76 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   await settle();
   globalThis.fetch = originalFetch;
   mockTabs = null;
+  }
+
+  // 51. Bursts of rapid events coalesce into one pending tick, so a flood of
+  //     tab/update events cannot build a backlog that delays site attribution.
+  {
+    await settle();
+    const originalTick = globalThis.tick;
+    let tickCalls = 0;
+    globalThis.tick = async () => {
+      tickCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    };
+    assert.strictEqual(typeof globalThis.scheduleTick, "function");
+    globalThis.scheduleTick();
+    globalThis.scheduleTick();
+    globalThis.scheduleTick();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.strictEqual(
+      tickCalls,
+      1,
+      "three rapid scheduleTick calls run only one queued tick",
+    );
+    await settle();
+    globalThis.tick = originalTick;
+  }
+
+  // 52. Popup status polling only refreshes the focus lock when its cached
+  //     copy is stale, instead of hitting the endpoint every 2.5 seconds.
+  {
+    await setSettings({
+      backendUrl: "https://backend.test",
+      token: "lv1_status_throttle",
+      account: "status-throttle@example.com",
+    });
+    await browser.storage.local.set({
+      "liveit:focus": {
+        active: false,
+        label: "Focus",
+        endsAtEpochMs: null,
+        allowedDomains: [],
+        backendUrl: "https://backend.test",
+        fetchedAt: Date.now(),
+      },
+    });
+    await settle();
+    const savedFetch = globalThis.fetch;
+    let focusFetches = 0;
+    globalThis.fetch = async (url, options = {}) => {
+      if (String(url).includes("/api/focus/lock")) focusFetches += 1;
+      return savedFetch(url, options);
+    };
+    await status();
+    await settle();
+    assert.strictEqual(
+      focusFetches,
+      0,
+      "fresh cached focus lock avoids a network refresh during status polling",
+    );
+    storage.set("liveit:focus", {
+      ...storage.get("liveit:focus"),
+      fetchedAt: 1,
+    });
+    await status();
+    await settle();
+    assert.strictEqual(
+      focusFetches,
+      1,
+      "stale cached focus lock triggers one background refresh",
+    );
+    globalThis.fetch = savedFetch;
   }
 
   console.log("tracking tests passed");

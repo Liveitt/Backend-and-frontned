@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.19**: it builds on all fixes from
-1.0.3–1.0.18 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.20**: it builds on all fixes from
+1.0.3–1.0.19 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -30,8 +30,11 @@ updates defer while focus blocks are active; safer domain normalization and
 midnight rollover accounting), and 1.0.19's emergency-stop, update-safety and
 bridge-hardening fixes (instant local focus release, guarded manual update
 restart, view-source focus blocking, initial-route bridge gating, and pairing
-that enforces an active focus lock without waiting for sync).
-Upload 1.0.19 to both stores; existing installs keep syncing through the old
+that enforces an active focus lock without waiting for sync), and 1.0.20's
+tick coalescing and popup focus-poll throttling so bursts of browser events
+cannot delay tracking and an open popup does not query the lock endpoint every
+2.5 seconds.
+Upload 1.0.20 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -187,7 +190,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.19).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.20).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -290,8 +293,8 @@ policy: https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.19**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.19 are in the sections below.
+`extension/manifest.json` is now **1.0.20**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.20 are in the sections below.
 
 ### Build and validation (done)
 
@@ -301,7 +304,7 @@ store version. Release notes for 1.0.5–1.0.19 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.19`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.20`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -402,6 +405,28 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.20 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.20 — timing and responsiveness improvements
+
+- Rapid tab and browser events are coalesced so tracking stays prompt without a backlog of delayed updates.
+- An open popup now only refreshes focus status when its cached copy is stale, reducing background network traffic and contention.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.20
+No permission, host, or data-collection changes. Timing/resource fixes:
+- Coalesce bursts of tab, navigation, idle and alarm events into at most one queued tracking tick (a running tick still allows one fresh follow-up).
+- Throttle popup status focus refreshes to stale cached entries (15s) instead of issuing a focus-lock request every 2.5s.
+- Expanded tracking tests for tick coalescing and status focus throttling.
+Includes all fixes through 1.0.19.
 ```
 
 ### Version 1.0.19 — submit form text

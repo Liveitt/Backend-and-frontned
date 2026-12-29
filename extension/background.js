@@ -25,6 +25,7 @@ const FOCUS_KEY = "liveit:focus";
 const FOCUS_RESUME_PREFIX = "liveit:focusResume:";
 const focusResumeMemory = new Map();
 const FOCUS_CACHE_MS = 5_000;
+const STATUS_FOCUS_REFRESH_MS = 15_000;
 const DEFAULT_BACKEND = "https://liveit.site";
 const SKIP_HOSTS = new Set([
   "localhost",
@@ -1321,6 +1322,7 @@ async function start(host, label, category, now = Date.now(), options = {}) {
 }
 
 let queue = Promise.resolve();
+let tickQueued = false;
 
 function enqueue(task) {
   const run = queue.then(task, task);
@@ -1329,7 +1331,16 @@ function enqueue(task) {
 }
 
 function scheduleTick() {
-  const run = enqueue(tick);
+  // Coalesce bursts of tab/update/idle events into at most one queued tick so
+  // a fast stream of events cannot build a backlog that delays attributing a
+  // tab switch to the right site. A tick already running still allows one
+  // fresh follow-up tick.
+  if (tickQueued) return Promise.resolve();
+  tickQueued = true;
+  const run = enqueue(async () => {
+    tickQueued = false;
+    await tick();
+  });
   // Every listener calls this fire-and-forget; a tick() rejection is already
   // swallowed by the queue's internal chain, but the returned promise would
   // otherwise surface as an unhandled rejection in the worker log.
@@ -1824,10 +1835,13 @@ async function status() {
   const settings = await getSettings();
   // Never let the popup/options poll wait on the focus endpoint: a hanging
   // fetch (captive portal, dead Wi-Fi) used to stall every number here for up
-  // to 10 s. Read the cached lock locally and kick a coalesced refresh so the
-  // next poll shows the fresh state.
+  // to 10 s. Read the cached lock locally and kick a coalesced refresh only
+  // when the cached copy is stale, so an open popup does not hammer the lock
+  // endpoint every 2.5 s.
   const focus = await peekFocusLock();
-  void refreshFocusLock().catch(() => undefined);
+  if (!focus || Date.now() - (focus.fetchedAt || 0) >= STATUS_FOCUS_REFRESH_MS) {
+    void refreshFocusLock().catch(() => undefined);
+  }
   const day = dayKey();
   const { data, current } = await readDaySnapshot(day);
   const siteMap = new Map(
