@@ -41,7 +41,7 @@ jobs:
 
       - name: Set up Node (manual deploy)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
