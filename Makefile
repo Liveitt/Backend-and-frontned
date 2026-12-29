@@ -5,6 +5,7 @@
 # storage isolation, and the extension's tracking-accounting tests.
 check:
 	cd backend && .venv/bin/python -m unittest discover tests
+	cd frontend && npm test
 	cd extension && for t in tests/*.test.js; do node "$$t"; done
 
 # Docker single-service image (backend serves the built UI on API_PORT).

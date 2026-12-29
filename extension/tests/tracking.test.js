@@ -2618,6 +2618,247 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
   );
   mockTabs = null;
 
+  {
+  // 47. view-source: wrappers are resolved to their inner http(s) URL for
+  //     focus enforcement, so they cannot bypass a blocked site.
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_view_source",
+    account: "view@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  const updatesBeforeViewSource = tabUpdates.length;
+  const viewBlocked = await enforceFocus(
+    92,
+    "view-source:https://www.youtube.com/watch?v=abc123",
+  );
+  assert.strictEqual(
+    viewBlocked,
+    true,
+    "view-source of a blocked site must be blocked",
+  );
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforeViewSource)
+      .some(
+        (entry) =>
+          entry.id === 92 &&
+          String(entry.props.url).startsWith(
+            "chrome-extension://mock/blocked.html",
+          ) &&
+          String(entry.props.url).includes("domain=youtube.com"),
+      ),
+    "view-source navigation is redirected to the focus blocked page",
+  );
+  assert.strictEqual(
+    sessionStorage.get("liveit:focusResume:92"),
+    "https://www.youtube.com/watch?v=abc123",
+    "blocked view-source keeps the inner URL as the safe resume target",
+  );
+  sessionStorage.delete("liveit:focusResume:92");
+
+  // 48. Emergency stop lifts the local lock immediately even while the server
+  //     PUT is still hanging (previously blocked until the 10s timeout).
+  await setSettings({
+    backendUrl: "https://backend.test",
+    token: "lv1_stop_fast",
+    account: "stop@example.com",
+  });
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  let resolveStopFetch = null;
+  let stopFetchStarted = 0;
+  globalThis.fetch = (url, options = {}) => {
+    if (String(url).includes("/api/focus/lock")) {
+      stopFetchStarted += 1;
+      return new Promise((resolve) => {
+        resolveStopFetch = resolve;
+      });
+    }
+    return originalFetch(url, options);
+  };
+  const stopResultPromise = new Promise((resolve) => {
+    messageListener({ type: "liveit-stop-focus" }, { id: "mock-ext-id" }, resolve);
+  });
+  await settle();
+  assert.strictEqual(stopFetchStarted, 1, "stop still asks the server");
+  assert.strictEqual(
+    storage.get("liveit:focus")?.active,
+    false,
+    "emergency stop releases the local block before the server responds",
+  );
+  resolveStopFetch({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    async text() {
+      return "{}";
+    },
+  });
+  const stopFastResult = await stopResultPromise;
+  assert.strictEqual(
+    stopFastResult.ok,
+    true,
+    "stop reports success once server confirms",
+  );
+  globalThis.fetch = originalFetch;
+
+  // 49. Manual Restart to update is refused while focus is active (the
+  //     automatic path already defers); reload must not tear down focus tabs.
+  await browser.storage.local.set({
+    "liveit:focus": {
+      active: true,
+      label: "Deep work",
+      endsAtEpochMs: Date.now() + 600_000,
+      allowedDomains: [],
+      backendUrl: "https://backend.test",
+      fetchedAt: Date.now(),
+    },
+  });
+  const reloadsBeforeManualUpdate = reloadCalls;
+  const blockedManualUpdate = await new Promise((resolve) => {
+    messageListener(
+      { type: "liveit-apply-update" },
+      { id: "mock-ext-id" },
+      resolve,
+    );
+  });
+  assert.deepStrictEqual(
+    blockedManualUpdate,
+    { ok: false, reason: "focus-active" },
+    "manual update restart is blocked during an active focus lock",
+  );
+  assert.strictEqual(
+    reloadCalls,
+    reloadsBeforeManualUpdate,
+    "no extension reload happens while focus blocks are active",
+  );
+
+  // 50. Pairing enforces an active focus lock immediately, without waiting
+  //     for the browser ingest upload to finish.
+  await setSettings({
+    backendUrl: "https://liveit.site",
+    token: "",
+    account: "",
+  });
+  mockTabs = [
+    {
+      id: 101,
+      url: "https://www.youtube.com/watch?v=stalled-sync",
+      active: false,
+    },
+  ];
+  const updatesBeforePair = tabUpdates.length;
+  let focusFetchCount = 0;
+  let ingestStarted = false;
+  let resolveIngest = null;
+  globalThis.fetch = (url, options = {}) => {
+    const textUrl = String(url);
+    if (textUrl.includes("/api/focus/lock")) {
+      focusFetchCount += 1;
+      const body = {
+        active: true,
+        label: "Deep work",
+        remaining_seconds: 300,
+        ends_at_epoch_ms: Date.now() + 300_000,
+        allowed: [],
+        allowed_domains: [],
+      };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        async text() {
+          return JSON.stringify(body);
+        },
+      });
+    }
+    if (textUrl.includes("/api/ingest/browser")) {
+      ingestStarted = true;
+      return new Promise((resolve) => {
+        resolveIngest = resolve;
+      });
+    }
+    return originalFetch(url, options);
+  };
+  const pairReply = await new Promise((resolve) => {
+    messageListener(
+      {
+        type: "liveit-pair",
+        payload: {
+          token: "lv1_pair_focus",
+          account: "pair-focus@example.com",
+        },
+      },
+      {
+        id: "mock-ext-id",
+        tab: { id: 80, url: "https://liveit.site/app/browser" },
+        url: "https://liveit.site/app/browser",
+        frameId: 0,
+      },
+      resolve,
+    );
+  });
+  assert.strictEqual(pairReply.ok, true, "pair succeeds");
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (
+      focusFetchCount > 0 &&
+      tabUpdates
+        .slice(updatesBeforePair)
+        .some((entry) => entry.id === 101)
+    ) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(ingestStarted, "pair starts the ingest upload");
+  assert.ok(focusFetchCount > 0, "pair fetches the focus lock without waiting");
+  assert.ok(
+    tabUpdates
+      .slice(updatesBeforePair)
+      .some(
+        (entry) =>
+          entry.id === 101 &&
+          String(entry.props.url).startsWith(
+            "chrome-extension://mock/blocked.html",
+          ),
+      ),
+    "already-open blocked tab is enforced before the stalled sync finishes",
+  );
+  resolveIngest({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    async text() {
+      return "{}";
+    },
+  });
+  await settle();
+  globalThis.fetch = originalFetch;
+  mockTabs = null;
+  }
+
   console.log("tracking tests passed");
 })().catch((error) => {
   console.error(error);

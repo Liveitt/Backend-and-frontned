@@ -323,6 +323,46 @@ function newBridge(hostname, pathname, options = {}) {
     "paired hosted install refuses localhost pairing hijack",
   );
 
+  // 12. A public page that history.pushState()s to /app must not become the
+  //     dashboard: the bridge remembers its initial route from document_start.
+  bridge = newBridge("liveit.site", "/privacy");
+  bridge.win.location.pathname = "/app";
+  await bridge.fire({
+    type: "liveit-pair",
+    payload: { token: "lv1_attacker", account: "attacker@example.com" },
+  });
+  await bridge.fire({ type: "liveit-sync-now" });
+  await bridge.fire({ type: "liveit-focus-now" });
+  await bridge.fire({ type: "liveit-extension-status" });
+  assert.strictEqual(
+    bridge.runtimeCalls.length,
+    0,
+    "a public page cannot pushState(/app) to drive the extension",
+  );
+  await bridge.fire({ type: "liveit-unpair" });
+  assert.ok(
+    bridge.runtimeCalls.some((m) => m.type === "liveit-unpair"),
+    "unpair remains allowed even after a public page changes its path",
+  );
+
+  // An SPA that loaded under /app still loses privileges after navigating to a
+  // public route, and regains them only after returning to /app.
+  bridge = newBridge("liveit.site", "/app/browser");
+  bridge.win.location.pathname = "/privacy";
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    0,
+    "an /app document navigated to a public route is not trusted",
+  );
+  bridge.win.location.pathname = "/app/browser";
+  await bridge.fire({ type: "liveit-sync-now" });
+  assert.strictEqual(
+    bridge.runtimeCalls.filter((m) => m.type === "liveit-sync").length,
+    1,
+    "returning to /app in the same SPA restores privileged commands",
+  );
+
   console.log("bridge tests passed");
 })().catch((error) => {
   console.error(error);

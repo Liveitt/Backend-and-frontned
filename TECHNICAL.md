@@ -488,7 +488,7 @@ cd backend && .venv/bin/python -m compileall -q app
 make check-storage
 
 # run everything at once: backend suite (smoke, stats reconciliation,
-# cross-user isolation/IDOR/rate-limit, storage, plans) + extension tests
+# cross-user isolation/IDOR/rate-limit, storage, plans) + frontend + extension tests
 make check
 
 # extension syntax

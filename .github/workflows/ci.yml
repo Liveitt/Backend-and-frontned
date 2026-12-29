@@ -36,6 +36,10 @@ jobs:
         working-directory: frontend
         run: npm ci --no-audit --no-fund
 
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
       # Build the store zips before Vite copies frontend/public into frontend/dist,
       # so the deployed artifact serves the packages tested in this run.
       - name: Build the store packages

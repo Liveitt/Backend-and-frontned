@@ -108,8 +108,8 @@ bounces once to `FRONTEND_URL` and completes there.
 
 **CI/CD.** Every push and pull request runs
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml): it builds the UI, checks
-the backend syntax, runs the backend and extension tests, builds all three store
-packages, and uploads the tested `frontend/dist` as an artifact. When CI
+the backend syntax, runs the backend, frontend and extension tests, builds all
+three store packages, and uploads the tested `frontend/dist` as an artifact. When CI
 succeeds on `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
 starts automatically: it deploys that exact tested build with the
 `FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` repository secrets, stamps the
