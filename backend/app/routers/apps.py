@@ -1,12 +1,11 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
-from ..database import get_db
+from ..database import gather
 from ..focus_split import focus_package_set, hour_slices, is_focus_app
 from ..models import AppSession, AppUsage, Profile
 from ..scope import ensure_profile
@@ -74,28 +73,26 @@ def _popular(
 
 
 @router.get("/apps")
-def apps_overview(
-    days: int = Query(30, ge=1, le=365),
-    db: Session = Depends(get_db),
-) -> dict:
+def apps_overview(days: int = Query(30, ge=1, le=365)) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
     # `_popular` reports 7-day and 30-day leaders regardless of the selected
     # range, so fetch at least 30 days once and slice `start..today` in memory.
     popular_start = min(start, today - timedelta(days=29))
-    profile = ensure_profile(db)
-    allowed = focus_package_set(profile)
-
-    all_usage = db.scalars(
+    usage_query = (
         select(AppUsage)
         .where(AppUsage.day >= popular_start, AppUsage.day <= today)
         .order_by(AppUsage.day.desc())
-    ).all()
-    all_session_rows = db.scalars(
-        select(AppSession).where(
-            AppSession.day >= popular_start, AppSession.day <= today
-        )
-    ).all()
+    )
+    session_query = select(AppSession).where(
+        AppSession.day >= popular_start, AppSession.day <= today
+    )
+    profile, all_usage, all_session_rows = gather(
+        lambda session: ensure_profile(session),
+        lambda session: session.scalars(usage_query).all(),
+        lambda session: session.scalars(session_query).all(),
+    )
+    allowed = focus_package_set(profile)
 
     usage = [row for row in all_usage if row.day >= start]
     session_rows = [row for row in all_session_rows if row.day >= start]
@@ -192,13 +189,11 @@ def apps_overview(
 
 
 def _build_analysis(
-    db: Session,
     days: int,
     package: str | None = None,
 ) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
-    profile = ensure_profile(db)
 
     usage_stmt = (
         select(AppUsage)
@@ -212,12 +207,6 @@ def _build_analysis(
         usage_stmt = usage_stmt.where(AppUsage.package == package)
         session_stmt = session_stmt.where(AppSession.package == package)
 
-    usage = db.scalars(usage_stmt).all()
-    sessions = db.scalars(session_stmt).all()
-
-    if package and not usage and not sessions:
-        raise HTTPException(status_code=404, detail="No usage recorded for this app")
-
     previous_start = start - timedelta(days=days)
     previous_end = start - timedelta(days=1)
     previous_stmt = select(AppUsage).where(
@@ -225,14 +214,39 @@ def _build_analysis(
     )
     if package:
         previous_stmt = previous_stmt.where(AppUsage.package == package)
-    previous_usage = db.scalars(previous_stmt).all()
-
+    screen_stmt = select(AppUsage).where(
+        AppUsage.day >= start, AppUsage.day <= today
+    )
+    active_stmt = select(AppUsage.day).where(
+        AppUsage.minutes > 0, AppUsage.day <= today
+    )
     if package:
-        screen_rows = db.scalars(
-            select(AppUsage).where(AppUsage.day >= start, AppUsage.day <= today)
-        ).all()
-        period_screen_minutes = sum(row.minutes for row in screen_rows)
-    else:
+        active_stmt = active_stmt.where(AppUsage.package == package)
+
+    (
+        profile,
+        usage,
+        sessions,
+        previous_usage,
+        period_screen_minutes,
+        all_active_days,
+    ) = gather(
+        lambda session: ensure_profile(session),
+        lambda session: session.scalars(usage_stmt).all(),
+        lambda session: session.scalars(session_stmt).all(),
+        lambda session: session.scalars(previous_stmt).all(),
+        lambda session: (
+            sum(row.minutes for row in session.scalars(screen_stmt).all())
+            if package
+            else 0
+        ),
+        lambda session: set(session.scalars(active_stmt).all()),
+    )
+
+    if package and not usage and not sessions:
+        raise HTTPException(status_code=404, detail="No usage recorded for this app")
+
+    if not package:
         period_screen_minutes = sum(row.minutes for row in usage)
 
     daily_by_day: dict[date, dict] = {}
@@ -425,13 +439,6 @@ def _build_analysis(
         )
         cursor -= timedelta(days=1)
 
-    active_stmt = select(AppUsage.day).where(
-        AppUsage.minutes > 0, AppUsage.day <= today
-    )
-    if package:
-        active_stmt = active_stmt.where(AppUsage.package == package)
-    all_active_days = set(db.scalars(active_stmt).all())
-
     patterns = build_patterns(
         start=start,
         today=today,
@@ -529,22 +536,18 @@ def _build_analysis(
 
 
 @router.get("/usage/analysis")
-def usage_analysis(
-    days: int = Query(30, ge=1, le=365),
-    db: Session = Depends(get_db),
-) -> dict:
+def usage_analysis(days: int = Query(30, ge=1, le=365)) -> dict:
     """Aggregate analysis across every app for the Activity overview."""
-    return _build_analysis(db, days)
+    return _build_analysis(days)
 
 
 @router.get("/apps/{package}/analysis")
 def app_analysis(
     package: str,
     days: int = Query(30, ge=1, le=365),
-    db: Session = Depends(get_db),
 ) -> dict:
     if "\x00" in package:
         raise HTTPException(
             status_code=422, detail="Package cannot contain NUL bytes"
         )
-    return _build_analysis(db, days, package)
+    return _build_analysis(days, package)

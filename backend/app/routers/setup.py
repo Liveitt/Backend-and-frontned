@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import literal, select, union
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -19,15 +19,22 @@ def setup_status(db: Session = Depends(get_db)) -> dict:
     ``AppUsage``, extension rows in ``BrowserUsage``.
     """
     user_id = current_user_id()
-    phone_days = sorted(
-        db.scalars(
-            select(AppUsage.day).where(AppUsage.user_id == user_id).distinct()
-        ).all()
-    )
+    # One UNION roundtrip instead of two sequential DISTINCT queries.
+    days_rows = db.execute(
+        union(
+            select(
+                AppUsage.day.label("day"),
+                literal("phone").label("kind"),
+            ).where(AppUsage.user_id == user_id),
+            select(
+                BrowserUsage.day.label("day"),
+                literal("browser").label("kind"),
+            ).where(BrowserUsage.user_id == user_id),
+        )
+    ).all()
+    phone_days = sorted({row.day for row in days_rows if row.kind == "phone"})
     browser_days = sorted(
-        db.scalars(
-            select(BrowserUsage.day).where(BrowserUsage.user_id == user_id).distinct()
-        ).all()
+        {row.day for row in days_rows if row.kind == "browser"}
     )
     return {
         "today": client_today().isoformat(),

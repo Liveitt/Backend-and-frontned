@@ -4,13 +4,13 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, union
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..core.validation import NoNulModel
 from ..rounding import round_half_up
-from ..database import SessionLocal, gather, get_db
+from ..database import gather, get_db
 from ..focus_split import hour_slices
 from ..models import BrowserSession, BrowserUsage, Profile
 from ..patterns import build_patterns
@@ -455,10 +455,12 @@ def browser_report(
 
     only_domain = _clean_domain(domain) if domain else None
 
-    usage_stmt = (
+    # Non-light reports need the previous period too. Fetch one contiguous
+    # range and split it in memory: one roundtrip instead of two.
+    usage_range_stmt = (
         select(BrowserUsage)
         .where(
-            BrowserUsage.day >= start,
+            BrowserUsage.day >= (start if light else previous_start),
             BrowserUsage.day <= today,
         )
         .order_by(BrowserUsage.day.asc())
@@ -467,25 +469,42 @@ def browser_report(
         BrowserSession.day >= start,
         BrowserSession.day <= today,
     )
-    previous_stmt = select(BrowserUsage).where(
-        BrowserUsage.day >= previous_start,
-        BrowserUsage.day <= previous_end,
+    # Every distinct day (<= today) with recorded browser activity, honoring
+    # the domain filter. Streaks must reflect the whole history, not just the
+    # requested window, so an idle "today" (a days=1 report) does not zero a
+    # live streak in the Home widget. One UNION query replaces two sequential
+    # DISTINCT queries and runs in parallel with the report reads.
+    history_usage_stmt = select(BrowserUsage.day.label("day")).where(
+        BrowserUsage.day <= today,
+        (BrowserUsage.seconds > 0)
+        | (BrowserUsage.seconds.is_(None) & (BrowserUsage.minutes > 0))
+        | (BrowserUsage.opens > 0),
     )
+    history_session_stmt = select(BrowserSession.day.label("day")).where(
+        BrowserSession.day <= today
+    )
+    if only_domain:
+        history_usage_stmt = history_usage_stmt.where(
+            BrowserUsage.domain == only_domain
+        )
+        history_session_stmt = history_session_stmt.where(
+            BrowserSession.domain == only_domain
+        )
+    history_stmt = union(history_usage_stmt, history_session_stmt)
 
-    if light:
-        profile, usage, sessions = gather(
-            lambda session: ensure_profile(session),
-            lambda session: session.scalars(usage_stmt).all(),
-            lambda session: session.scalars(sessions_stmt).all(),
-        )
-        previous_usage = []
-    else:
-        profile, usage, sessions, previous_usage = gather(
-            lambda session: ensure_profile(session),
-            lambda session: session.scalars(usage_stmt).all(),
-            lambda session: session.scalars(sessions_stmt).all(),
-            lambda session: session.scalars(previous_stmt).all(),
-        )
+    profile, usage_range, sessions, history_days = gather(
+        lambda session: ensure_profile(session),
+        lambda session: session.scalars(usage_range_stmt).all(),
+        lambda session: session.scalars(sessions_stmt).all(),
+        lambda session: session.scalars(history_stmt).all(),
+    )
+    usage = [row for row in usage_range if row.day >= start]
+    previous_usage = (
+        []
+        if light
+        else [row for row in usage_range if row.day <= previous_end]
+    )
+    all_active_days = set(history_days)
 
     if only_domain:
         usage = [row for row in usage if row.domain == only_domain]
@@ -493,28 +512,6 @@ def browser_report(
         previous_usage = [
             row for row in previous_usage if row.domain == only_domain
         ]
-
-    def active_history_days() -> set[date]:
-        # Every distinct day (≤ today) with recorded browser activity, honoring
-        # the domain filter. Streaks must reflect the whole history, not just
-        # the requested window, so an idle "today" (a days=1 report) does not
-        # zero a live streak in the Home widget. Uses a DISTINCT day query
-        # rather than materialising all usage/session rows into ORM objects.
-        stmt = select(BrowserUsage.day).where(
-            BrowserUsage.day <= today,
-            (BrowserUsage.seconds > 0)
-            | (BrowserUsage.seconds.is_(None) & (BrowserUsage.minutes > 0))
-            | (BrowserUsage.opens > 0),
-        )
-        if only_domain:
-            stmt = stmt.where(BrowserUsage.domain == only_domain)
-        sess = select(BrowserSession.day).where(BrowserSession.day <= today)
-        if only_domain:
-            sess = sess.where(BrowserSession.domain == only_domain)
-        with SessionLocal() as session:
-            day_set = set(session.scalars(stmt.distinct()).all())
-            day_set.update(session.scalars(sess.distinct()).all())
-        return day_set
 
     if not usage and not sessions:
         empty = _empty_report(days, start, today, only_domain)
@@ -540,7 +537,7 @@ def browser_report(
             late_start=profile.late_night_start if profile else 22,
             late_end=profile.late_night_end if profile else 6,
             week_start=profile.week_start if profile else 0,
-            all_active_days=active_history_days(),
+            all_active_days=all_active_days,
         )
         return empty
 
@@ -840,10 +837,8 @@ def browser_report(
         )
         cursor -= timedelta(days=1)
 
-    # Streaks use the whole active-day history (shared helper), not just this
-    # window, so the empty and non-empty paths agree.
-    active_days_history = active_history_days()
-
+    # Streaks use the whole active-day history, not just this window, so the
+    # empty and non-empty paths agree.
     patterns = build_patterns(
         start=start,
         today=today,
@@ -860,7 +855,7 @@ def browser_report(
         late_start=profile.late_night_start if profile else 22,
         late_end=profile.late_night_end if profile else 6,
         week_start=profile.week_start if profile else 0,
-        all_active_days=active_days_history,
+        all_active_days=all_active_days,
     )
 
     return {

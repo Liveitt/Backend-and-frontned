@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..core.validation import NoNulModel
 
-from ..database import get_db
+from ..database import gather, get_db
 from ..focus_split import focus_session_daily
 from ..models import DailyStat, DayPlan, FocusSession, Goal
 from ..scope import current_user_id
@@ -88,16 +88,13 @@ def _goal_payload(goal: Goal) -> dict:
     }
 
 
-def _bundle(db: Session, day: date) -> dict:
-    goals = _goals_for(db, day)
-    # Read-only: a GET must not commit a row, and the day parameter is
-    # client-controlled (a cross-site GET carries the session cookie, so
-    # an unauthenticated-by-CSRF caller could otherwise create an
-    # unbounded number of plan rows for arbitrary dates). Writes create
-    # the plan through _plan_for when they actually need one.
-    plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
+def _bundle_payload(
+    day: date,
+    goals: list[Goal],
+    plan: DayPlan | None,
+    stat: DailyStat | None,
+) -> dict:
     intention = plan.intention if plan is not None else DEFAULT_INTENTION
-    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
     done = sum(1 for goal in goals if goal.done)
     return {
         "date": day.isoformat(),
@@ -111,9 +108,31 @@ def _bundle(db: Session, day: date) -> dict:
     }
 
 
+def _bundle(db: Session, day: date) -> dict:
+    goals = _goals_for(db, day)
+    # Read-only: a GET must not commit a row, and the day parameter is
+    # client-controlled (a cross-site GET carries the session cookie, so
+    # an unauthenticated-by-CSRF caller could otherwise create an
+    # unbounded number of plan rows for arbitrary dates). Writes create
+    # the plan through _plan_for when they actually need one.
+    plan = db.scalar(select(DayPlan).where(DayPlan.day == day))
+    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
+    return _bundle_payload(day, goals, plan, stat)
+
+
 @router.get("/goals")
-def get_goals(day: Optional[date] = None, db: Session = Depends(get_db)) -> dict:
-    return _bundle(db, day or client_today())
+def get_goals(day: Optional[date] = None) -> dict:
+    target = day or client_today()
+    goals, plan, stat = gather(
+        lambda session: _goals_for(session, target),
+        lambda session: session.scalar(
+            select(DayPlan).where(DayPlan.day == target)
+        ),
+        lambda session: session.scalar(
+            select(DailyStat).where(DailyStat.day == target)
+        ),
+    )
+    return _bundle_payload(target, goals, plan, stat)
 
 
 @router.post("/goals", status_code=201)

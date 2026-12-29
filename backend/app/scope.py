@@ -149,14 +149,17 @@ def device_from_token(
 ) -> tuple[User | None, Device | None, str]:
     if not token:
         return None, None, "missing"
-    device = db.scalar(
-        select(Device).where(
+    row = db.execute(
+        select(Device, User)
+        .join(User, User.id == Device.user_id)
+        .where(
             Device.token_hash == hash_token(token),
             Device.revoked.is_(False),
         )
-    )
-    if device is None:
+    ).first()
+    if row is None:
         return None, None, "invalid"
+    device, user = row
 
     now = utcnow()
     if device.expires_at is not None and device.expires_at < now:
@@ -199,7 +202,7 @@ def device_from_token(
                 user_id=device.user_id,
                 device=device.public_id,
             )
-            return db.get(User, device.user_id), device, "ok"
+            return user, device, "ok"
         db.rollback()
         device = db.get(Device, device.id)
         if device is None or device.revoked:
@@ -238,19 +241,24 @@ def device_from_token(
         # Sliding renewal: any use pushes the expiry out again.
         device.expires_at = now + timedelta(days=settings.DEVICE_TOKEN_DAYS)
         db.commit()
-    return db.get(User, device.user_id), device, "ok"
+    return user, device, "ok"
 
 
 def session_user_from_request(request: Request, db: Session) -> User | None:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None
-    row = db.scalar(
-        select(AuthSession).where(AuthSession.token_hash == hash_token(token))
-    )
-    if row is None or row.expires_at < utcnow():
+    row = db.execute(
+        select(User, AuthSession.expires_at)
+        .join(AuthSession, AuthSession.user_id == User.id)
+        .where(AuthSession.token_hash == hash_token(token))
+    ).first()
+    if row is None:
         return None
-    return db.get(User, row.user_id)
+    user, expires_at = row
+    if expires_at < utcnow():
+        return None
+    return user
 
 
 _DEVICE_ERRORS = {

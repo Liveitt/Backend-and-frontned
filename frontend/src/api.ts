@@ -12,7 +12,30 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+// Share one in-flight GET when multiple components ask for the same endpoint
+// at the same moment (for example the shell focus bar and Focus page both
+// requesting /focus/lock). Non-GET requests are never deduplicated.
+const inflightGets = new Map<string, Promise<unknown>>();
+
+export function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  const key = method === "GET" ? `${localTodayIso()}:${path}` : null;
+  if (key) {
+    const existing = inflightGets.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+  }
+  const request = requestApi<T>(path, init);
+  if (key) {
+    inflightGets.set(key, request);
+    const clear = () => {
+      if (inflightGets.get(key) === request) inflightGets.delete(key);
+    };
+    request.then(clear, clear);
+  }
+  return request;
+}
+
+async function requestApi<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${BASE}/api${path}`, {

@@ -156,32 +156,22 @@ def insights(
     previous_end = start - timedelta(days=1)
     previous_start = previous_end - timedelta(days=days - 1)
 
+    # Current and previous windows are contiguous; fetch each table once
+    # across both windows and split in memory (6 roundtrips instead of 9, two
+    # parallel waves instead of three, while keeping gather at 4 workers).
     daily_stmt = select(DailyStat).where(
-        DailyStat.day >= start, DailyStat.day <= today
-    )
-    previous_daily_stmt = select(DailyStat).where(
-        DailyStat.day >= previous_start, DailyStat.day <= previous_end
+        DailyStat.day >= previous_start, DailyStat.day <= today
     )
     usage_stmt = (
         select(AppUsage)
-        .where(AppUsage.day >= start, AppUsage.day <= today)
-        .order_by(AppUsage.day.desc())
-    )
-    previous_usage_stmt = (
-        select(AppUsage)
-        .where(
-            AppUsage.day >= previous_start, AppUsage.day <= previous_end
-        )
+        .where(AppUsage.day >= previous_start, AppUsage.day <= today)
         .order_by(AppUsage.day.desc())
     )
     session_stmt = select(AppSession).where(
         AppSession.day >= start, AppSession.day <= today
     )
     hourly_stmt = select(HourlyStat).where(
-        HourlyStat.day >= start, HourlyStat.day <= today
-    )
-    previous_hourly_stmt = select(HourlyStat).where(
-        HourlyStat.day >= previous_start, HourlyStat.day <= previous_end
+        HourlyStat.day >= previous_start, HourlyStat.day <= today
     )
     all_days_stmt = select(
         DailyStat.day,
@@ -193,25 +183,25 @@ def insights(
 
     (
         profile,
-        stats,
-        previous_stats,
-        usage,
-        previous_usage,
+        daily_range,
+        usage_range,
         sessions,
-        hourly,
-        previous_hourly,
+        hourly_range,
         all_days,
     ) = gather(
         lambda session: ensure_profile(session),
         lambda session: session.scalars(daily_stmt).all(),
-        lambda session: session.scalars(previous_daily_stmt).all(),
         lambda session: session.scalars(usage_stmt).all(),
-        lambda session: session.scalars(previous_usage_stmt).all(),
         lambda session: session.scalars(session_stmt).all(),
         lambda session: session.scalars(hourly_stmt).all(),
-        lambda session: session.scalars(previous_hourly_stmt).all(),
         lambda session: session.execute(all_days_stmt).all(),
     )
+    stats = [row for row in daily_range if row.day >= start]
+    previous_stats = [row for row in daily_range if row.day <= previous_end]
+    usage = [row for row in usage_range if row.day >= start]
+    previous_usage = [row for row in usage_range if row.day <= previous_end]
+    hourly = [row for row in hourly_range if row.day >= start]
+    previous_hourly = [row for row in hourly_range if row.day <= previous_end]
     allowed = focus_package_set(profile)
     budget = profile.screen_budget if profile else 240
     goal = profile.daily_focus_goal if profile else 150

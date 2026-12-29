@@ -198,16 +198,20 @@ def _clear_cookie(response: Response, name: str, request: Request | None) -> Non
 def session_user(db: Session, token: str | None) -> User | None:
     if not token:
         return None
-    row = db.scalar(
-        select(AuthSession).where(AuthSession.token_hash == hash_token(token))
-    )
+    token_hash = hash_token(token)
+    row = db.execute(
+        select(User, AuthSession.expires_at)
+        .join(AuthSession, AuthSession.user_id == User.id)
+        .where(AuthSession.token_hash == token_hash)
+    ).first()
     if row is None:
         return None
-    if row.expires_at < utcnow():
-        db.delete(row)
+    user, expires_at = row
+    if expires_at < utcnow():
+        db.execute(delete(AuthSession).where(AuthSession.token_hash == token_hash))
         db.commit()
         return None
-    return db.get(User, row.user_id)
+    return user
 
 
 def _fail(reason: str, request: Request | None = None) -> RedirectResponse:

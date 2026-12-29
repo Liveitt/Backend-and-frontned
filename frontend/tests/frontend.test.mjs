@@ -196,6 +196,46 @@ try {
     "2026-12-29T23:59:05",
   );
 
+  // 6. Concurrent GETs for the same path share one network request, while a
+  //    later request after completion still fetches fresh data.
+  {
+    let fetches = 0;
+    let release;
+    globalThis.fetch = async () => {
+      fetches += 1;
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        async json() {
+          return { ok: true };
+        },
+      };
+    };
+    const first = api.api("/profile");
+    const second = api.api("/profile");
+    assert.strictEqual(fetches, 1, "concurrent identical GETs share one fetch");
+    assert.strictEqual(first, second, "callers receive the same in-flight promise");
+    release();
+    await Promise.all([first, second]);
+    globalThis.fetch = async () => {
+      fetches += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        async json() {
+          return { ok: true };
+        },
+      };
+    };
+    await api.api("/profile");
+    assert.strictEqual(fetches, 2, "a later GET after completion fetches again");
+  }
+
   globalThis.fetch = originalFetch;
   console.log("frontend tests passed");
 } finally {

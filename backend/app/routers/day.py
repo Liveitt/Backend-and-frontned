@@ -1,11 +1,10 @@
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from ..rounding import round_half_up
-from ..database import get_db
+from ..database import gather
 from ..focus_split import (
     focus_package_set,
     focus_session_hourly,
@@ -78,36 +77,65 @@ def _category_rows(apps: list[dict], total_app_minutes: int) -> list[dict]:
 
 
 @router.get("/day/{day}")
-def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
+def day_detail(day: date) -> dict:
     if day <= date.min or day >= date.max:
         raise HTTPException(status_code=400, detail="Day is out of range")
+    user_id = current_user_id()
     day_start = datetime.combine(day, time.min)
     day_end = day_start + timedelta(days=1)
-    stat = db.scalar(select(DailyStat).where(DailyStat.day == day))
-    apps_rows = db.scalars(
-        select(AppUsage)
-        .where(AppUsage.day == day)
-        .order_by(AppUsage.minutes.desc())
-    ).all()
-    session_rows = db.scalars(
-        select(AppSession)
-        .where(AppSession.day == day)
-        .order_by(AppSession.start.desc())
-    ).all()
-    # Sessions synced under the previous day can cross midnight into this
-    # one; include their after-midnight slices in the hourly chart.
-    spill_rows = db.scalars(
-        select(AppSession).where(
-            AppSession.day == day - timedelta(days=1),
-            AppSession.end > day_start,
-        )
-    ).all()
+    previous_day = day - timedelta(days=1)
+    manual_rows_stmt = select(FocusSession).where(
+        FocusSession.started_at >= day_start - timedelta(days=1),
+        FocusSession.started_at < day_end,
+    )
+    # Every read is independent; run them in parallel instead of making a
+    # remote database pay sequential roundtrips for one day detail.
+    (
+        profile,
+        stat,
+        apps_rows,
+        session_rows,
+        spill_rows,
+        hour_rows,
+        previous_apps,
+        manual,
+        manual_rows,
+    ) = gather(
+        lambda session: ensure_profile(session),
+        lambda session: session.scalar(
+            select(DailyStat).where(DailyStat.day == day)
+        ),
+        lambda session: session.scalars(
+            select(AppUsage)
+            .where(AppUsage.day == day)
+            .order_by(AppUsage.minutes.desc())
+        ).all(),
+        lambda session: session.scalars(
+            select(AppSession)
+            .where(AppSession.day == day)
+            .order_by(AppSession.start.desc())
+        ).all(),
+        # Sessions synced under the previous day can cross midnight into this
+        # one; include their after-midnight slices in the hourly chart.
+        lambda session: session.scalars(
+            select(AppSession).where(
+                AppSession.day == previous_day,
+                AppSession.end > day_start,
+            )
+        ).all(),
+        lambda session: session.scalars(
+            select(HourlyStat)
+            .where(HourlyStat.day == day)
+            .order_by(HourlyStat.hour)
+        ).all(),
+        lambda session: session.scalars(
+            select(AppUsage).where(AppUsage.day == previous_day)
+        ).all(),
+        lambda session: manual_focus_minutes(session, day, user_id),
+        lambda session: session.scalars(manual_rows_stmt).all(),
+    )
     recent_sessions = session_rows[:12]
-    hour_rows = db.scalars(
-        select(HourlyStat).where(HourlyStat.day == day).order_by(HourlyStat.hour)
-    ).all()
 
-    profile = ensure_profile(db)
     allowed = focus_package_set(profile)
     total_app_minutes = sum(app.minutes for app in apps_rows)
     computed_focus = sum(
@@ -115,7 +143,6 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for app in apps_rows
         if is_focus_app(app.package, app.category, allowed)
     )
-    manual = manual_focus_minutes(db, day, current_user_id())
 
     raw = stat.raw_screen_minutes if stat else 0
     if not raw:
@@ -161,10 +188,6 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         for hour in range(24)
     ]
 
-    previous_day = day - timedelta(days=1)
-    previous_apps = db.scalars(
-        select(AppUsage).where(AppUsage.day == previous_day)
-    ).all()
     # Spill sessions belong to the previous day's sync, so classify every
     # session with its own day's AppUsage instead of letting today's category
     # overwrite yesterday's for the same package.
@@ -210,12 +233,6 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             hour_focus.append(min(60, phone_focus))
     # Manual focus-timer minutes are part of the day's focus total, so they
     # belong in the hourly focus series as well.
-    manual_rows = db.scalars(
-        select(FocusSession).where(
-            FocusSession.started_at >= day_start - timedelta(days=1),
-            FocusSession.started_at < day_end,
-        )
-    ).all()
     manual_for_day = 0
     for session in manual_rows:
         parts = focus_session_hourly(

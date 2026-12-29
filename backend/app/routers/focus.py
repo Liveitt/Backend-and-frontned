@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..rounding import round_half_up
 from ..core.audit import audit
 from ..core.validation import NoNulModel
-from ..database import get_db
+from ..database import gather, get_db
 from ..focus_split import focus_session_daily, focus_session_hourly
 from ..models import DailyStat, FocusSession, Profile
 from ..scope import (
@@ -122,10 +122,7 @@ def set_focus_lock(
 
 
 @router.get("/focus/stats")
-def focus_stats(
-    days: int = Query(30, ge=7, le=365),
-    db: Session = Depends(get_db),
-) -> dict:
+def focus_stats(days: int = Query(30, ge=7, le=365)) -> dict:
     today = client_today()
     start = today - timedelta(days=days - 1)
     day_start = datetime.combine(start, time.min)
@@ -136,18 +133,26 @@ def focus_stats(
     # today can spill past `today`. Slices outside [start, today] are clipped
     # below so totals, the daily series, hourly buckets and weekdays all
     # describe the requested window (and never count tomorrow's minutes).
-    sessions = db.scalars(
+    sessions_stmt = (
         select(FocusSession)
         .where(
             FocusSession.started_at >= day_start - timedelta(days=1),
             FocusSession.started_at < day_end,
         )
         .order_by(FocusSession.started_at)
-    ).all()
-    stats = db.scalars(
-        select(DailyStat).where(DailyStat.day >= start, DailyStat.day <= today)
-    ).all()
-    profile = ensure_profile(db)
+    )
+    stats_stmt = select(DailyStat).where(
+        DailyStat.day >= start, DailyStat.day <= today
+    )
+    focus_days_stmt = select(DailyStat.day, DailyStat.focus_minutes).where(
+        DailyStat.day <= today
+    )
+    sessions, stats, profile, focus_day_rows = gather(
+        lambda session: session.scalars(sessions_stmt).all(),
+        lambda session: session.scalars(stats_stmt).all(),
+        lambda session: ensure_profile(session),
+        lambda session: session.execute(focus_days_stmt).all(),
+    )
     goal = profile.daily_focus_goal or 150
 
     by_day: dict[date, dict] = defaultdict(lambda: {"minutes": 0, "sessions": 0})
@@ -212,16 +217,8 @@ def focus_stats(
     goal_days = {stat.day for stat in stats if stat.focus_minutes >= goal}
     # Streaks describe the habit beyond the selected window (and follow
     # the user's goal, not a separate 90-minute rule), so they are built
-    # from the full history instead of the rows inside `days`.
-    focus_days = {
-        row[0]
-        for row in db.execute(
-            select(DailyStat.day, DailyStat.focus_minutes).where(
-                DailyStat.day <= today
-            )
-        ).all()
-        if row[1] >= goal
-    }
+    # from the full history fetched in parallel above.
+    focus_days = {row[0] for row in focus_day_rows if row[1] >= goal}
 
     return {
         "days": days,
