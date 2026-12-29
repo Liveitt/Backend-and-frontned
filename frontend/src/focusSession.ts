@@ -1,5 +1,14 @@
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { localDateTimeIso } from "./utils";
+
+/**
+ * Transient failures (offline, timeout, rate limit, server restart) must not
+ * burn the permanent-rejection attempt budget and lose a completed block.
+ */
+export function isRetryableFocusError(error: unknown): boolean {
+  const status = error instanceof ApiError ? error.status : 0;
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
 
 const PENDING_KEY = "liveit.focus.pending";
 const PAUSED_KEY = "liveit.focus.paused";
@@ -88,6 +97,8 @@ export function focusLockMatchesPending(
 }
 
 export interface PendingFocus {
+  /** Account that created this record, so another login cannot claim it. */
+  ownerId?: string;
   /** Epoch ms when the focus block ends. */
   endAt: number;
   /** Full block length in minutes, exactly as the timer would log it. */
@@ -111,6 +122,8 @@ export interface PendingFocus {
 }
 
 export interface PausedFocus {
+  /** Account that created this record, so another login cannot resume it. */
+  ownerId?: string;
   techniqueId: string;
   phase: "focus" | "break";
   secondsLeft: number;
@@ -149,12 +162,14 @@ export function readPausedFocus(): PausedFocus | null {
       (parsed.phase !== "focus" && parsed.phase !== "break") ||
       (parsed.startedAt !== undefined &&
         (typeof parsed.startedAt !== "number" ||
-          !Number.isFinite(parsed.startedAt)))
+          !Number.isFinite(parsed.startedAt))) ||
+      (parsed.ownerId !== undefined && typeof parsed.ownerId !== "string")
     ) {
       window.localStorage.removeItem(PAUSED_KEY);
       return null;
     }
     return {
+      ownerId: parsed.ownerId,
       techniqueId: parsed.techniqueId,
       phase: parsed.phase,
       secondsLeft: Math.floor(parsed.secondsLeft),
@@ -210,12 +225,14 @@ export function readPendingFocus(): PendingFocus | null {
       parsed.minutes <= 0 ||
       (parsed.startedAt !== undefined &&
         (typeof parsed.startedAt !== "number" ||
-          !Number.isFinite(parsed.startedAt)))
+          !Number.isFinite(parsed.startedAt))) ||
+      (parsed.ownerId !== undefined && typeof parsed.ownerId !== "string")
     ) {
       window.localStorage.removeItem(PENDING_KEY);
       return null;
     }
     return {
+      ownerId: parsed.ownerId,
       endAt: parsed.endAt,
       minutes: parsed.minutes,
       label: typeof parsed.label === "string" ? parsed.label : "Focus",
@@ -310,19 +327,22 @@ export async function flushPendingFocus(): Promise<void> {
     });
     notifyFocusComplete(pending.minutes, pending.label);
     window.dispatchEvent(new Event("liveit:focus-logged"));
-  } catch {
-    // Put it back with the attempt counted so the next tick retries
-    // transient failures but gives up on a permanently rejected block. We are
-    // only ever here for a block whose deadline has passed. Mark it completed
-    // only once the lock check succeeded (or it already had): a later stop
-    // must not make a genuinely finished block look like an early stop, but a
-    // failed lock read must still be re-checked. Do not overwrite a newer
-    // focus block if the user already started one while this request failed.
+  } catch (error) {
+    // Put it back so the next tick retries. Count only permanent rejections
+    // against the attempt budget: a laptop offline for a few seconds used to
+    // hit MAX_ATTEMPTS and delete a genuinely completed block before the
+    // network returned. Mark it completed only once the lock check succeeded
+    // (or it already had): a later stop must not make a genuinely finished
+    // block look like an early stop, but a failed lock read must still be
+    // re-checked. Do not overwrite a newer focus block if the user already
+    // started one while this request failed.
     if (readPendingFocus() === null) {
       rememberPendingFocus({
         ...pending,
         completed: confirmedActive,
-        attempts: (pending.attempts ?? 0) + 1,
+        attempts: isRetryableFocusError(error)
+          ? (pending.attempts ?? 0)
+          : (pending.attempts ?? 0) + 1,
       });
     }
   } finally {

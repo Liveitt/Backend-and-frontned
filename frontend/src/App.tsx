@@ -250,18 +250,31 @@ function Shell() {
     const onMessage = (event: MessageEvent) => {
       if (!isSameOriginWindowMessage(event)) return;
       if (event.data?.type !== "liveit-sync-done") return;
+      // A successful sync proves the current pairing is healthy, so allow a
+      // later revocation/expiry in this same tab to repair again instead of
+      // staying permanently stuck behind the one-shot guard.
+      if (event.data?.ok === true) {
+        repaired = false;
+        return;
+      }
       const reason = String(event.data?.reason || "");
       if (
         reason !== "auth-expired" &&
         reason !== "backend 401" &&
         reason !== "backend 403" &&
-        reason !== "device-mismatch"
+        reason !== "device-mismatch" &&
+        reason !== "missing-token"
       ) {
         return;
       }
       if (repaired) return;
       repaired = true;
-      void pair(true);
+      // A focus-lock refresh can clear an expired token without causing a
+      // failed sync; the next sync then reports missing-token. Reuse the
+      // coalesced non-force pairing path so an in-flight initial pair is not
+      // duplicated, while an actual 401/403 forces a fresh device token.
+      if (reason === "missing-token") void pair();
+      else void pair(true);
     };
 
     window.addEventListener("message", onMessage);

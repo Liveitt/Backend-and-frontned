@@ -187,7 +187,9 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
             if slice_day == day:
                 if session.day == day:
                     has_own_sessions = True
-                else:
+                elif focus_session:
+                    # A non-focus spill must not replace the phone's own hourly
+                    # focus for this hour.
                     spill_hours.add(hour)
                 if focus_session:
                     session_hour_focus[hour] += minutes
@@ -195,16 +197,17 @@ def day_detail(day: date, db: Session = Depends(get_db)) -> dict:
         hour_focus = [min(60, value) for value in session_hour_focus]
     else:
         # No app sessions recorded for this day: keep the phone's hourly focus
-        # rows on untouched hours, only overlaying any cross-midnight spill.
-        hour_focus = [
-            min(60, session_hour_focus[h])
-            if h in spill_hours
-            else next(
+        # rows on untouched hours, only overlaying any cross-midnight focus
+        # spill without discarding a contribution the hour already had.
+        hour_focus = []
+        for h in range(24):
+            phone_focus = next(
                 (row.focus_minutes for row in hour_rows if row.hour == h),
                 0,
             )
-            for h in range(24)
-        ]
+            if h in spill_hours:
+                phone_focus = max(phone_focus, min(60, session_hour_focus[h]))
+            hour_focus.append(min(60, phone_focus))
     # Manual focus-timer minutes are part of the day's focus total, so they
     # belong in the hourly focus series as well.
     manual_rows = db.scalars(

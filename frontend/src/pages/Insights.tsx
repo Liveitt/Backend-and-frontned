@@ -733,7 +733,7 @@ export function InsightsPage() {
               {visibleApps.map((app) => (
                 <li key={app.package}>
                   <Link
-                    to={`/app/activity/${encodeURIComponent(app.package)}`}
+                    to={`/app/activity/${encodeURIComponent(app.package)}?days=${days}`}
                     className="insight-app-row"
                   >
                     <AppIcon pkg={app.package} size={32} />

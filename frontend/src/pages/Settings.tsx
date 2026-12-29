@@ -163,7 +163,7 @@ export function SettingsPage() {
       // The server already deleted every session, revoked every device token
       // and cleared the session cookie; clear local auth, caches and extension
       // state directly without a redundant /auth/logout request.
-      clearSession();
+      await clearSession();
       navigate("/", { replace: true });
     } catch (cause) {
       toast(

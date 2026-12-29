@@ -261,6 +261,27 @@ function hostOf(url) {
   }
 }
 
+/**
+ * Resolve `view-source:https://…` to the inner HTTP(S) URL before focus
+ * enforcement. Browsers fetch the inner page from the network, so letting the
+ * wrapper pass because its own scheme is not http(s) would bypass focus mode.
+ */
+function focusTargetUrl(url) {
+  const raw = String(url || "");
+  if (/^view-source:/i.test(raw)) {
+    const inner = raw.replace(/^view-source:/i, "");
+    try {
+      const parsed = new URL(inner);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      /* fall through to the original URL */
+    }
+  }
+  return raw;
+}
+
 function categoryFor(host) {
   for (const [category, domains] of CATEGORIES) {
     if (domains.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
@@ -812,7 +833,8 @@ async function blockTab(tabId, host, focus, originalUrl) {
 
 async function enforceFocus(tabId, url) {
   if (!url || isExtensionUrl(url)) return false;
-  const host = hostOf(url);
+  const targetUrl = focusTargetUrl(url);
+  const host = hostOf(targetUrl);
   // Non-http(s) schemes have no hostname to show on the blocked page or
   // to match against the allowlist, and the browser refuses to navigate
   // chrome:// pages to extension pages at all — they pass through.
@@ -823,7 +845,7 @@ async function enforceFocus(tabId, url) {
     return false;
   }
   const [settings, focus] = await Promise.all([getSettings(), peekFocusLock()]);
-  if (!focus?.active || focusAllows(host, focus, settings, url)) {
+  if (!focus?.active || focusAllows(host, focus, settings, targetUrl)) {
     await forgetFocusResume(tabId);
     return false;
   }
@@ -836,7 +858,7 @@ async function enforceFocus(tabId, url) {
   // A background tab in another window also reports active=true; flushing
   // for it closed the session of the site the person was actually viewing.
   if (await isTrackedActiveTab(tab)) await flush();
-  await blockTab(tabId, host, focus, url);
+  await blockTab(tabId, host, focus, targetUrl);
   return true;
 }
 
@@ -2057,6 +2079,12 @@ async function applyPendingUpdate() {
       scheduleSync().catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 3000)),
     ]);
+    // Focus can start during that wait; never tear down blocked tabs/resume
+    // URLs if it did.
+    if (await hasFocusActivityForUpdate()) {
+      updateApplying = false;
+      return false;
+    }
     // Let the caller's response (popup/options) get back before we reload.
     setTimeout(() => {
       try {
@@ -2604,11 +2632,14 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           endCredentialChange();
         }
         void (async () => {
-          await scheduleSync();
+          // Start the upload without making it gate focus enforcement: a slow
+          // ingest request must not leave blocked sites reachable after pair.
+          const syncTask = scheduleSync().catch(() => undefined);
           const focus = await getFocusLock(true);
           if (focus?.active) {
             await enqueue(() => enforceAllOpenTabs());
           }
+          await syncTask;
         })().catch(() => undefined);
       } catch (error) {
         sendResponse({ ok: false, reason: String(error?.message || error) });
@@ -2697,17 +2728,23 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse(failWith("unauthorized"));
       return true;
     }
-    applyPendingUpdate().then(
-      (applied) =>
+    void (async () => {
+      try {
+        if (await hasFocusActivityForUpdate()) {
+          sendResponse({ ok: false, reason: "focus-active" });
+          return;
+        }
+        const applied = await applyPendingUpdate();
         sendResponse(
           applied ? { ok: true } : { ok: false, reason: "unavailable" },
-        ),
-      (error) =>
+        );
+      } catch (error) {
         sendResponse({
           ok: false,
           reason: String(error?.message || error),
-        }),
-    );
+        });
+      }
+    })();
     return true;
   }
   if (message?.type === "liveit-get-settings") {
@@ -2877,11 +2914,13 @@ ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             fetchedAt: Date.now(),
           },
         });
-      // Any refresh already in flight describes the pre-stop lock.
+      // Any refresh already in flight describes the pre-stop lock. Write the
+      // inactive lock before any network request so blocked tabs release
+      // immediately instead of waiting up to the 10s server timeout.
       invalidateFocusRefresh();
+      await writeInactiveLock();
       if (!settings.token) {
-        // No session to tell the server, but the local block must still lift.
-        await writeInactiveLock();
+        // No session to tell the server, but the local block is already lifted.
         return { ok: true };
       }
       try {

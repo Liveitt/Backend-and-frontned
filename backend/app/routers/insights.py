@@ -43,15 +43,6 @@ def _duration(minutes: int) -> str:
     return f"{hours}h {rest}m" if rest else f"{hours}h"
 
 
-def _late_session_minutes(session: AppSession, late_set: set[int]) -> int:
-    """Minutes of one session that fall inside the configured late window."""
-    total = 0
-    for _slice_day, hour, minutes in hour_slices(session.start, session.end):
-        if hour in late_set:
-            total += minutes
-    return total
-
-
 def _first_last_open(sessions: list[AppSession]) -> tuple[int | None, int | None]:
     by_day: dict[date, list[AppSession]] = defaultdict(list)
     for session in sessions:
@@ -112,8 +103,25 @@ def _late_apps(
     buckets: dict[str, dict] = {}
     wraps = late_end <= late_start
     for session in sessions:
-        minutes = _late_session_minutes(session, late_set)
-        if minutes <= 0:
+        minutes = 0
+        night_day = None
+        for slice_day, hour, value in hour_slices(session.start, session.end):
+            if hour not in late_set:
+                continue
+            resolved = (
+                slice_day - timedelta(days=1)
+                if wraps and hour < late_end
+                else slice_day
+            )
+            if start is not None and resolved < start:
+                continue
+            minutes += value
+            if night_day is None:
+                # Attribute the session to the night of its first in-window
+                # late minute; minutes and nights therefore describe the same
+                # set of nights.
+                night_day = resolved
+        if minutes <= 0 or night_day is None:
             continue
         bucket = buckets.setdefault(
             session.package,
@@ -125,26 +133,7 @@ def _late_apps(
             },
         )
         bucket["minutes"] += minutes
-        # Attribute the session to the night of its first late minute.
-        night_day = None
-        cursor = session.start
-        while cursor < session.end:
-            boundary = (
-                cursor.replace(minute=0, second=0, microsecond=0)
-                + timedelta(hours=1)
-            )
-            slice_end = min(session.end, boundary)
-            if cursor.hour in late_set:
-                night_day = (
-                    cursor.date() - timedelta(days=1)
-                    if wraps and cursor.hour < late_end
-                    else cursor.date()
-                )
-                break
-            cursor = slice_end
-        resolved = night_day or session.day
-        if start is None or resolved >= start:
-            bucket["nights"].add(resolved)
+        bucket["nights"].add(night_day)
     rows = [
         {
             "package": bucket["package"],
@@ -254,27 +243,31 @@ def insights(
     previous_late_night_days: set[date] = set()
     wraps = late_end <= late_start
     for row in hourly:
-        if row.hour in hour_minutes:
-            hour_minutes[row.hour] += row.screen_minutes
-            if row.screen_minutes > 0:
-                night_day = (
-                    row.day - timedelta(days=1)
-                    if wraps and row.hour < late_end
-                    else row.day
-                )
-                if night_day >= start:
-                    late_night_days.add(night_day)
+        if row.hour not in hour_minutes:
+            continue
+        night_day = (
+            row.day - timedelta(days=1)
+            if wraps and row.hour < late_end
+            else row.day
+        )
+        if night_day < start:
+            continue
+        hour_minutes[row.hour] += row.screen_minutes
+        if row.screen_minutes > 0:
+            late_night_days.add(night_day)
     for row in previous_hourly:
-        if row.hour in previous_hour_minutes:
-            previous_hour_minutes[row.hour] += row.screen_minutes
-            if row.screen_minutes > 0:
-                night_day = (
-                    row.day - timedelta(days=1)
-                    if wraps and row.hour < late_end
-                    else row.day
-                )
-                if night_day >= previous_start:
-                    previous_late_night_days.add(night_day)
+        if row.hour not in previous_hour_minutes:
+            continue
+        night_day = (
+            row.day - timedelta(days=1)
+            if wraps and row.hour < late_end
+            else row.day
+        )
+        if night_day < previous_start:
+            continue
+        previous_hour_minutes[row.hour] += row.screen_minutes
+        if row.screen_minutes > 0:
+            previous_late_night_days.add(night_day)
 
     late_total = sum(hour_minutes.values())
     previous_late_total = sum(previous_hour_minutes.values())

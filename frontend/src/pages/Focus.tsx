@@ -35,6 +35,7 @@ import {
   clearPausedFocus,
   clearPendingFocus,
   focusStartOutsideWindow,
+  isRetryableFocusError,
   notifyFocusComplete,
   readPausedFocus,
   readPendingFocus,
@@ -214,13 +215,21 @@ export function FocusPage() {
         });
         reload();
         history.reload();
-      } catch {
+      } catch (error) {
         // Put the block back so the shell's flush retries it instead of
         // losing the session to one bad request. This path only runs
         // from natural completion, so mark it: the lock is already being
         // released and the retry must not be mistaken for an early stop.
+        // Transient failures do not consume the permanent-rejection budget.
         if (pending)
-          rememberPendingFocus({ ...pending, attempts: 1, completed: true });
+          rememberPendingFocus({
+            ...pending,
+            ownerId: pending.ownerId ?? user?.id,
+            attempts: isRetryableFocusError(error)
+              ? (pending.attempts ?? 0)
+              : (pending.attempts ?? 0) + 1,
+            completed: true,
+          });
         toast("Could not log that focus block");
       }
     },
@@ -341,6 +350,7 @@ export function FocusPage() {
     // Persist the resumed block too: if this tab goes away before the
     // countdown ends, the shell still logs it when the deadline passes.
     pendingStored.current = rememberPendingFocus({
+      ownerId: user?.id,
       endAt: endsAt,
       minutes: resumedMinutes,
       label: resumed ? resumed.name : technique.name,
@@ -522,13 +532,19 @@ export function FocusPage() {
               : Date.now() - (technique.focus * 60_000 - remaining * 1000);
         }
         rememberPausedFocus({
+          ownerId: user?.id,
           techniqueId,
           phase,
           secondsLeft: remaining,
           startedAt: startedAt.current,
         });
       } else {
-        rememberPausedFocus({ techniqueId, phase, secondsLeft: remaining });
+        rememberPausedFocus({
+          ownerId: user?.id,
+          techniqueId,
+          phase,
+          secondsLeft: remaining,
+        });
       }
       lockWasActive.current = false;
       endAt.current = null;
@@ -622,6 +638,7 @@ export function FocusPage() {
     endAt.current = Date.now() + remaining * 1000;
     if (phase === "focus") {
       pendingStored.current = rememberPendingFocus({
+        ownerId: user?.id,
         endAt: endAt.current,
         minutes: technique.focus,
         label: technique.name,

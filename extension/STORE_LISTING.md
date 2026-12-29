@@ -1,8 +1,8 @@
 # Store listings — Liveit
 
 Status: **Firefox and Chrome are live**.
-`extension/manifest.json` is now **1.0.17**: it builds on all fixes from
-1.0.3–1.0.16 (liveit.site host/default, automatic pairing reload, tracking
+`extension/manifest.json` is now **1.0.19**: it builds on all fixes from
+1.0.3–1.0.18 (liveit.site host/default, automatic pairing reload, tracking
 accuracy, exact seconds, offline sync window, update checks/auto-apply,
 account-data isolation, focus-lock release, versioned update flag,
 sub-minute sessions, startup ordering, midnight badge, popup range, prompt
@@ -23,8 +23,15 @@ host permission, 1.0.16's consistent focus-mode blocked page across
 restricted sites (stable layout with fixed heading/exemption slots, cached
 lock painted immediately, and SPA/history/tab-replacement enforcement), and
 1.0.17's exact page-URL restoration so ending focus returns a blocked tab to
-the same page or video instead of the site root.
-Upload 1.0.17 to both stores; existing installs keep syncing through the old
+the same page or video instead of the site root, and 1.0.18's focus-mode
+enforcement and reliability fixes (all open tabs enforced on startup, alarms
+and lock changes; expired auth clears local pairing and cached focus data;
+updates defer while focus blocks are active; safer domain normalization and
+midnight rollover accounting), and 1.0.19's emergency-stop, update-safety and
+bridge-hardening fixes (instant local focus release, guarded manual update
+restart, view-source focus blocking, initial-route bridge gating, and pairing
+that enforces an active focus lock without waiting for sync).
+Upload 1.0.19 to both stores; existing installs keep syncing through the old
 host, which serves the same backend and data.
 
 - Firefox: https://addons.mozilla.org/firefox/addon/liveit/
@@ -180,7 +187,7 @@ to the same store item.
 ## Microsoft Edge Add-ons (Partner Center) — free
 
 The package is the **same Chromium build** as Chrome:
-`frontend/public/liveit-chrome-extension.zip` (version 1.0.17).
+`frontend/public/liveit-chrome-extension.zip` (version 1.0.19).
 `liveit-browser-extension.zip` is the identical copy used by the website
 download link. No separate Edge manifest is needed.
 
@@ -283,8 +290,8 @@ policy: https://liveit.site/privacy
 ## Firefox Add-ons (addons.mozilla.org) — **live**
 
 Live at `https://addons.mozilla.org/firefox/addon/liveit/`.
-`extension/manifest.json` is now **1.0.17**; upload it to replace the older
-store version. Release notes for 1.0.5–1.0.17 are in the sections below.
+`extension/manifest.json` is now **1.0.19**; upload it to replace the older
+store version. Release notes for 1.0.5–1.0.19 are in the sections below.
 
 ### Build and validation (done)
 
@@ -294,7 +301,7 @@ store version. Release notes for 1.0.5–1.0.17 are in the sections below.
 - Validation: `npx addons-linter frontend/public/liveit-firefox.zip` →
   **0 errors, 0 warnings, 0 notices**.
 - Manifest facts reviewers check:
-  - id `liveit-app@fastapicloud.dev`, version `1.0.17`
+  - id `liveit-app@fastapicloud.dev`, version `1.0.19`
   - `strict_min_version`: **140.0** desktop, **142.0** Android
     (Firefox's built-in data-consent requirement for new extensions)
   - `data_collection_permissions`: **required** `browsingActivity`,
@@ -395,6 +402,60 @@ Sign-in is open: any Google account can create a free Liveit account at
 https://liveit.site and the extension pairs to it automatically
 while that dashboard is open. No manual token setup is needed.
 Nothing in the add-on is paywalled or invite-only.
+```
+
+### Version 1.0.19 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.19 — faster emergency stop and safer updates
+
+- Stopping focus from the popup now lifts website blocks immediately, even when the server is slow or offline.
+- Restarting the extension for an update waits while focus mode is active so blocked tabs and their return pages are preserved.
+- Focus mode now also blocks view-source pages, and pairing enforces an active focus lock without waiting for a sync.
+- Tightened the dashboard bridge so public pages cannot impersonate the signed-in app.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.19
+No permission, host, or data-collection changes. Focus/update hardening:
+- Write the inactive focus lock before the server stop request, so blocked tabs release immediately and the popup cannot hang on the network.
+- Refuse manual Restart to update while a focus lock or blocked tab is active; hide the popup notice during focus.
+- Map view-source:http(s) URLs to their inner URL for focus matching and blocking.
+- Capture the bridge's initial page route at document_start and require both initial and current path to be inside /app for privileged commands; navigate from the public landing page to /app with a full reload.
+- Start pairing sync without gating the focus lock refresh/enforcement on the upload.
+- Added regression coverage for the updated flows.
+Includes all fixes through 1.0.18.
+```
+
+### Version 1.0.18 — submit form text
+
+Release Notes (public, appears on the detail page):
+
+```text
+1.0.18 — focus enforcement and reliability fixes
+
+- Focus mode now applies to all open tabs immediately, including background tabs and restored browser sessions.
+- An expired or rotated sign-in now clears the local connection cleanly so the dashboard can re-pair.
+- Extension updates wait while focus blocks are active, so blocked tabs and their return URLs are not lost.
+- Improved tracking accuracy across midnight and screen lock, plus more reliable domain matching for IPv6 and wildcard entries.
+```
+
+Notes to Reviewer (private):
+
+```text
+CHANGE IN 1.0.18
+No permission, host, or data-collection changes. Reliability and enforcement fixes:
+- Enforce focus blocks across every open tab on startup, install, focus alarms and lock-state updates.
+- On a 401 response, clear a matching dead token atomically and drop cached focus summaries and ephemeral resume URLs so re-pairing works.
+- Defer automatic extension restarts while focus blocks or blocked tabs are active.
+- Fix midnight rollover accounting, screen-lock boundaries, and domain normalization for IPv6, trailing dots and wildcard entries.
+- Restrict dev-only loopback pairing to unpacked builds with declared dev host permissions while unpaired; store packages contain no dev origins.
+- Expanded regression tests for blocked pages, bridge messaging and tracking.
+Includes all fixes through 1.0.17.
 ```
 
 ### Version 1.0.17 — submit form text

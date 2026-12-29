@@ -89,7 +89,7 @@ export function ActivityPage() {
   );
 
   const openApp = (pkg: string) => {
-    navigate(`/app/activity/${encodeURIComponent(pkg)}`);
+    navigate(`/app/activity/${encodeURIComponent(pkg)}?days=${analysisDays}`);
   };
 
   return (
@@ -308,7 +308,7 @@ export function ActivityPage() {
                   Each site, opened and closed · last {analysisDays} days
                 </p>
               </div>
-              <Link to="/app/browser" className="btn">
+              <Link to={`/app/browser?days=${analysisDays}`} className="btn">
                 Full detail
               </Link>
             </div>
@@ -327,7 +327,7 @@ export function ActivityPage() {
                 </thead>
                 <tbody>
                   {browserDomains.map((site) => {
-                    const to = `/app/browser/${encodeURIComponent(site.domain)}`;
+                    const to = `/app/browser/${encodeURIComponent(site.domain)}?days=${analysisDays}`;
                     return (
                       <tr
                         key={site.domain}

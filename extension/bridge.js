@@ -1,6 +1,13 @@
 // `browser` in Firefox, `chrome` in Chrome/Edge.
 const ext = typeof browser !== "undefined" ? browser : chrome;
 
+// Capture the document's initial route at document_start. A script on a
+// public page cannot turn itself into the dashboard by calling
+// history.pushState("/app") after load.
+const loadedUnderApp =
+  window.location.pathname === "/app" ||
+  window.location.pathname.startsWith("/app/");
+
 // Tell the dashboard that the real extension is running here. The page uses
 // this to gate focus mode and to prioritise the download on first visit.
 document.documentElement.dataset.liveitExtension = "1";
@@ -137,7 +144,7 @@ window.addEventListener("message", async (event) => {
   if (!BRIDGE_COMMANDS.has(type)) return;
   const path = window.location.pathname;
   const appScoped = path === "/app" || path.startsWith("/app/");
-  if (!appScoped && type !== "liveit-unpair") return;
+  if (type !== "liveit-unpair" && !(loadedUnderApp && appScoped)) return;
 
   if (!(await isTrustedPage(type))) return;
 

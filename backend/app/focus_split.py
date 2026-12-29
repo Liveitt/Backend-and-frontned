@@ -276,19 +276,28 @@ def _recompute_profile(db: Session, profile: Profile) -> None:
             for slice_day, hour, value in hour_slices(start, end):
                 if slice_day == session_day:
                     days_with_own_sessions.add(slice_day)
-                else:
+                elif focus_session:
+                    # Only a focus spill may override another day's phone-derived
+                    # hourly focus; a non-focus spill must leave it untouched.
                     spill_hours.add((slice_day, hour))
                 if focus_session:
                     focus_by_key[(slice_day, hour)] += value
         for row in hourly_rows:
             # Days without own sessions keep the phone's own split on
             # untouched hours; only spilled hours are adjusted from sessions.
-            if (
-                row.day in days_with_own_sessions
-                or (row.day, row.hour) in spill_hours
-            ):
+            if row.day in days_with_own_sessions:
                 row.focus_minutes = min(
                     60, focus_by_key.get((row.day, row.hour), 0)
+                )
+            elif (row.day, row.hour) in spill_hours:
+                # Preserve the phone-derived focus already in this hour while
+                # overlaying the cross-midnight focus spill.
+                row.focus_minutes = min(
+                    60,
+                    max(
+                        row.focus_minutes or 0,
+                        focus_by_key.get((row.day, row.hour), 0),
+                    ),
                 )
 
 

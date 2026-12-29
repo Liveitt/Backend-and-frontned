@@ -813,14 +813,12 @@ def _migrate_legacy_device_tokens() -> None:
                         "created": utcnow().strftime(
                             "%Y-%m-%d %H:%M:%S"
                         ),
-                        # Migrated tokens must carry the same sliding expiry as
-                        # freshly issued ones. The phone app is discontinued, so
-                        # these legacy tokens are exactly the abandoned ones an
-                        # inactivity expiry exists to kill; a NULL here would let
-                        # a leaked hash replay as write access forever.
+                        # Migrated tokens are unbound until their first use,
+                        # so give them the same short claim grace as a freshly
+                        # minted token. The first successful use renews them to
+                        # the full sliding DEVICE_TOKEN_DAYS window.
                         "expires": (
-                            utcnow()
-                            + timedelta(days=settings.DEVICE_TOKEN_DAYS)
+                            utcnow() + devices.UNBOUND_TOKEN_GRACE
                         ).strftime("%Y-%m-%d %H:%M:%S"),
                         "revoked": False,
                         "reason": "",
@@ -880,6 +878,39 @@ def _ensure_device_expiry() -> None:
             text(
                 "UPDATE devices SET expires_at = :expires "
                 "WHERE expires_at IS NULL AND device_id IS NULL"
+            ).bindparams(bindparam("expires", type_=DateTime)),
+            {"expires": utcnow() + devices.UNBOUND_TOKEN_GRACE},
+        )
+
+
+def _cap_unbound_device_expiry() -> None:
+    """Cap already-migrated unbound legacy tokens to the claim grace.
+
+    Older builds inserted migrated legacy tokens with the full inactivity
+    window (180 days), so a copied-but-unclaimed hash stayed claimable for
+    months. Only shorten rows that exceed the grace; already-bound rows and
+    rows already inside the grace keep their expiry.
+    """
+    inspector = inspect(engine)
+    if "devices" not in set(inspector.get_table_names()):
+        return
+    postgres = engine.dialect.name == "postgresql"
+    with engine.begin() as connection:
+        columns = {
+            column["name"] for column in inspector.get_columns("devices")
+        }
+        if "expires_at" not in columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE devices ADD COLUMN expires_at "
+                    + ("TIMESTAMP" if postgres else "DATETIME")
+                )
+            )
+        connection.execute(
+            text(
+                "UPDATE devices SET expires_at = :expires "
+                "WHERE device_id IS NULL AND expires_at IS NOT NULL "
+                "AND expires_at > :expires"
             ).bindparams(bindparam("expires", type_=DateTime)),
             {"expires": utcnow() + devices.UNBOUND_TOKEN_GRACE},
         )
@@ -964,6 +995,7 @@ async def lifespan(_: FastAPI):
     # quarantine moves that profile to -1 and would hide the token from the
     # migration, silently breaking existing phones and extensions.
     _migrate_legacy_device_tokens()
+    _run_once("unbound_device_expiry_v1", _cap_unbound_device_expiry)
     # The expiry backfill (device_expiry_v1) above ran before this migration
     # existed, and it is a one-shot, so databases that already recorded it kept
     # NULL expires_at on migrated legacy tokens — which the sliding-expiry check

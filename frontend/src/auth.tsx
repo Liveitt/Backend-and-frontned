@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { unpairExtension } from "./extension";
-import { clearPausedFocus, clearPendingFocus } from "./focusSession";
+import {
+  clearPausedFocus,
+  clearPendingFocus,
+  readPausedFocus,
+  readPendingFocus,
+} from "./focusSession";
 import { API_BASE } from "./api";
 import {
   apiCacheUser,
@@ -29,7 +34,7 @@ interface AuthValue {
   error: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
-  clearSession: () => void;
+  clearSession: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue>({
@@ -38,7 +43,7 @@ const AuthContext = createContext<AuthValue>({
   error: null,
   refresh: async () => undefined,
   logout: async () => undefined,
-  clearSession: () => undefined,
+  clearSession: async () => undefined,
 });
 
 export function useAuth() {
@@ -76,14 +81,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (seq !== refreshSeq.current) return;
           const nextId = payload.user?.id ?? null;
           const previous = apiCacheUser();
-          if (previous && previous !== nextId) {
+          if (nextId === null) {
+            // The session is gone (expired or signed out elsewhere): stop the
+            // extension from continuing to sync under the old account.
+            void unpairExtension();
+          }
+          // Focus timer state on disk is owner-scoped now. Drop records that
+          // belong to another account (or legacy records with no owner), while
+          // keeping the same account's completed/paused block across a reload.
+          // While signed out, owner-tagged records stay dormant: Shell only
+          // flushes them after a login, which verifies the owner above.
+          const pending = readPendingFocus();
+          if (
+            pending &&
+            (!pending.ownerId ||
+              (nextId !== null && pending.ownerId !== nextId))
+          ) {
             clearPendingFocus();
+          }
+          const paused = readPausedFocus();
+          if (
+            paused &&
+            (!paused.ownerId || (nextId !== null && paused.ownerId !== nextId))
+          ) {
             clearPausedFocus();
           }
           if (nextId === null || (previous && previous !== nextId)) {
             // Never let one account see the previous account's in-memory
-            // pages on a shared browser. The cache is memory-only, so a
-            // reload already starts empty; this covers an in-session switch.
+            // pages on a shared browser.
             clearApiCache();
           }
           setApiCacheUser(nextId);
@@ -92,10 +117,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (response.status === 401 || response.status === 403) {
-          if (apiCacheUser() !== null) {
-            clearPendingFocus();
-            clearPausedFocus();
-          }
+          void unpairExtension();
+          // Keep owner-tagged focus records for the next sign-in (the owner
+          // check above clears them if a different account signs in), but
+          // discard legacy unowned ones that cannot be attributed safely.
+          if (!readPendingFocus()?.ownerId) clearPendingFocus();
+          if (!readPausedFocus()?.ownerId) clearPausedFocus();
           clearApiCache();
           setApiCacheUser(null);
           setUser(null);
@@ -120,9 +147,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
-  const clearSession = useCallback(() => {
+  const clearSession = useCallback(async () => {
     refreshSeq.current += 1;
-    unpairExtension();
+    const unpairing = unpairExtension();
     // Pending and paused focus blocks belong to the session that recorded
     // them. Leaving either behind could log into or cancel the focus lock
     // of whichever account signs in next on this browser.
@@ -131,14 +158,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearApiCache();
     setApiCacheUser(null);
     setUser(null);
+    await unpairing;
   }, []);
 
   useEffect(() => {
     void refresh();
-    window.addEventListener("liveit:unauthorized", clearSession);
+    const onUnauthorized = () => {
+      void clearSession();
+    };
+    window.addEventListener("liveit:unauthorized", onUnauthorized);
     return () => {
       refreshSeq.current += 1;
-      window.removeEventListener("liveit:unauthorized", clearSession);
+      window.removeEventListener("liveit:unauthorized", onUnauthorized);
     };
   }, [clearSession, refresh]);
 
@@ -164,7 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       throw new Error(detail);
     }
-    clearSession();
+    await clearSession();
   }, [clearSession]);
 
   return (

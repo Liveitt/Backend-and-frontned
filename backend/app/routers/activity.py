@@ -281,7 +281,9 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             if start <= slice_day <= today:
                 if slice_day == session.day:
                     days_with_own_sessions.add(slice_day)
-                else:
+                elif focus_session:
+                    # Non-focus spill must not overwrite the phone's own hourly
+                    # focus for that hour.
                     spill_hours.add((slice_day, hour))
                 if focus_session:
                     focus_by_day[slice_day][hour] += minutes
@@ -310,17 +312,18 @@ def _week_heatmap(db: Session, today: date, allowed: set[str]) -> dict:
             stat = by_key.get((day, hour))
             phone = stat.screen_minutes if stat else 0
             manual = manual_by_day[day][hour]
-            if (
-                day in days_with_own_sessions
-                or (day, hour) in spill_hours
-            ):
+            if day in days_with_own_sessions:
                 session_focus = min(60, focus_by_day[day][hour])
                 value = session_focus + manual
                 screen = max(0, phone - session_focus)
             else:
                 hourly_focus = stat.focus_minutes if stat else 0
-                value = hourly_focus + manual
-                screen = max(0, phone - hourly_focus)
+                if (day, hour) in spill_hours:
+                    hourly_focus = max(
+                        hourly_focus, min(60, focus_by_day[day][hour])
+                    )
+                value = min(60, hourly_focus) + manual
+                screen = max(0, phone - min(60, hourly_focus))
             hours.append(
                 {
                     "date": day.isoformat(),

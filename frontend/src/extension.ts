@@ -188,6 +188,10 @@ async function pairExtension(
 
 const pairing = new Map<string, Promise<"paired" | "missing" | "error">>();
 const repairing = new Map<string, Promise<"paired" | "missing" | "error">>();
+// Bumped whenever the session is cleared/unpaired, so an in-flight pairing
+// task cannot re-pair the extension (or keep a minted token) after sign-out.
+let pairingGeneration = 0;
+const UNPAIR_TIMEOUT_MS = 1500;
 
 // Failed pairing attempts back off for a minute. Without it every page
 // load minted another device token while the extension was present but
@@ -241,8 +245,10 @@ export function ensureExtensionPaired(
   // below. Clearing it only inside the pairing try/finally cached a "missing"
   // or "paired" result for the whole session, so an extension installed later
   // was never paired automatically.
+  const generation = pairingGeneration;
   const task = (async (): Promise<"paired" | "missing" | "error"> => {
     const link = await getExtensionLink();
+    if (generation !== pairingGeneration) return "error";
     if (!link) return "missing";
     if (
       !force &&
@@ -261,7 +267,16 @@ export function ensureExtensionPaired(
         method: "POST",
         body: JSON.stringify({ name: "Browser extension" }),
       });
+      if (generation !== pairingGeneration) return "error";
       paired = await pairExtension(created.token, account);
+      if (generation !== pairingGeneration) {
+        // Sign-out/unpair happened while the extension was acknowledging this
+        // token. Undo both sides so the signed-out account does not keep a
+        // valid browser token paired in the extension.
+        paired = false;
+        postExtensionMessage({ type: "liveit-unpair" });
+        return "error";
+      }
       if (paired) {
         setPairRetryAt(account, 0);
         postExtensionMessage({ type: "liveit-sync-now" });
@@ -270,19 +285,30 @@ export function ensureExtensionPaired(
       paired = false;
     } finally {
       if (created && !paired) {
-        // The token was minted but never accepted: revoke it so a failing
-        // extension cannot leave an unused token behind on every load.
-        // If the pair actually landed and only the reply was lost, the
-        // extension's own 401 handling re-pairs on the next sync.
+        // The token was minted but never accepted (or sign-out cancelled the
+        // pairing): revoke it so a failing extension cannot leave an unused
+        // token behind on every load. If the pair actually landed and only
+        // the reply was lost, the extension's own 401 handling re-pairs on
+        // the next sync.
         void api(`/devices/${created.device.id}/revoke`, {
           method: "POST",
         }).catch(() => undefined);
-        setPairRetryAt(account, Date.now() + PAIR_RETRY_MS);
+        if (generation === pairingGeneration) {
+          setPairRetryAt(account, Date.now() + PAIR_RETRY_MS);
+        }
       }
     }
     return paired ? "paired" : "error";
-  })().finally(() => pending.delete(account));
+  })();
   pending.set(account, task);
+  void task.then(
+    () => {
+      if (pending.get(account) === task) pending.delete(account);
+    },
+    () => {
+      if (pending.get(account) === task) pending.delete(account);
+    },
+  );
   return task;
 }
 
@@ -344,7 +370,35 @@ export function refreshExtensionFocus() {
   postExtensionMessage({ type: "liveit-focus-now" });
 }
 
-/** Stop the extension from syncing when the user signs out. */
-export function unpairExtension() {
-  postExtensionMessage({ type: "liveit-unpair" });
+/**
+ * Stop the extension from syncing when the user signs out. Cancels any
+ * in-flight pairing and resolves once the bridge acknowledges the unpair (or
+ * after a short timeout), so a reload/navigation does not drop the message.
+ */
+export function unpairExtension(): Promise<void> {
+  pairingGeneration += 1;
+  pairing.clear();
+  repairing.clear();
+  if (markerPresent() === false) {
+    postExtensionMessage({ type: "liveit-unpair" });
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      resolve();
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (!isSameOriginWindowMessage(event)) return;
+      if (event.data?.type !== "liveit-unpair-done") return;
+      finish();
+    };
+    const timer = window.setTimeout(finish, UNPAIR_TIMEOUT_MS);
+    window.addEventListener("message", onMessage);
+    postExtensionMessage({ type: "liveit-unpair" });
+  });
 }

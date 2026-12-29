@@ -329,7 +329,7 @@ export function CommandPalette() {
         keywords: app.package,
         icon: <AppIcon pkg={app.package} size={22} />,
         group: "Apps",
-        path: `/app/activity/${encodeURIComponent(app.package)}`,
+        path: `/app/activity/${encodeURIComponent(app.package)}?days=90`,
       }));
 
     const siteItems: PaletteItem[] = (browser?.domains ?? [])
@@ -342,7 +342,7 @@ export function CommandPalette() {
         keywords: `${site.domain} ${site.category}`,
         icon: <Globe2 size={15} />,
         group: "Sites",
-        path: `/app/browser/${encodeURIComponent(site.domain)}`,
+        path: `/app/browser/${encodeURIComponent(site.domain)}?days=90`,
       }));
 
     if (!q) {

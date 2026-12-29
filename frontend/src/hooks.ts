@@ -38,6 +38,14 @@ interface ApiState<T> {
 const cache = new Map<string, unknown>();
 const cacheTime = new Map<string, number>();
 
+// Relative-day endpoints (`/report?days=1`, `/browser?days=...`, `/goals`, …)
+// mean a different window after local midnight even though the path is the
+// same. Namespace cached responses by the same day sent in X-Liveit-Date so
+// yesterday's data can never be painted as today's (especially offline).
+function cacheKey(path: string): string {
+  return `${localTodayIso()}:${path}`;
+}
+
 // Older builds persisted every response under these prefixes. Remove anything
 // they left behind so an upgrade does not keep stale user data on disk.
 const LEGACY_PREFIXES = ["liveit:api:", "liveit:ts:"];
@@ -95,6 +103,7 @@ if (typeof window !== "undefined" && !listening) {
     const today = localTodayIso();
     if (today === currentDay) return;
     currentDay = today;
+    clearApiCache();
     window.dispatchEvent(new Event("liveit:day-changed"));
   };
   window.setInterval(checkDayRollover, 30_000);
@@ -103,7 +112,7 @@ if (typeof window !== "undefined" && !listening) {
 }
 
 function readInitialCached<T>(path: string): T | null {
-  const memoized = cache.get(path) as T | undefined;
+  const memoized = cache.get(cacheKey(path)) as T | undefined;
   return memoized === undefined ? null : memoized;
 }
 
@@ -183,7 +192,7 @@ export function useApi<T>(path: string | null): ApiState<T> {
     path ? readInitialCached<T>(path) : null,
   );
   const [updatedAt, setUpdatedAt] = useState<number | null>(() =>
-    path ? (cacheTime.get(path) ?? null) : null,
+    path ? (cacheTime.get(cacheKey(path)) ?? null) : null,
   );
   const [error, setError] = useState<string | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -192,8 +201,6 @@ export function useApi<T>(path: string | null): ApiState<T> {
   );
   const [nonce, setNonce] = useState(0);
   const [cacheEpoch, setCacheEpoch] = useState(0);
-  const lastPath = useRef<string | null>(path);
-  const lastEpoch = useRef(cacheEpoch);
   const dataRef = useRef<T | null>(data);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
@@ -201,8 +208,9 @@ export function useApi<T>(path: string | null): ApiState<T> {
   const mutate = useCallback(
     (updater: T | ((previous: T | null) => T | null)) => {
       if (!path) return;
+      const key = cacheKey(path);
       const previous =
-        dataRef.current ?? (cache.get(path) as T | undefined) ?? null;
+        dataRef.current ?? (cache.get(key) as T | undefined) ?? null;
       const next =
         typeof updater === "function"
           ? (updater as (previous: T | null) => T | null)(previous)
@@ -210,8 +218,8 @@ export function useApi<T>(path: string | null): ApiState<T> {
       if (next === null) return;
       const now = Date.now();
       dataRef.current = next;
-      cache.set(path, next);
-      cacheTime.set(path, now);
+      cache.set(key, next);
+      cacheTime.set(key, now);
       setData(next);
       setUpdatedAt(now);
     },
@@ -228,7 +236,6 @@ export function useApi<T>(path: string | null): ApiState<T> {
 
   useEffect(() => {
     if (!path) {
-      lastPath.current = null;
       dataRef.current = null;
       setData(null);
       setUpdatedAt(null);
@@ -239,26 +246,21 @@ export function useApi<T>(path: string | null): ApiState<T> {
     }
 
     let alive = true;
-    const pathChanged = lastPath.current !== path;
-    const epochChanged = lastEpoch.current !== cacheEpoch;
-    lastPath.current = path;
-    lastEpoch.current = cacheEpoch;
-    const previous = cache.get(path) as T | undefined;
+    const key = cacheKey(path);
+    const previous = cache.get(key) as T | undefined;
     const cached = previous === undefined ? null : previous;
 
     if (cached !== null) {
       // Paint the last known response immediately, then revalidate.
       dataRef.current = cached;
       setData(cached);
-      setUpdatedAt(cacheTime.get(path) ?? null);
+      setUpdatedAt(cacheTime.get(key) ?? null);
       setLoading(false);
     } else {
-      // Never leave another range's or account's data on screen.
-      if (pathChanged || epochChanged) {
-        dataRef.current = null;
-        setData(null);
-        setUpdatedAt(null);
-      }
+      // Never leave another range's, day's or account's data on screen.
+      dataRef.current = null;
+      setData(null);
+      setUpdatedAt(null);
       setLoading(true);
     }
     setError(null);
@@ -275,8 +277,8 @@ export function useApi<T>(path: string | null): ApiState<T> {
         .then((result) => {
           if (!alive) return;
           const now = Date.now();
-          cache.set(path, result);
-          cacheTime.set(path, now);
+          cache.set(key, result);
+          cacheTime.set(key, now);
           dataRef.current = result;
           setData(result);
           setUpdatedAt(now);

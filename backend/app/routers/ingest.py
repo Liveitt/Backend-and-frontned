@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, field_validator
@@ -144,6 +144,8 @@ def ingest_usage(
     # synced day (±1 for a midnight crossing), so a malformed client cannot
     # stamp a 1999/2030 session under today and corrupt the hour charts while
     # still returning 200.
+    day_start = datetime.combine(day, time.min)
+    day_end = day_start + timedelta(days=1)
     valid_sessions = [
         session
         for session in payload.sessions or []
@@ -152,6 +154,10 @@ def ingest_usage(
         and session.end - session.start <= MAX_SESSION_SPAN
         and abs((session.start.date() - day).days) <= 1
         and abs((session.end.date() - day).days) <= 1
+        # The interval must actually overlap the requested day; a session
+        # wholly on the adjacent day is not part of this day's bucket.
+        and session.start < day_end
+        and session.end > day_start
     ]
     focus_apps = [
         app

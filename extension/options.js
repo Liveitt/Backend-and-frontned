@@ -165,7 +165,10 @@ applyUpdate.addEventListener("click", async () => {
   if (!result?.ok) {
     applyUpdate.disabled = false;
     applyUpdate.textContent = "Restart to update";
-    updateStatus.textContent = "Could not restart the extension. Try again.";
+    updateStatus.textContent =
+      result?.reason === "focus-active"
+        ? "Finish or stop focus mode before restarting to update."
+        : "Could not restart the extension. Try again.";
     updateStatus.style.color = "#ef4444";
   }
 });

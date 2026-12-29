@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { motion } from "framer-motion";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Segmented } from "../components/Segmented";
 import { AppIcon } from "../components/AppIcon";
@@ -9,9 +8,18 @@ import { ErrorState, PageSkeleton } from "../components/States";
 import { useApi } from "../hooks";
 import type { AppAnalysis } from "../types";
 
+const APP_RANGES = ["7", "30", "90"];
+
 export function AppDetailPage() {
   const params = useParams<{ package: string }>();
-  const [days, setDays] = useState("30");
+  const [search, setSearch] = useSearchParams();
+  const requestedDays = search.get("days") ?? "30";
+  const days = APP_RANGES.includes(requestedDays) ? requestedDays : "30";
+  const setDays = (value: string) => {
+    const next = new URLSearchParams(search);
+    next.set("days", value);
+    setSearch(next, { replace: true });
+  };
 
   // React Router already URI-decodes route params once; a second decode
   // would corrupt package names containing literal `%XX` sequences.

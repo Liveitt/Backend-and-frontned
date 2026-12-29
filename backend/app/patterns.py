@@ -229,22 +229,23 @@ def build_patterns(
 
     late_set = set(late_hours(late_start, late_end))
     wraps = late_end <= late_start
-    late_minutes = sum(
-        minutes for (day, hour), minutes in hourly.items() if day in period_set and hour in late_set
-    )
     # One night spans midnight: after-midnight hours belong to the evening
     # that started the night, so a single 23:30–00:30 session is 1 night.
-    # Bound to `night_day >= start` so post-midnight hours on the window's
-    # first day do not invent an extra night (e.g. 8 nights in a 7-day period).
-    late_days = {
-        night_day
-        for (day, hour), minutes in hourly.items()
-        if day in period_set and hour in late_set and minutes > 0
-        for night_day in (
-            day - timedelta(days=1) if wraps and hour < late_end else day,
+    # Bound nights to `night_day >= start` so post-midnight hours on the
+    # window's first day do not invent an extra night, and apply the same
+    # filter to minutes so totals and night counts describe the same nights.
+    late_minutes = 0
+    late_days: set[date] = set()
+    for (day, hour), minutes in hourly.items():
+        if day not in period_set or hour not in late_set or minutes <= 0:
+            continue
+        night_day = (
+            day - timedelta(days=1) if wraps and hour < late_end else day
         )
-        if night_day >= start
-    }
+        if night_day < start:
+            continue
+        late_minutes += minutes
+        late_days.add(night_day)
 
     under_budget = (
         sum(1 for day in active if daily_minutes.get(day, 0) <= budget_minutes)

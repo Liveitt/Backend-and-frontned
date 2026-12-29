@@ -480,7 +480,14 @@ function BrowserSetup() {
 }
 
 export function BrowserPage() {
-  const [days, setDays] = useState("1");
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("days") ?? "1";
+  const days = ["1", "7", "30", "90"].includes(requested) ? requested : "1";
+  const setDays = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set("days", value);
+    setParams(next, { replace: true });
+  };
   const report = useApi<BrowserReport>(`/browser?days=${days}`);
   useExtensionSync(report.reload);
 

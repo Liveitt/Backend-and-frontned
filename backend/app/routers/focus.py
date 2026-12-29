@@ -177,11 +177,12 @@ def focus_stats(
         label = session.label or "Focus"
         by_technique[label]["sessions"] += 1
         by_technique[label]["minutes"] += session_minutes
-        # Count the block on the day it started when that day is in the
-        # window; a block carried in from the previous day is counted on its
-        # first day inside the window so active_days includes it.
+        # Count the block on the day it started when that day actually has
+        # minutes in the window; a tiny block whose whole rounded minute lands
+        # after midnight belongs to the day with the minutes, not a zero-minute
+        # start day (which otherwise inflated active_days).
         session_day = session.started_at.date()
-        if not (start <= session_day <= today):
+        if session_day not in daily_parts:
             session_day = min(daily_parts)
         by_day[session_day]["sessions"] += 1
         for day_key, minutes in daily_parts.items():

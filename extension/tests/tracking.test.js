@@ -1877,6 +1877,8 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     "https://liveit.site",
     "content-script liveit-pair binds to verified sender origin, ignoring spoofed backendUrl",
   );
+  // Pair response is sent before its background sync/focus enforcement runs.
+  await settle();
 
   // 37. focusResume security & lifecycle:
   //     (a) URLs with embedded credentials or >8KB are never retained in
@@ -2073,7 +2075,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
           },
           onUpdateAvailable: mkNoop(),
           getURL: (p) => `moz-extension://android/${p}`,
-          getManifest: () => ({ version: "1.0.17", host_permissions: [] }),
+          getManifest: () => ({ version: "1.0.19", host_permissions: [] }),
           id: "liveit-app@fastapicloud.dev",
         },
         alarms: {
@@ -2140,7 +2142,7 @@ const ingests = () => fetchLog.filter((f) => f.url.includes("/api/ingest/browser
     });
     assert.strictEqual(
       androidReply.version,
-      "1.0.17",
+      "1.0.19",
       "Firefox for Android background responds normally to messages",
     );
   }

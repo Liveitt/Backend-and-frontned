@@ -129,7 +129,10 @@ async function refresh() {
         : "never synced";
   renderSites(result.sites || []);
   dashboard.href = dashboardFor(result.backendUrl);
-  updateNotice.style.display = result.updateReady ? "flex" : "none";
+  // Never offer a manual restart while focus blocks are active; the worker
+  // also rejects it, and the notice returns once focus ends.
+  updateNotice.style.display =
+    result.updateReady && !focusActive ? "flex" : "none";
 }
 
 sync.addEventListener("click", async () => {

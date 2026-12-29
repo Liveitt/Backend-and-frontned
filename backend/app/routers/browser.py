@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -277,6 +277,8 @@ def ingest_browser(
         )
 
     session_count = 0
+    day_start = datetime.combine(day, time.min)
+    day_end = day_start + timedelta(days=1)
     if payload.sessions is not None:
         db.execute(
             delete(BrowserSession).where(
@@ -295,9 +297,12 @@ def ingest_browser(
                 # Sessions are stored under `day` and drive first/last-open and
                 # the hourly timeline; a timestamp from an unrelated era would
                 # report nonsense ("first opened 1999") while still returning
-                # 200. Allow only a one-day boundary (a session near midnight).
+                # 200. Allow only a one-day boundary (a session near midnight),
+                # and require the interval to overlap the requested day.
                 or abs((session.start.date() - day).days) > 1
                 or abs((session.end.date() - day).days) > 1
+                or session.start >= day_end
+                or session.end <= day_start
             ):
                 continue
             # Bound the stored span so a malformed client cannot make every
